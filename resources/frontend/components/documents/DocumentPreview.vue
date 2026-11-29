@@ -26,6 +26,8 @@ const props = defineProps<{ document: RenderedDocument; heading: string }>()
 const pages = computed(() => previewPages(props.document.plan))
 const announcement = ref('')
 const shortDigest = computed(() => props.document.sha256.slice(0, 12))
+/** Sur téléphone : adapte la page à la largeur de l'écran par défaut (décochable pour lire en taille réelle). */
+const fitToWidth = ref(true)
 
 function openPdf(): void {
   announcement.value =
@@ -71,6 +73,10 @@ function downloadPdf(): void {
       {{ props.document.fileName }} · empreinte SHA-256 {{ shortDigest }}… · aperçu d’après la mise
       en page du PDF (les polices du PDF peuvent différer légèrement).
     </p>
+    <label class="inline-flex min-h-11 items-center gap-2 text-sm text-ink sm:hidden">
+      <input v-model="fitToWidth" type="checkbox" class="size-5 accent-primary" />
+      Ajuster la page à la largeur de l’écran
+    </label>
 
     <figure v-for="page in pages" :key="page.number" class="space-y-2">
       <div class="overflow-x-auto rounded-xl border border-line bg-surface shadow-card p-2">
@@ -78,7 +84,10 @@ function downloadPdf(): void {
           :viewBox="`0 0 ${page.widthMm} ${page.heightMm}`"
           role="img"
           :aria-label="`Page ${page.number} sur ${pages.length} : ${props.heading}`"
-          class="mx-auto block h-auto w-full min-w-[34rem] max-w-3xl bg-surface"
+          :class="[
+            'mx-auto block h-auto w-full max-w-3xl bg-surface',
+            fitToWidth ? 'sm:min-w-[34rem]' : 'min-w-[34rem]',
+          ]"
           font-family="Helvetica, Arial, sans-serif"
         >
           <template v-for="shape in page.shapes" :key="shape.key">

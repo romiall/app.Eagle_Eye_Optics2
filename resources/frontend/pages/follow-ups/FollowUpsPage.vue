@@ -10,11 +10,13 @@
  * Présentation : cartes dont l'échéance est mise en valeur (en retard en rouge, aujourd'hui en or, avec le
  * mot écrit), nombre de tâches à traiter et en retard à côté du titre, deux ou trois colonnes sur ordinateur.
  */
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
+import { RouterLink } from 'vue-router'
 
 import { clinicTimeZone, clinicToday, formatDayFr } from '@/app/clinicTime'
 import { listContactTasks, listFollowUps } from '@/app/services/agenda'
-import { canOnScreen, knownAccountId } from '@/app/session'
+import { getPatient } from '@/app/services/patients'
+import { canOnScreen, knownAccountId, moduleOpenOnScreen } from '@/app/session'
 import {
   DUE_LOOKS,
   type DueState,
@@ -64,6 +66,62 @@ const tasks = useServerRead<ContactTask[]>(() => listContactTasks(shown.value.to
 const due = useServerRead<FollowUpPlan[]>(() =>
   listFollowUps(shown.value.toString(), shown.value.addDays(30).toString()),
 )
+
+const canOpenPatient = computed(() => canOnScreen('patient.read') && moduleOpenOnScreen('patients'))
+
+interface PatientPhones {
+  primary: string | null
+  secondary: string | null
+}
+const phonesByPatient = ref<Record<string, PatientPhones>>({})
+const requestedPhones = new Set<string>()
+
+async function hydratePhones(ids: readonly string[]): Promise<void> {
+  if (!canOpenPatient.value) return
+  const missing = [...new Set(ids)].filter((id) => !requestedPhones.has(id))
+  if (missing.length === 0) return
+  for (const id of missing) requestedPhones.add(id)
+  const loaded = await Promise.all(
+    missing.map(async (id) => {
+      try {
+        const outcome = await getPatient(id)
+        return [
+          id,
+          {
+            primary: outcome.data.phone_primary ?? null,
+            secondary: outcome.data.phone_secondary ?? null,
+          },
+        ] as const
+      } catch {
+        return null
+      }
+    }),
+  )
+  const next = { ...phonesByPatient.value }
+  for (const entry of loaded) {
+    if (entry !== null) next[entry[0]] = entry[1]
+  }
+  phonesByPatient.value = next
+}
+
+watch(
+  () => [tasks.data.value, due.data.value] as const,
+  ([taskList, planList]) => {
+    const ids: string[] = []
+    for (const item of taskList ?? []) {
+      if (item.patient_id !== null) ids.push(item.patient_id)
+    }
+    for (const plan of planList ?? []) {
+      ids.push(plan.patient_id)
+    }
+    void hydratePhones(ids)
+  },
+  { immediate: true },
+)
+
+function telHref(phone: string): string {
+  return `tel:${phone.replace(/[^\d+]/g, '')}`
+}
 
 function reload(): void {
   void tasks.reload()
@@ -176,6 +234,12 @@ function planDue(plan: FollowUpPlan): DueState {
             v-for="task in tasks.data.value"
             :key="`${task.id}-${task.version}`"
             :task="task"
+            :phone-primary="
+              task.patient_id ? (phonesByPatient[task.patient_id]?.primary ?? null) : null
+            "
+            :phone-secondary="
+              task.patient_id ? (phonesByPatient[task.patient_id]?.secondary ?? null) : null
+            "
             @recorded="recorded"
             @stale="staled"
           />
@@ -219,15 +283,33 @@ function planDue(plan: FollowUpPlan): DueState {
           >
             <div class="flex flex-wrap items-start justify-between gap-2">
               <h3 class="min-w-0 text-base font-semibold break-words">
-                {{ planName(plan) }}
-                <span class="font-normal text-muted"
-                  >· Dossier {{ plan.patient.record_number }}</span
+                <RouterLink
+                  v-if="canOpenPatient"
+                  :to="{ name: 'patient', params: { id: plan.patient_id } }"
+                  class="inline-flex min-h-11 items-center text-primary underline underline-offset-4 hover:decoration-gold hover:decoration-2"
+                  >{{ planName(plan) }}</RouterLink
+                >
+                <template v-else>{{ planName(plan) }}</template>
+                <span class="font-normal text-muted">
+                  · Dossier {{ plan.patient.record_number }}</span
                 >
               </h3>
               <StatusChip as="p" :tone="FOLLOW_UP_STATUS_TONES[plan.status]">{{
                 FOLLOW_UP_STATUS_LABELS[plan.status]
               }}</StatusChip>
             </div>
+            <p
+              v-if="phonesByPatient[plan.patient_id]?.primary"
+              class="text-sm font-semibold tabular-nums"
+            >
+              <a
+                :href="telHref(phonesByPatient[plan.patient_id]!.primary!)"
+                class="text-link inline-flex min-h-11 items-center gap-1.5"
+              >
+                <AppIcon name="phone" :size="16" class="text-gold" />
+                <span>{{ phonesByPatient[plan.patient_id]!.primary }}</span>
+              </a>
+            </p>
             <dl :class="['rounded-lg border px-3 py-2', DUE_LOOKS[planDue(plan)].box]">
               <dt :class="['text-sm font-medium', DUE_LOOKS[planDue(plan)].label]">
                 Contrôle recommandé le

@@ -42,11 +42,14 @@ const display = (amount: number | null): string =>
   amount === null ? '' : formatAmountInput(amount)
 const text = ref(display(props.modelValue))
 const localError = ref<string | null>(null)
+let lastEmitted: number | null | undefined = props.modelValue
 
 watch(
   () => props.modelValue,
   (value) => {
-    if (localError.value === null) text.value = display(value)
+    const fromTyping = value === lastEmitted
+    lastEmitted = value
+    if (localError.value === null && !fromTyping) text.value = display(value)
   },
 )
 
@@ -55,7 +58,30 @@ watch(
  * de ce que l'écran affiche ; la saisie refusée reste affichée pour être corrigée.
  */
 function clearParentValue(): void {
-  if (props.modelValue !== null) emit('update:modelValue', null)
+  if (props.modelValue !== null || (lastEmitted !== null && lastEmitted !== undefined)) {
+    lastEmitted = null
+    emit('update:modelValue', null)
+  }
+}
+
+/**
+ * Met à jour la valeur numérique du parent au fil de la saisie dès qu'elle est valide, sans
+ * reformater le texte en cours de frappe (évite tout saut de curseur) et sans afficher d'erreur
+ * prématurée avant la sortie du champ.
+ */
+function onInput(event: Event): void {
+  text.value = (event.target as HTMLInputElement).value
+  try {
+    const amount = parseMoney(text.value, props.field)
+    if (amount === null && props.required) return
+    localError.value = null
+    if (amount !== lastEmitted) {
+      lastEmitted = amount
+      emit('update:modelValue', amount)
+    }
+  } catch {
+    // Saisie en cours ou invalide : tranchée proprement à la sortie du champ (`commit`).
+  }
 }
 
 /** Lit la saisie ; rend false si elle est refusée (le message est alors affiché). */
@@ -70,7 +96,10 @@ function commit(): boolean {
     }
     localError.value = null
     text.value = display(amount)
-    if (amount !== props.modelValue) emit('update:modelValue', amount)
+    if (amount !== props.modelValue && amount !== lastEmitted) {
+      lastEmitted = amount
+      emit('update:modelValue', amount)
+    }
     return true
   } catch (error) {
     if (!(error instanceof RuleViolation)) throw error
@@ -100,7 +129,7 @@ defineExpose({ commit })
     <div class="relative">
       <input
         :id="id"
-        v-model="text"
+        :value="text"
         type="text"
         inputmode="numeric"
         autocomplete="off"
@@ -109,6 +138,7 @@ defineExpose({ commit })
         :aria-invalid="invalid ? 'true' : undefined"
         :aria-describedby="describedWithUnit(describedBy, id)"
         :class="controlClasses(invalid, 'peer pr-15 text-right tabular-nums')"
+        @input="onInput"
         @blur="commit"
         @keydown.enter="commit"
       />

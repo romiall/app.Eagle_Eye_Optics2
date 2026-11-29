@@ -8,7 +8,7 @@
  * Droits : seuls les documents que le compte a le droit d'ouvrir sont proposés (un document clinique
  * demande le droit clinique, un reçu ne l'ouvre jamais). Aucune règle métier ici.
  */
-import { computed, onMounted, ref, shallowRef, watch } from 'vue'
+import { computed, getCurrentInstance, onMounted, ref, shallowRef, watch } from 'vue'
 
 import {
   DEMO_DOCUMENTS,
@@ -20,7 +20,10 @@ import {
 import DocumentPreview from '@/components/documents/DocumentPreview.vue'
 import StateMessage from '@/components/feedback/StateMessage.vue'
 import SelectField from '@/components/form/SelectField.vue'
+import PageHeader from '@/components/layout/PageHeader.vue'
 import { DocumentDataError } from '@/documents/engine/errors'
+
+const hasRouter = Boolean(getCurrentInstance()?.appContext.config.globalProperties.$router)
 
 type Status = 'idle' | 'loading' | 'ready' | 'error'
 
@@ -75,10 +78,13 @@ onMounted(() => {
 </script>
 
 <template>
-  <section aria-labelledby="titre-apercu-documents" class="space-y-6">
-    <h1 id="titre-apercu-documents" class="text-2xl font-semibold tracking-tight">
-      Aperçu des documents
-    </h1>
+  <section aria-labelledby="titre-apercu-documents" class="page-stack max-w-4xl">
+    <PageHeader
+      title-id="titre-apercu-documents"
+      title="Aperçu des documents"
+      icon="file"
+      :back="hasRouter ? { to: { name: 'parametres' }, label: 'Retour aux paramètres' } : undefined"
+    />
 
     <p class="max-w-prose text-muted">
       <span aria-hidden="true">⚠ </span>Données fictives de démonstration : aucun patient réel. Le

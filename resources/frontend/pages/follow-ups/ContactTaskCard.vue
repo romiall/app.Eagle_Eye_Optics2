@@ -9,12 +9,13 @@
  * en or, avec le mot écrit) et filet gauche de la même teinte ; tentatives précédentes en frise.
  */
 import { computed, ref, useId } from 'vue'
+import { RouterLink } from 'vue-router'
 
 import { clinicTimeZone, clinicToday, formatDayFr, formatInstantFr } from '@/app/clinicTime'
 import { listAppointments } from '@/app/services/agenda'
 import type { MutationOutcome } from '@/app/services/mutations'
 import { useMutation } from '@/app/services/useMutation'
-import { canOnScreen, revalidateSession } from '@/app/session'
+import { canOnScreen, moduleOpenOnScreen, revalidateSession } from '@/app/session'
 import { CONTACT_STATUS_TONES, DUE_LOOKS, taskDueState } from '@/components/agenda/tones'
 import DateField from '@/components/form/DateField.vue'
 import SelectField from '@/components/form/SelectField.vue'
@@ -43,8 +44,37 @@ import { patientDisplayName } from '@/domain/patients/identity'
 import { CivilDate } from '@/domain/values/civilDate'
 import { localInstant } from '@/pages/agenda/localTime'
 
-const props = defineProps<{ task: ContactTask }>()
+const props = withDefaults(
+  defineProps<{
+    task: ContactTask
+    phonePrimary?: string | null
+    phoneSecondary?: string | null
+  }>(),
+  { phonePrimary: null, phoneSecondary: null },
+)
 const emit = defineEmits<{ recorded: [message: string]; stale: [message: string] }>()
+
+const canOpenPatient = computed(
+  () =>
+    props.task.patient_id !== null && canOnScreen('patient.read') && moduleOpenOnScreen('patients'),
+)
+const copiedPhone = ref(false)
+
+function telHref(phone: string): string {
+  return `tel:${phone.replace(/[^\d+]/g, '')}`
+}
+
+async function copyPhone(phone: string): Promise<void> {
+  try {
+    await navigator.clipboard?.writeText(phone)
+    copiedPhone.value = true
+    setTimeout(() => {
+      copiedPhone.value = false
+    }, 2000)
+  } catch {
+    // Presse-papiers indisponible dans cet environnement.
+  }
+}
 
 const ids = useId()
 const timeZone = clinicTimeZone()
@@ -210,9 +240,15 @@ async function save(): Promise<void> {
     <header class="flex flex-wrap items-start justify-between gap-x-4 gap-y-2">
       <div class="min-w-0 flex-1 space-y-1">
         <h3 :id="`${ids}-titre`" class="text-lg leading-snug font-semibold break-words">
-          {{ name }}
-          <span v-if="props.task.patient" class="text-base font-normal text-muted"
-            >· Dossier {{ props.task.patient.record_number }}</span
+          <RouterLink
+            v-if="canOpenPatient && props.task.patient_id"
+            :to="{ name: 'patient', params: { id: props.task.patient_id } }"
+            class="inline-flex min-h-11 items-center text-primary underline underline-offset-4 hover:decoration-gold hover:decoration-2"
+            >{{ name }}</RouterLink
+          >
+          <template v-else>{{ name }}</template>
+          <span v-if="props.task.patient" class="text-base font-normal text-muted">
+            · Dossier {{ props.task.patient.record_number }}</span
           >
         </h3>
         <p class="text-sm text-muted break-words">{{ source }}</p>
@@ -234,6 +270,36 @@ async function save(): Promise<void> {
       <div class="rounded-lg border border-line bg-canvas px-3 py-2">
         <dt class="text-sm font-medium text-muted">Canal souhaité</dt>
         <dd class="font-semibold break-words text-ink">{{ CHANNEL_LABELS[props.task.channel] }}</dd>
+      </div>
+      <div
+        v-if="props.phonePrimary || props.phoneSecondary"
+        class="rounded-lg border border-line bg-canvas px-3 py-2 sm:col-span-2"
+      >
+        <dt class="text-sm font-medium text-muted">Téléphone du patient</dt>
+        <dd class="mt-0.5 flex flex-wrap items-center gap-x-3 gap-y-1 font-semibold tabular-nums">
+          <a
+            v-if="props.phonePrimary"
+            :href="telHref(props.phonePrimary)"
+            class="text-link inline-flex min-h-11 items-center gap-1.5"
+          >
+            <AppIcon name="phone" :size="16" class="text-gold" />
+            <span>{{ props.phonePrimary }}</span>
+          </a>
+          <AppButton
+            v-if="props.phonePrimary"
+            variant="ghost"
+            class="px-2.5 text-sm"
+            @click="copyPhone(props.phonePrimary)"
+            >{{ copiedPhone ? 'Copié ✓' : 'Copier' }}</AppButton
+          >
+          <a
+            v-if="props.phoneSecondary"
+            :href="telHref(props.phoneSecondary)"
+            class="text-link inline-flex min-h-11 items-center gap-1.5 text-sm font-medium"
+          >
+            <span>2e n° : {{ props.phoneSecondary }}</span>
+          </a>
+        </dd>
       </div>
       <div
         v-if="props.task.next_attempt_at"

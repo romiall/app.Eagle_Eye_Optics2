@@ -2,7 +2,7 @@ import { ref, shallowRef } from 'vue'
 
 import { ApiError, NetworkUnavailable } from '@/app/api'
 import { ClinicalPrintRefused } from '@/app/services/clinicalDocuments'
-import { DocumentAccessError, type RenderedDocument } from '@/app/services/documents'
+import { DocumentAccessError, printRendered, type RenderedDocument } from '@/app/services/documents'
 import { revalidateSession } from '@/app/session'
 import { DocumentDataError } from '@/documents/engine/errors'
 
@@ -94,7 +94,7 @@ export function useClinicalPrint() {
   const announcement = ref('')
   let generation = 0
 
-  async function prepare(action: PrintAction): Promise<void> {
+  async function prepare(action: PrintAction, autoPrint = false): Promise<void> {
     generation += 1
     const current = generation
     active.value = action.id
@@ -108,7 +108,14 @@ export function useClinicalPrint() {
       if (current !== generation) return
       rendered.value = result
       status.value = 'ready'
-      announcement.value = `Aperçu prêt : ${action.heading}.`
+      if (autoPrint) {
+        announcement.value =
+          printRendered(result) === 'opened'
+            ? `PDF ouvert pour impression : ${action.heading} (Ctrl+P).`
+            : `Ouverture bloquée : ${action.heading} téléchargé.`
+      } else {
+        announcement.value = `Aperçu prêt : ${action.heading}.`
+      }
     } catch (error) {
       if (current !== generation) return
       failure.value = printFailure(error)

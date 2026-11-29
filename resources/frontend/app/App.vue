@@ -24,6 +24,7 @@ import {
 import logoUrl from '@/assets/brand/eeo-logo.svg'
 import NetworkStatus from '@/components/feedback/NetworkStatus.vue'
 import HelpLauncher from '@/components/help/HelpLauncher.vue'
+import QuickPatientSearchDialog from '@/components/patients/QuickPatientSearchDialog.vue'
 import ReauthDialog from '@/components/session/ReauthDialog.vue'
 import SyncStatus from '@/components/SyncStatus.vue'
 import AppButton from '@/components/ui/AppButton.vue'
@@ -31,14 +32,16 @@ import AppIcon from '@/components/ui/AppIcon.vue'
 import AppVersion from '@/components/update/AppVersion.vue'
 import UpdatePrompt from '@/components/update/UpdatePrompt.vue'
 
-import { useNavigationCatalog, visibleModules } from './navigation'
+import { type AppModule, moduleOf, useNavigationCatalog, visibleModules } from './navigation'
 import { iconOf } from './navigationIcons'
 import { probeServer, useNetworkStatus } from './network'
 import { entryRoute, lockLocalProfile, vaultNeedsUnlock } from './services/localIdentity'
 import { identityDiverges, vaultView } from './services/vault'
 import {
+  canOnScreen,
   currentPermissions,
   enabledModules,
+  moduleOpenOnScreen,
   refreshSession,
   revalidateSession,
   session,
@@ -76,6 +79,41 @@ const modules = computed(() => {
 })
 const shortcuts = computed(() => modules.value.filter((module) => module.mobileShortcut))
 const others = computed(() => modules.value.filter((module) => !module.mobileShortcut))
+
+/** Accès rapide à un dossier dans l'en-tête : ouvert dès que le compte peut lire les dossiers. */
+const canQuickSearch = computed(
+  () =>
+    signedIn.value &&
+    route.meta.public !== true &&
+    canOnScreen('patient.read') &&
+    (localMode.value || moduleOpenOnScreen('patients')),
+)
+
+/**
+ * Indique si la route courante appartient à cette rubrique du menu (y compris toutes ses
+ * sous-pages : fiche patient, factures, réceptions, paramètres du personnel…). Distingue
+ * « Dépenses » (`/ventes/depenses`) de « Ventes et caisse » (`/ventes`).
+ */
+function isModuleActive(module: AppModule): boolean {
+  const currentPath = route.path
+  if (module.id === 'expenses') {
+    return currentPath === '/ventes/depenses' || currentPath.startsWith('/ventes/depenses/')
+  }
+  if (module.id === 'sales') {
+    if (currentPath === '/ventes/depenses' || currentPath.startsWith('/ventes/depenses/')) {
+      return false
+    }
+    return (
+      currentPath === '/ventes' ||
+      currentPath.startsWith('/ventes/') ||
+      route.meta.module === 'sales'
+    )
+  }
+  if (currentPath === module.path || currentPath.startsWith(`${module.path}/`)) return true
+  return typeof route.meta.module === 'string' && route.meta.module === moduleOf(module)
+}
+
+const otherModuleActive = computed(() => others.value.some((module) => isModuleActive(module)))
 
 const moreMenu = ref<HTMLDetailsElement | null>(null)
 const logoutError = ref<string | null>(null)
@@ -168,14 +206,24 @@ function onReturnToTab(): void {
   void revalidateSession().catch(() => undefined)
 }
 
+/** Ferme le menu tactile « Plus » dès qu'un toucher ou clic a lieu en dehors. */
+function onOutsidePointerDown(event: PointerEvent): void {
+  const menu = moreMenu.value
+  if (menu === null || !menu.open) return
+  if (event.target instanceof Node && menu.contains(event.target)) return
+  closeMoreMenu(false)
+}
+
 onMounted(() => {
   document.addEventListener('visibilitychange', onReturnToTab)
   window.addEventListener('focus', onReturnToTab)
+  document.addEventListener('pointerdown', onOutsidePointerDown)
 })
 
 onBeforeUnmount(() => {
   document.removeEventListener('visibilitychange', onReturnToTab)
   window.removeEventListener('focus', onReturnToTab)
+  document.removeEventListener('pointerdown', onOutsidePointerDown)
 })
 
 /**
@@ -331,6 +379,7 @@ const initials = computed(() =>
           v-if="signedIn && session.account"
           class="order-4 flex w-full flex-wrap items-center justify-between gap-2 border-t border-line pt-2 sm:w-auto sm:justify-end sm:border-t-0 sm:pt-0"
         >
+          <QuickPatientSearchDialog v-if="canQuickSearch" />
           <HelpLauncher />
           <AppButton v-if="vaultOpen" variant="ghost" @click="lockStation"
             ><AppIcon name="lock" :size="18" />Verrouiller le poste</AppButton
@@ -359,7 +408,10 @@ const initials = computed(() =>
             >
           </li>
           <li v-for="module in modules" :key="module.id">
-            <RouterLink :to="module.path" :class="linkClass"
+            <RouterLink
+              :to="module.path"
+              :aria-current="isModuleActive(module) ? 'page' : undefined"
+              :class="linkClass"
               ><AppIcon :name="iconOf(module.id)" class="text-gold" />{{ module.label }}</RouterLink
             >
           </li>
@@ -395,7 +447,10 @@ const initials = computed(() =>
     >
       <ul class="flex justify-around gap-1 px-2 py-1">
         <li v-for="module in shortcuts" :key="module.id">
-          <RouterLink :to="module.path" :class="barLinkClass"
+          <RouterLink
+            :to="module.path"
+            :aria-current="isModuleActive(module) ? 'page' : undefined"
+            :class="barLinkClass"
             ><AppIcon :name="iconOf(module.id)" :size="22" class="text-gold" />{{
               module.label
             }}</RouterLink
@@ -403,14 +458,25 @@ const initials = computed(() =>
         </li>
         <li v-if="others.length > 0" class="relative">
           <details ref="moreMenu" @keydown.esc="closeMoreMenu(true)">
-            <summary :class="[barLinkClass, 'cursor-pointer list-none']">
+            <summary
+              :class="[
+                barLinkClass,
+                'cursor-pointer list-none',
+                otherModuleActive
+                  ? 'bg-primary-soft font-semibold text-primary shadow-[inset_0_3px_0_var(--color-gold)]'
+                  : '',
+              ]"
+            >
               <AppIcon name="more" :size="22" class="text-gold" /><span>Plus</span>
             </summary>
             <ul
               class="absolute right-0 bottom-full mb-2 max-h-[min(70vh,24rem)] w-60 space-y-1 overflow-y-auto rounded-xl border border-line bg-surface p-2 shadow-raised"
             >
               <li v-for="module in others" :key="module.id">
-                <RouterLink :to="module.path" :class="linkClass"
+                <RouterLink
+                  :to="module.path"
+                  :aria-current="isModuleActive(module) ? 'page' : undefined"
+                  :class="linkClass"
                   ><AppIcon :name="iconOf(module.id)" class="text-gold" />{{
                     module.label
                   }}</RouterLink

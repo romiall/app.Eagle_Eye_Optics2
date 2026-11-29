@@ -13,7 +13,7 @@
  * puis les cartes Identité, Contact et Dossier (deux colonnes sur ordinateur) ; l'export et la fusion,
  * outils de gestion du dossier, sont au pied de la carte Dossier.
  */
-import { computed, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { RouterLink, useRoute } from 'vue-router'
 
 import { clinicTimeZone, clinicToday, formatInstantFr } from '@/app/clinicTime'
@@ -25,13 +25,14 @@ import { formatDateFr } from '@/components/form/format'
 import PageHeader from '@/components/layout/PageHeader.vue'
 import SectionCard from '@/components/layout/SectionCard.vue'
 import PatientRecordHeader from '@/components/patients/PatientRecordHeader.vue'
+import AppButton from '@/components/ui/AppButton.vue'
 import AppIcon from '@/components/ui/AppIcon.vue'
 import LinkButton from '@/components/ui/LinkButton.vue'
 import type { Patient } from '@/domain/contracts/generated'
 import { formatAge, patientAge, sexLabel } from '@/domain/patients/identity'
 
 import ExportRecordButton from './ExportRecordButton.vue'
-import { takeFlash } from './flash'
+import { takeFlash, takeFlashIntent } from './flash'
 import PatientHeaderActions from './PatientHeaderActions.vue'
 import PatientRecordTabs from './PatientRecordTabs.vue'
 import ReadStateMessage from './ReadStateMessage.vue'
@@ -42,6 +43,27 @@ const BACK = { to: '/patients', label: 'Retour aux patients' }
 const route = useRoute()
 const id = computed(() => String(route.params['id']))
 const flash = takeFlash()
+const flashIntent = takeFlashIntent()
+const copiedField = ref<'phonePrimary' | 'phoneSecondary' | 'recordNumber' | null>(null)
+
+function telHref(phone: string): string {
+  return `tel:${phone.replace(/[^\d+]/g, '')}`
+}
+
+async function copyText(
+  field: 'phonePrimary' | 'phoneSecondary' | 'recordNumber',
+  value: string,
+): Promise<void> {
+  try {
+    await navigator.clipboard?.writeText(value)
+    copiedField.value = field
+    setTimeout(() => {
+      if (copiedField.value === field) copiedField.value = null
+    }, 2000)
+  } catch {
+    // Presse-papiers indisponible dans cet environnement.
+  }
+}
 
 const read = usePatientRead<Patient>(() => getPatient(id.value))
 
@@ -131,7 +153,23 @@ const STRONG = 'font-semibold tabular-nums'
 
 <template>
   <section aria-labelledby="titre-fiche" class="page-stack max-w-5xl">
-    <StateMessage v-if="flash" state="success" :title="flash" />
+    <StateMessage v-if="flash" state="success" :title="flash">
+      <template v-if="patient && flashIntent === 'arrival' && !localSession" #action>
+        <LinkButton :to="{ name: 'arrivee', query: { patient: patient.id } }" variant="primary">
+          <AppIcon name="arrival" :size="18" />
+          Enregistrer son arrivée maintenant
+        </LinkButton>
+      </template>
+      <template v-else-if="patient && flashIntent === 'appointment' && !localSession" #action>
+        <LinkButton
+          :to="{ name: 'rendez-vous-nouveau', query: { patient: patient.id } }"
+          variant="primary"
+        >
+          <AppIcon name="calendar-plus" :size="18" />
+          Prendre son rendez-vous maintenant
+        </LinkButton>
+      </template>
+    </StateMessage>
 
     <template v-if="patient">
       <PatientRecordHeader :patient="patient" title-id="titre-fiche" :back="BACK">
@@ -229,12 +267,53 @@ const STRONG = 'font-semibold tabular-nums'
               <div>
                 <dt>Téléphone principal</dt>
                 <dd :class="STRONG">
-                  {{ absence(patient.phone_primary, patient.phone_missing_reason) }}
+                  <span
+                    v-if="patient.phone_primary && patient.phone_primary.trim() !== ''"
+                    class="flex flex-wrap items-center gap-2"
+                  >
+                    <a
+                      :href="telHref(patient.phone_primary)"
+                      class="text-link inline-flex min-h-11 items-center gap-1.5"
+                    >
+                      <AppIcon name="phone" :size="16" class="text-gold" />
+                      <span>{{ patient.phone_primary }}</span>
+                    </a>
+                    <AppButton
+                      variant="ghost"
+                      class="px-2.5 text-sm"
+                      @click="copyText('phonePrimary', patient.phone_primary)"
+                    >
+                      {{ copiedField === 'phonePrimary' ? 'Copié ✓' : 'Copier' }}
+                    </AppButton>
+                  </span>
+                  <template v-else>
+                    {{ absence(patient.phone_primary, patient.phone_missing_reason) }}
+                  </template>
                 </dd>
               </div>
               <div>
                 <dt>Téléphone secondaire</dt>
-                <dd class="tabular-nums">{{ shown(patient.phone_secondary) }}</dd>
+                <dd class="tabular-nums">
+                  <span
+                    v-if="patient.phone_secondary && patient.phone_secondary.trim() !== ''"
+                    class="flex flex-wrap items-center gap-2"
+                  >
+                    <a
+                      :href="telHref(patient.phone_secondary)"
+                      class="text-link inline-flex min-h-11 items-center gap-1.5"
+                    >
+                      <span>{{ patient.phone_secondary }}</span>
+                    </a>
+                    <AppButton
+                      variant="ghost"
+                      class="px-2.5 text-sm"
+                      @click="copyText('phoneSecondary', patient.phone_secondary)"
+                    >
+                      {{ copiedField === 'phoneSecondary' ? 'Copié ✓' : 'Copier' }}
+                    </AppButton>
+                  </span>
+                  <template v-else>{{ shown(patient.phone_secondary) }}</template>
+                </dd>
               </div>
               <div class="col-span-full">
                 <dt>Adresse ou quartier</dt>
@@ -247,7 +326,16 @@ const STRONG = 'font-semibold tabular-nums'
             <dl class="detail-list lg:grid-cols-3">
               <div>
                 <dt>Numéro de dossier</dt>
-                <dd :class="STRONG">{{ patient.record_number }}</dd>
+                <dd :class="STRONG" class="flex flex-wrap items-center gap-2">
+                  <span>{{ patient.record_number }}</span>
+                  <AppButton
+                    variant="ghost"
+                    class="px-2.5 text-sm"
+                    @click="copyText('recordNumber', patient.record_number)"
+                  >
+                    {{ copiedField === 'recordNumber' ? 'Copié ✓' : 'Copier' }}
+                  </AppButton>
+                </dd>
               </div>
               <div>
                 <dt>Fiche créée le</dt>

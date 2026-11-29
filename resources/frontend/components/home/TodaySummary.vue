@@ -26,19 +26,37 @@ const cash = computed(() => {
   return readable && moduleOpenOnScreen('sales')
 })
 const stockAlerts = computed(() => canOnScreen('stock.read') && moduleOpenOnScreen('stock'))
+const approvals = computed(() => canOnScreen('approval.decide') && moduleOpenOnScreen('settings'))
+const workshop = computed(() => canOnScreen('workshop.manage') && moduleOpenOnScreen('workshop'))
+const publicBookings = computed(
+  () =>
+    (canOnScreen('agenda.write') || canOnScreen('communication.manage')) &&
+    moduleOpenOnScreen('communication'),
+)
 /** Change avec les tuiles ouvertes : le bloc est remonté et ses lectures recréées. */
 const shownKey = computed(() =>
-  [queue.value, appointments.value, cash.value, stockAlerts.value].join('-'),
+  [
+    queue.value,
+    appointments.value,
+    cash.value,
+    stockAlerts.value,
+    approvals.value,
+    workshop.value,
+    publicBookings.value,
+  ].join('-'),
 )
 </script>
 
 <template>
   <TodayFigures
-    v-if="queue || appointments || cash || stockAlerts"
+    v-if="queue || appointments || cash || stockAlerts || approvals || workshop || publicBookings"
     :key="shownKey"
     :queue="queue"
     :appointments="appointments"
     :cash="cash"
     :stock-alerts="stockAlerts"
+    :approvals="approvals"
+    :workshop="workshop"
+    :public-bookings="publicBookings"
   />
 </template>

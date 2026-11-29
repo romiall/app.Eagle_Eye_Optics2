@@ -52,7 +52,7 @@ const profession = computed(() => {
   <div
     role="group"
     aria-label="Patient et consultation"
-    class="rounded-xl border border-l-4 border-line border-l-gold bg-surface p-3 shadow-card sm:p-4 lg:sticky lg:top-0 lg:z-30"
+    class="clinical-sticky-banner rounded-xl border border-l-4 border-line border-l-gold bg-surface p-3 shadow-card sm:p-4 lg:sticky lg:top-0 lg:z-30"
   >
     <div class="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between sm:gap-4">
       <div class="flex min-w-0 items-start gap-4">

@@ -15,9 +15,10 @@
  * Présentation (charte du logo) : en-tête d'écran avec la date civile du cabinet au-dessus du titre,
  * encadré du contrôle du paiement de l'examen, barre de choix du jour en carte, puis la file.
  */
-import { computed, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 
 import { clinicToday, formatDayFr } from '@/app/clinicTime'
+import { useNetworkStatus } from '@/app/network'
 import { can, canOnScreen, examFeeControlledOnScreen, moduleOpenOnScreen } from '@/app/session'
 import StateMessage from '@/components/feedback/StateMessage.vue'
 import DateField from '@/components/form/DateField.vue'
@@ -42,6 +43,28 @@ const run = ref(0)
 const fieldKey = ref(0)
 const focusResults = ref(false)
 const announcement = ref('')
+const queueRef = ref<{ reload: () => void } | null>(null)
+const { online } = useNetworkStatus()
+
+/** Actualisation discrète de la file du jour toutes les 45 s quand l'onglet est visible et libre. */
+const AUTO_REFRESH_MS = 45_000
+let refreshTimer: ReturnType<typeof setInterval> | null = null
+
+onMounted(() => {
+  refreshTimer = setInterval(() => {
+    if (!isToday.value || !online.value) return
+    if (document.visibilityState !== 'visible') return
+    if (document.querySelector('dialog[open]') !== null) return
+    queueRef.value?.reload()
+  }, AUTO_REFRESH_MS)
+})
+
+onBeforeUnmount(() => {
+  if (refreshTimer !== null) {
+    clearInterval(refreshTimer)
+    refreshTimer = null
+  }
+})
 
 const canRegister = computed(() => can('visit.register'))
 /** La mention de « Démarrer l'examen » n'a de sens que pour qui peut le faire, module ouvert (C01). */
@@ -115,31 +138,44 @@ function goToPage(next: number): void {
 
     <StateMessage v-if="flash" state="success" :title="flash" />
 
-    <div class="card flex items-start gap-3 p-4 sm:gap-4 sm:p-5">
-      <div
-        aria-hidden="true"
-        :class="[
-          'flex size-9 shrink-0 items-center justify-center rounded-lg',
-          examFeeControlled ? 'bg-accent-soft text-accent' : 'bg-warning-soft text-warning',
-        ]"
+    <details class="card p-3 sm:px-5 sm:py-3.5">
+      <summary class="flex cursor-pointer list-none items-center gap-3">
+        <span
+          aria-hidden="true"
+          :class="[
+            'flex size-8 shrink-0 items-center justify-center rounded-lg',
+            examFeeControlled ? 'bg-accent-soft text-accent' : 'bg-warning-soft text-warning',
+          ]"
+        >
+          <AppIcon :name="examFeeControlled ? 'shield' : 'alert'" :size="16" />
+        </span>
+        <span class="min-w-0 flex-1 text-sm font-medium text-ink">
+          <template v-if="examFeeControlled">
+            Contrôle des frais d’examen actif (encaissement ou dispense requis avant l’examen).
+          </template>
+          <template v-else> Le contrôle du paiement de l’examen n’est pas encore actif. </template>
+        </span>
+        <span class="shrink-0 text-sm font-medium text-primary underline underline-offset-4"
+          >En savoir plus</span
+        >
+      </summary>
+      <p
+        v-if="examFeeControlled"
+        class="mt-3 max-w-prose border-t border-line pt-3 text-sm text-muted"
       >
-        <AppIcon :name="examFeeControlled ? 'shield' : 'alert'" :size="18" />
-      </div>
-      <p v-if="examFeeControlled" class="max-w-prose text-muted">
         Les frais d’examen sont contrôlés : un examen de vue ou un contrôle de suivi ne démarre
         qu’avec la facture de frais de la visite encaissée, ou une dispense accordée par la gérante.
         Un achat direct ou un retrait de commande n’impose aucun examen.
       </p>
-      <p v-else class="max-w-prose text-muted">
-        Le contrôle du paiement de l’examen n’est pas encore actif. Une arrivée pour un examen de
-        vue ou un contrôle de suivi n’est donc pas bloquée faute de règlement, et cet écran ne dit
-        rien de l’état du règlement de l’examen.
+      <p v-else class="mt-3 max-w-prose border-t border-line pt-3 text-sm text-muted">
+        Une arrivée pour un examen de vue ou un contrôle de suivi n’est donc pas bloquée faute de
+        règlement, et cet écran ne dit rien de l’état du règlement de l’examen.
         <template v-if="mentionsExamStart">
           Démarrer l’examen n’est pas non plus bloqué par le règlement.
         </template>
         Un achat direct ou un retrait de commande n’impose aucun examen.
       </p>
-    </div>
+    </details>
 
     <div role="group" aria-label="Choisir le jour affiché" class="card toolbar p-4 sm:p-5">
       <!-- Deux blocs pleine largeur (`w-full`), quelle que soit la largeur du texte (la CI Linux a des
@@ -180,6 +216,7 @@ function goToPage(next: number): void {
     <p role="status" aria-live="polite" class="sr-only">{{ announcement }}</p>
 
     <VisitQueue
+      ref="queueRef"
       :key="queueKey"
       :date="day"
       :page="page"

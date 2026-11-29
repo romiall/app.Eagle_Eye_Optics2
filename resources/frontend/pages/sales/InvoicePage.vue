@@ -15,6 +15,8 @@ import { getPatient } from '@/app/services/patients'
 import { canOnScreen, session } from '@/app/session'
 import FreshnessNote from '@/components/feedback/FreshnessNote.vue'
 import StateMessage from '@/components/feedback/StateMessage.vue'
+import PageHeader from '@/components/layout/PageHeader.vue'
+import StatusChip, { type ChipTone } from '@/components/layout/StatusChip.vue'
 import LinkButton from '@/components/ui/LinkButton.vue'
 import type { Invoice, Patient } from '@/domain/contracts/generated'
 import { useServerRead } from '@/pages/today/useServerRead'
@@ -86,30 +88,51 @@ function onRecorded(update: { balance: Invoice['balance']; ledgerVersion: number
 function reload(): void {
   void read.reload()
 }
+
+function statusTone(status: Invoice['status']): ChipTone {
+  if (status === 'ISSUED') return 'success'
+  if (status === 'ABANDONED') return 'warning'
+  return 'neutral'
+}
+
+const backLink = computed(() => {
+  if (session.status !== 'local') {
+    return { to: { name: 'factures' }, label: 'Retour aux factures' }
+  }
+  return invoice.value
+    ? {
+        to: { name: 'patient', params: { id: invoice.value.patient_id } },
+        label: 'Retour à la fiche du patient',
+      }
+    : undefined
+})
 </script>
 
 <template>
-  <section aria-labelledby="titre-facture" class="max-w-3xl space-y-6">
+  <section aria-labelledby="titre-facture" class="page-stack max-w-3xl">
     <StateMessage v-if="flash" state="success" :title="flash" />
 
     <template v-if="invoice">
-      <div class="space-y-1">
-        <h1 id="titre-facture" class="text-2xl font-semibold tracking-tight break-words">
-          {{ invoiceTitle(invoice.number) }}
-        </h1>
-        <p class="text-base text-muted">
-          <span aria-hidden="true">{{ invoiceStatusSymbol(invoice.status) }}</span>
-          {{ invoiceStatusLabel(invoice.status) }}
-        </p>
-        <!-- Provenance (L1D07) : le devis dont cette facture est née reste consultable. -->
-        <p v-if="invoice.quote_id" class="text-sm">
+      <PageHeader
+        title-id="titre-facture"
+        :title="invoiceTitle(invoice.number)"
+        icon="file"
+        :back="backLink"
+      >
+        <div class="flex flex-wrap items-center gap-3">
+          <StatusChip :tone="statusTone(invoice.status)">
+            <span aria-hidden="true">{{ invoiceStatusSymbol(invoice.status) }}</span>
+            {{ invoiceStatusLabel(invoice.status) }}
+          </StatusChip>
+          <!-- Provenance (L1D07) : le devis dont cette facture est née reste consultable. -->
           <RouterLink
+            v-if="invoice.quote_id"
             :to="{ name: 'devis-detail', params: { id: invoice.quote_id } }"
-            class="inline-flex min-h-11 items-center font-semibold text-primary underline underline-offset-4"
+            class="inline-flex min-h-11 items-center text-sm font-semibold text-primary underline underline-offset-4"
             >Établie depuis un devis : ouvrir le devis d’origine</RouterLink
           >
-        </p>
-      </div>
+        </div>
+      </PageHeader>
 
       <SalesReadMessage
         v-if="read.state.value !== 'ready' && read.state.value !== 'loading'"

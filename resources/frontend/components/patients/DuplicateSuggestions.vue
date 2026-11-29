@@ -8,7 +8,8 @@
  * administrative seulement. Présentation : une carte par fiche, pastille d'initiales, puces des
  * raisons de la ressemblance et de l'état de la fiche.
  */
-import { computed } from 'vue'
+import { computed, getCurrentInstance } from 'vue'
+import { RouterLink } from 'vue-router'
 
 import { clinicToday } from '@/app/clinicTime'
 import StatusChip from '@/components/layout/StatusChip.vue'
@@ -21,9 +22,16 @@ import { formatDateFr } from '../form/format'
 import PatientInitials from './PatientInitials.vue'
 
 const props = withDefaults(
-  defineProps<{ suggestions: readonly DuplicateSuggestion[]; more?: boolean }>(),
-  { more: false },
+  defineProps<{
+    suggestions: readonly DuplicateSuggestion[]
+    more?: boolean
+    /** Propose un lien direct pour basculer sur le dossier dans l’onglet courant (quand le routeur est présent). */
+    allowUseHere?: boolean
+  }>(),
+  { more: false, allowUseHere: false },
 )
+const emit = defineEmits<{ 'use-existing': [] }>()
+const hasRouter = Boolean(getCurrentInstance()?.appContext.config.globalProperties.$router)
 
 const today = computed(() => clinicToday())
 
@@ -86,15 +94,26 @@ const sharedPhoneOnly = computed(() =>
               >Fiche fusionnée</StatusChip
             >
           </p>
-          <a
-            :href="`/patients/${encodeURIComponent(suggestion.patient.id)}`"
-            target="_blank"
-            rel="noopener noreferrer"
-            class="text-link inline-flex min-h-11 items-center gap-1.5 font-semibold"
-            >Ouvrir la fiche<span class="sr-only">
-              de {{ nameOf(suggestion.patient) }} (nouvel onglet)</span
-            ><AppIcon name="external-link" :size="16"
-          /></a>
+          <div class="flex flex-wrap items-center gap-x-4 gap-y-1">
+            <a
+              :href="`/patients/${encodeURIComponent(suggestion.patient.id)}`"
+              target="_blank"
+              rel="noopener noreferrer"
+              class="text-link inline-flex min-h-11 items-center gap-1.5 font-semibold"
+              >Ouvrir la fiche<span class="sr-only">
+                de {{ nameOf(suggestion.patient) }} (nouvel onglet)</span
+              ><AppIcon name="external-link" :size="16"
+            /></a>
+            <RouterLink
+              v-if="props.allowUseHere && hasRouter"
+              :to="{ name: 'patient', params: { id: suggestion.patient.id } }"
+              class="text-link inline-flex min-h-11 items-center gap-1.5 text-sm font-medium"
+              @click="emit('use-existing')"
+            >
+              <AppIcon name="user" :size="16" class="text-gold" />
+              <span>Utiliser ce dossier ici</span>
+            </RouterLink>
+          </div>
         </div>
       </li>
     </ul>

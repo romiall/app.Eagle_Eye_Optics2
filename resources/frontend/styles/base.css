@@ -29,6 +29,12 @@ html.has-update-banner {
   scroll-padding-top: 9rem;
 }
 
+@media (min-width: 64rem) {
+  html.has-update-banner .clinical-sticky-banner {
+    top: 4.5rem;
+  }
+}
+
 /*
  * Barre de raccourcis fixée en bas du téléphone (App.vue : `fixed bottom-0 … md:hidden`, environ 65 px) : sans marge de
  * défilement, le navigateur ne fait défiler que le strict nécessaire pour montrer un champ qui prend le focus (touche

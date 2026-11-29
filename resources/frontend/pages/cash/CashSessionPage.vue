@@ -29,6 +29,7 @@ import StateMessage from '@/components/feedback/StateMessage.vue'
 import MoneyField from '@/components/form/MoneyField.vue'
 import SelectField from '@/components/form/SelectField.vue'
 import TextAreaField from '@/components/form/TextAreaField.vue'
+import PageHeader from '@/components/layout/PageHeader.vue'
 import AppButton from '@/components/ui/AppButton.vue'
 import LinkButton from '@/components/ui/LinkButton.vue'
 import {
@@ -264,6 +265,10 @@ function signed(amount: number): string {
   return amount > 0 ? `+${formatMoney(amount)}` : formatMoney(amount)
 }
 
+function fillExpectedCounted(): void {
+  counted.value = expected.value
+}
+
 async function requestClose(): Promise<void> {
   if (closing.value || session.value === null) return
   closeErrors.value = []
@@ -372,8 +377,13 @@ async function retryClose(): Promise<void> {
 </script>
 
 <template>
-  <section aria-labelledby="titre-caisse" class="max-w-3xl space-y-6">
-    <h1 id="titre-caisse" class="text-2xl font-semibold tracking-tight">Caisse</h1>
+  <section aria-labelledby="titre-caisse" class="page-stack max-w-3xl">
+    <PageHeader
+      title-id="titre-caisse"
+      title="Caisse"
+      icon="cash"
+      :back="{ to: { name: 'ventes' }, label: 'Ventes et caisse' }"
+    />
 
     <SalesReadMessage
       v-if="read.state.value !== 'ready'"
@@ -439,7 +449,7 @@ async function retryClose(): Promise<void> {
         v-else
         novalidate
         aria-labelledby="titre-ouverture"
-        class="space-y-4"
+        class="card space-y-4 p-4 sm:p-5"
         @submit.prevent="openSession"
       >
         <h2 id="titre-ouverture" class="text-lg font-semibold">Ouvrir la caisse</h2>
@@ -568,7 +578,7 @@ async function retryClose(): Promise<void> {
       <form
         novalidate
         aria-labelledby="titre-cloture"
-        class="space-y-4"
+        class="card space-y-4 p-4 sm:p-5"
         @submit.prevent="requestClose"
       >
         <h2 id="titre-cloture" class="text-lg font-semibold">Clôturer la caisse</h2>
@@ -581,15 +591,20 @@ async function retryClose(): Promise<void> {
             >
           </template>
         </StateMessage>
-        <MoneyField
-          ref="countedField"
-          v-model="counted"
-          label="Montant compté dans le tiroir"
-          field="counted_amount"
-          :control-id="FIELD_IDS.counted"
-          :error="fieldError(closeErrors, FIELD_IDS.counted)"
-          required
-        />
+        <div class="space-y-2">
+          <MoneyField
+            ref="countedField"
+            v-model="counted"
+            label="Montant compté dans le tiroir"
+            field="counted_amount"
+            :control-id="FIELD_IDS.counted"
+            :error="fieldError(closeErrors, FIELD_IDS.counted)"
+            required
+          />
+          <AppButton variant="ghost" :disabled="closing" @click="fillExpectedCounted"
+            >Compté = Attendu ({{ formatMoney(expected) }})</AppButton
+          >
+        </div>
         <p v-if="variance !== null" role="status" aria-live="polite" class="text-base">
           Écart : <strong class="tabular-nums">{{ signed(variance) }}</strong> —
           {{ varianceDescription(variance) }}

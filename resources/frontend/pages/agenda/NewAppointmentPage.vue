@@ -21,10 +21,13 @@ import { canOnScreen, moduleOpenOnScreen, revalidateSession } from '@/app/sessio
 import SlotOption from '@/components/agenda/SlotOption.vue'
 import StepCard from '@/components/agenda/StepCard.vue'
 import StateMessage from '@/components/feedback/StateMessage.vue'
+import ComboboxField, {
+  type ComboboxOption,
+  type ComboboxSearchResult,
+} from '@/components/form/ComboboxField.vue'
 import DateField from '@/components/form/DateField.vue'
 import SelectField from '@/components/form/SelectField.vue'
 import TextAreaField from '@/components/form/TextAreaField.vue'
-import TextField from '@/components/form/TextField.vue'
 import PageHeader from '@/components/layout/PageHeader.vue'
 import AppButton from '@/components/ui/AppButton.vue'
 import AppIcon from '@/components/ui/AppIcon.vue'
@@ -33,6 +36,7 @@ import type { AgendaConfiguration, AvailableSlots } from '@/domain/contracts/gen
 import { patientDisplayName } from '@/domain/patients/identity'
 import { CivilDate } from '@/domain/values/civilDate'
 import { isUlid } from '@/domain/values/ulid'
+import { setCreatePatientPrefill } from '@/pages/patients/createPrefill'
 import SalesReadMessage from '@/pages/sales/SalesReadMessage.vue'
 import { useServerRead } from '@/pages/today/useServerRead'
 
@@ -69,10 +73,10 @@ const initialDay = ((): string => {
 
 // --- Patient ---------------------------------------------------------------------------------------
 const patient = shallowRef<ChosenPatient | null>(null)
+const patientIdChoice = ref<string | null>(null)
 const patientError = ref<string | null>(null)
-const search = ref('')
-const results = shallowRef<ChosenPatient[]>([])
-const searching = ref(false)
+const lastSearchQuery = ref('')
+const knownPatients = new Map<string, ChosenPatient>()
 const canCreatePatient = computed(
   () => canOnScreen('patient.create') && moduleOpenOnScreen('patients'),
 )
@@ -85,39 +89,64 @@ if (queryPatient !== null && isUlid(queryPatient)) {
   void getPatient(queryPatient)
     .then((outcome) => {
       const found = outcome.data
-      patient.value = {
+      const chosen = {
         id: found.id,
         name: patientDisplayName(found.last_name, found.first_names),
         recordNumber: found.record_number,
       }
+      knownPatients.set(chosen.id, chosen)
+      patient.value = chosen
+      patientIdChoice.value = chosen.id
     })
     .catch(() => {
       patientError.value = 'La fiche du patient n’a pas pu être lue : recherchez-le ci-dessous.'
     })
 }
 
-async function runSearch(): Promise<void> {
-  patientError.value = null
-  if (search.value.trim().length < 2) {
-    patientError.value = 'La recherche demande 2 caractères au moins.'
-    return
-  }
-  searching.value = true
-  try {
-    const page = (await searchPatients(search.value)).data
-    results.value = page.data.map((row) => ({
+async function searchForPatients(query: string): Promise<ComboboxSearchResult> {
+  lastSearchQuery.value = query
+  const page = (await searchPatients(query)).data
+  const options: ComboboxOption[] = page.data.map((row) => {
+    const item: ChosenPatient = {
       id: row.id,
       name: patientDisplayName(row.last_name, row.first_names),
       recordNumber: row.record_number,
-    }))
-    if (results.value.length === 0)
-      patientError.value = 'Aucun patient ne correspond à cette recherche.'
+    }
+    knownPatients.set(item.id, item)
+    const details = [`Dossier ${row.record_number}`, row.phone_primary].filter(Boolean).join(' · ')
+    return {
+      value: item.id,
+      label: item.name,
+      description: details,
+    }
+  })
+  return page.meta.total > page.data.length
+    ? {
+        options,
+        notice: `${page.meta.total} fiches correspondent : précisez la recherche.`,
+      }
+    : options
+}
+
+function onSelectPatient(option: ComboboxOption | null): void {
+  patientError.value = null
+  patient.value = option === null ? null : (knownPatients.get(option.value) ?? null)
+}
+
+function clearPatient(): void {
+  patient.value = null
+  patientIdChoice.value = null
+}
+
+function shiftSlotDay(delta: number): void {
+  let base: CivilDate
+  try {
+    base = (day.value === null ? null : CivilDate.parse(day.value)) ?? clinicToday()
   } catch {
-    patientError.value =
-      'Recherche indisponible : cela ne prouve pas que le patient n’existe pas. Réessayez.'
-  } finally {
-    searching.value = false
+    base = clinicToday()
   }
+  day.value = base.addDays(delta).toString()
+  void loadSlots()
 }
 
 // --- Prestation, ressource, jour, créneau ----------------------------------------------------------
@@ -377,48 +406,29 @@ function another(): void {
                 <span class="block text-sm text-muted">Dossier {{ patient.recordNumber }}</span>
               </span>
             </p>
-            <AppButton variant="secondary" @click="patient = null">Changer de patient</AppButton>
+            <AppButton variant="secondary" @click="clearPatient">Changer de patient</AppButton>
           </div>
           <template v-else>
-            <form class="toolbar" role="search" @submit.prevent="runSearch">
-              <div class="min-w-0 sm:flex-1">
-                <TextField
-                  v-model="search"
-                  label="Rechercher un patient"
-                  hint="Nom, téléphone ou numéro de dossier."
-                  type="search"
-                  control-id="rdv-recherche"
-                />
-              </div>
-              <AppButton
-                type="submit"
-                variant="secondary"
-                :pending="searching"
-                pending-label="Recherche…"
-              >
-                <AppIcon name="search" />
-                Rechercher
-              </AppButton>
-            </form>
-            <ul v-if="results.length > 0" class="space-y-2">
-              <li v-for="result in results" :key="result.id">
-                <AppButton variant="secondary" class="w-full" @click="patient = result">
-                  <span class="flex w-full min-w-0 items-center gap-3 text-left">
-                    <AppIcon name="user" class="text-gold" />
-                    <span class="min-w-0 flex-1 break-words"
-                      >{{ result.name }} · Dossier {{ result.recordNumber }}</span
-                    >
-                    <AppIcon name="chevron-right" class="text-muted" />
-                  </span>
-                </AppButton>
-              </li>
-            </ul>
+            <ComboboxField
+              v-model="patientIdChoice"
+              label="Rechercher un patient"
+              control-id="rdv-recherche"
+              :search="searchForPatients"
+              hint="Nom, prénom, téléphone ou numéro de dossier (au moins 2 caractères)."
+              empty-text="Aucun patient ne correspond à cette recherche."
+              unavailable-text="Recherche indisponible : cela ne prouve pas que le patient n’existe pas. Réessayez."
+              @select="onSelectPatient"
+            />
             <div
               v-if="canCreatePatient"
               class="flex flex-wrap items-center gap-2 text-sm text-muted"
             >
               <span>Le patient n’a pas encore de dossier ?</span>
-              <LinkButton :to="{ name: 'patient-nouveau' }" variant="ghost">
+              <LinkButton
+                :to="{ name: 'patient-nouveau' }"
+                variant="ghost"
+                @click="setCreatePatientPrefill(lastSearchQuery, 'appointment')"
+              >
                 Créer une fiche patient
               </LinkButton>
             </div>
@@ -475,14 +485,24 @@ function another(): void {
         </StepCard>
 
         <StepCard :step="3" title="Jour et créneau" :done="chosenSlot !== null">
-          <div class="sm:max-w-xs">
-            <DateField
-              v-model="day"
-              label="Jour"
-              control-id="rdv-jour"
-              required
-              @update:model-value="loadSlots"
-            />
+          <div class="toolbar">
+            <div class="min-w-0 sm:max-w-xs sm:flex-1">
+              <DateField
+                v-model="day"
+                label="Jour"
+                control-id="rdv-jour"
+                required
+                @update:model-value="loadSlots"
+              />
+            </div>
+            <AppButton variant="secondary" @click="shiftSlotDay(-1)">
+              <AppIcon name="chevron-left" :size="18" />
+              Jour précédent
+            </AppButton>
+            <AppButton variant="secondary" @click="shiftSlotDay(1)">
+              Jour suivant
+              <AppIcon name="chevron-right" :size="18" />
+            </AppButton>
           </div>
 
           <p

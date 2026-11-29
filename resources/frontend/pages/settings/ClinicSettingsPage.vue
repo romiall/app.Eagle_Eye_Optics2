@@ -11,6 +11,7 @@
  * pièces suivantes.
  */
 import { computed, ref, watch } from 'vue'
+import { RouterLink, useRouter } from 'vue-router'
 
 import { clinicTimeZone } from '@/app/clinicTime'
 import {
@@ -18,6 +19,7 @@ import {
   updateClinicSettings,
   type UpdateClinicSettingsInput,
 } from '@/app/services/staff'
+import { canAny, moduleOpenOnScreen } from '@/app/session'
 import ErrorSummary, { type FieldErrorItem } from '@/components/feedback/ErrorSummary.vue'
 import FreshnessNote from '@/components/feedback/FreshnessNote.vue'
 import ReadNotice from '@/components/feedback/ReadNotice.vue'
@@ -29,6 +31,7 @@ import SectionCard from '@/components/layout/SectionCard.vue'
 import PasswordConfirmDialog from '@/components/session/PasswordConfirmDialog.vue'
 import AppButton from '@/components/ui/AppButton.vue'
 import AppIcon from '@/components/ui/AppIcon.vue'
+import { DOCUMENT_PERMISSIONS } from '@/documents/access'
 import type { ClinicSettings } from '@/domain/contracts/generated'
 import { readDocumentSettings } from '@/documents/data/clinic'
 import { useServerRead } from '@/pages/today/useServerRead'
@@ -52,9 +55,18 @@ const LINES_MAX = 6
 const LINE_LENGTH = 200
 const TERMS_LENGTH = 1000
 
+const router = useRouter()
 const timeZone = clinicTimeZone()
 const read = useServerRead<ClinicSettings>(() => getClinicSettings())
 const writer = useAdminWrite()
+
+const ALL_DOCUMENT_PERMISSIONS = [...new Set(Object.values(DOCUMENT_PERMISSIONS).flat())]
+const canPreviewDocuments = computed(
+  () =>
+    moduleOpenOnScreen('sales') &&
+    canAny(ALL_DOCUMENT_PERMISSIONS) &&
+    router.hasRoute('documents-apercu'),
+)
 
 const name = ref('')
 const address = ref('')
@@ -378,6 +390,14 @@ async function submit(): Promise<void> {
             pending-label="Enregistrement en cours…"
             >Enregistrer les paramètres</AppButton
           >
+          <RouterLink
+            v-if="canPreviewDocuments"
+            :to="{ name: 'documents-apercu' }"
+            class="inline-flex min-h-11 items-center gap-2 rounded-lg border border-primary bg-surface px-4 py-2.5 text-base font-semibold text-primary transition hover:bg-primary-soft"
+          >
+            <AppIcon name="printer" :size="18" />
+            <span>Prévisualiser le rendu sur des documents types</span>
+          </RouterLink>
         </div>
       </form>
 

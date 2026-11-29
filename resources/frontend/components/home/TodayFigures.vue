@@ -20,15 +20,25 @@ import { computed, ref, watch } from 'vue'
 
 import { clinicToday, formatTimeFr } from '@/app/clinicTime'
 import { listAppointments } from '@/app/services/agenda'
+import { listApprovals } from '@/app/services/approvals'
 import { getCashDayReport } from '@/app/services/billing'
+import { listPublicBookings } from '@/app/services/communication'
 import { type ReadState, useRead } from '@/app/services/reads'
 import { listStockAlerts } from '@/app/services/stockAlerts'
 import { type DayVisits, listDayVisits } from '@/app/services/visits'
+import { listWorkshopOrders } from '@/app/services/workshop'
 import { revalidateSession } from '@/app/session'
 import StatTile, { type StatTone } from '@/components/layout/StatTile.vue'
 import AppButton from '@/components/ui/AppButton.vue'
 import AppIcon from '@/components/ui/AppIcon.vue'
-import type { Appointment, CashDayReport, StockAlertPage } from '@/domain/contracts/generated'
+import type {
+  Appointment,
+  ApprovalPage,
+  CashDayReport,
+  PublicBookingAdminPage,
+  StockAlertPage,
+  WorkshopOrderPage,
+} from '@/domain/contracts/generated'
 import { formatMoney } from '@/domain/values/money'
 
 import { activeAppointmentCount, queueCounts } from './todayFigures'
@@ -43,8 +53,14 @@ const props = withDefaults(
     cash: boolean
     /** Alertes de stock lisibles : `stock.read`, module « stock ». */
     stockAlerts?: boolean
+    /** Demandes d'approbation en attente : `approval.decide`, module « settings ». */
+    approvals?: boolean
+    /** Commandes atelier en retard / prêtes : `workshop.manage`, module « workshop ». */
+    workshop?: boolean
+    /** Demandes publiques de RDV en attente : module « communication ». */
+    publicBookings?: boolean
   }>(),
-  { stockAlerts: false },
+  { stockAlerts: false, approvals: false, workshop: false, publicBookings: false },
 )
 
 /** Jour civil du cabinet des lectures (`AAAA-MM-JJ`), relu à chaque actualisation. */
@@ -61,6 +77,18 @@ const lowStockAlertsRead = props.stockAlerts
   : null
 const expiryAlertsRead = props.stockAlerts
   ? useRead<StockAlertPage>(() => listStockAlerts({ status: 'OPEN', kind: 'EXPIRY', page: 1 }))
+  : null
+const approvalsRead = props.approvals
+  ? useRead<ApprovalPage>(() => listApprovals('REQUESTED', 1))
+  : null
+const workshopOverdueRead = props.workshop
+  ? useRead<WorkshopOrderPage>(() => listWorkshopOrders({ overdue: true, page: 1 }))
+  : null
+const workshopReadyRead = props.workshop
+  ? useRead<WorkshopOrderPage>(() => listWorkshopOrders({ status: 'READY', page: 1 }))
+  : null
+const publicBookingsRead = props.publicBookings
+  ? useRead<PublicBookingAdminPage>(() => listPublicBookings({ status: 'PENDING', page: 1 }))
   : null
 
 /** Ce que le bandeau suit de chaque lecture : son état, l'heure de sa réponse, sa relance. */
@@ -81,6 +109,10 @@ if (appointmentsRead !== null) reads.push(appointmentsRead)
 if (cashRead !== null) reads.push(cashRead)
 if (lowStockAlertsRead !== null) reads.push(lowStockAlertsRead)
 if (expiryAlertsRead !== null) reads.push(expiryAlertsRead)
+if (approvalsRead !== null) reads.push(approvalsRead)
+if (workshopOverdueRead !== null) reads.push(workshopOverdueRead)
+if (workshopReadyRead !== null) reads.push(workshopReadyRead)
+if (publicBookingsRead !== null) reads.push(publicBookingsRead)
 
 /** Explication écrite d'une tuile sans valeur, selon l'état de sa lecture. */
 const UNAVAILABLE: Readonly<Record<Exclude<ReadState, 'ready' | 'empty'>, string>> = {
@@ -133,6 +165,18 @@ const cashHint = computed(() => {
 
 const lowStockAlertCount = computed(() => readyData(lowStockAlertsRead)?.meta.total ?? null)
 const expiryAlertCount = computed(() => readyData(expiryAlertsRead)?.meta.total ?? null)
+const pendingApprovalsCount = computed(() => readyData(approvalsRead)?.meta.total ?? null)
+const workshopOverdueCount = computed(() => readyData(workshopOverdueRead)?.meta.total ?? null)
+const workshopReadyCount = computed(() => readyData(workshopReadyRead)?.meta.total ?? null)
+const pendingBookingsCount = computed(() => readyData(publicBookingsRead)?.meta.total ?? null)
+
+const hasPendingActionTiles = computed(
+  () =>
+    (pendingApprovalsCount.value !== null && pendingApprovalsCount.value > 0) ||
+    (workshopOverdueCount.value !== null && workshopOverdueCount.value > 0) ||
+    (workshopReadyCount.value !== null && workshopReadyCount.value > 0) ||
+    (pendingBookingsCount.value !== null && pendingBookingsCount.value > 0),
+)
 
 /** Heure de la plus ancienne réponse affichée (« 10h42 ») ; null sans aucune valeur affichée. */
 const readAt = computed(() => {
@@ -261,6 +305,49 @@ function refresh(): void {
         :tone="expiryAlertCount !== null && expiryAlertCount > 0 ? 'danger' : 'success'"
         :to="{ name: 'stock-alerts' }"
         link-label="Voir les alertes"
+      />
+    </dl>
+
+    <dl v-if="hasPendingActionTiles" class="stat-grid">
+      <StatTile
+        v-if="pendingApprovalsCount !== null && pendingApprovalsCount > 0"
+        label="Autorisations en attente"
+        :value="pendingApprovalsCount"
+        hint="Demandes à décider par la gérante"
+        icon="shield"
+        tone="warning"
+        :to="{ name: 'approbations' }"
+        link-label="Traiter les demandes"
+      />
+      <StatTile
+        v-if="workshopOverdueCount !== null && workshopOverdueCount > 0"
+        label="Atelier en retard"
+        :value="workshopOverdueCount"
+        hint="Commandes dépassant la date prévue"
+        icon="alert"
+        tone="danger"
+        :to="{ name: 'workshop' }"
+        link-label="Voir l’atelier"
+      />
+      <StatTile
+        v-if="workshopReadyCount !== null && workshopReadyCount > 0"
+        label="Montures prêtes à remettre"
+        :value="workshopReadyCount"
+        hint="Patients à prévenir ou accueillir"
+        icon="glasses"
+        tone="gold"
+        :to="{ name: 'workshop' }"
+        link-label="Ouvrir l’atelier"
+      />
+      <StatTile
+        v-if="pendingBookingsCount !== null && pendingBookingsCount > 0"
+        label="Demandes de RDV en ligne"
+        :value="pendingBookingsCount"
+        hint="Réservations publiques à confirmer"
+        icon="bell"
+        tone="gold"
+        :to="{ name: 'communication-bookings' }"
+        link-label="Voir les demandes"
       />
     </dl>
   </section>

@@ -14,6 +14,7 @@ import { clinicalDocumentsPersistent } from '@/app/services/clinicalDocuments'
 import DocumentPreview from '@/components/documents/DocumentPreview.vue'
 import StateMessage from '@/components/feedback/StateMessage.vue'
 import AppButton from '@/components/ui/AppButton.vue'
+import AppIcon from '@/components/ui/AppIcon.vue'
 
 import { type PrintAction, useClinicalPrint } from './useClinicalPrint'
 
@@ -47,16 +48,29 @@ const persistent = clinicalDocumentsPersistent()
     </div>
 
     <div v-if="props.actions.length > 0" class="flex flex-col gap-3 sm:flex-row sm:flex-wrap">
-      <AppButton
+      <div
         v-for="action in props.actions"
         :key="action.id"
-        variant="secondary"
-        :pending="loading && active === action.id"
-        pending-label="Préparation du PDF…"
-        :disabled="loading"
-        @click="prepare(action)"
-        >{{ action.label }}</AppButton
+        class="flex flex-wrap items-center gap-2"
       >
+        <AppButton
+          variant="secondary"
+          :pending="loading && active === action.id"
+          pending-label="Préparation du PDF…"
+          :disabled="loading"
+          @click="prepare(action)"
+          >{{ action.label }}</AppButton
+        >
+        <AppButton
+          variant="ghost"
+          :disabled="loading"
+          :accessible-name="`Impression directe : ${action.heading}`"
+          @click="prepare(action, true)"
+        >
+          <AppIcon name="printer" :size="18" />
+          Impression directe
+        </AppButton>
+      </div>
     </div>
     <p v-else class="text-base text-ink">
       <span aria-hidden="true">○ </span>Aucun document à imprimer avec ces droits.

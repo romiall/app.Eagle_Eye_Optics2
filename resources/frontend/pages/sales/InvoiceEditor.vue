@@ -36,6 +36,7 @@ import { useMutation } from '@/app/services/useMutation'
 import { canOnScreen, moduleOpenOnScreen, revalidateSession } from '@/app/session'
 import { useUnsavedChangesGuard } from '@/app/unsavedChanges'
 import ApprovalRequestDialog from '@/components/approvals/ApprovalRequestDialog.vue'
+import CashChangeHelper from '@/components/billing/CashChangeHelper.vue'
 import ConfirmDialog from '@/components/feedback/ConfirmDialog.vue'
 import ErrorSummary, { type FieldErrorItem } from '@/components/feedback/ErrorSummary.vue'
 import SaveStatus from '@/components/feedback/SaveStatus.vue'
@@ -78,7 +79,7 @@ import { newUlid } from '@/domain/values/ulid'
 import CatalogPicker from './CatalogPicker.vue'
 import DraftLineCard from './DraftLineCard.vue'
 import { salesFailureView } from './failureView'
-import { setSalesFlash } from './flash'
+import { setPendingIssue, setSalesFlash, takePendingIssue } from './flash'
 import { useSalesSettings } from './useSalesSettings'
 
 const props = withDefaults(
@@ -164,7 +165,12 @@ async function probeOpenCashSession(): Promise<void> {
   }
 }
 
-onMounted(() => void probeOpenCashSession())
+onMounted(() => {
+  void probeOpenCashSession()
+  if (props.initial !== null && takePendingIssue('invoice', props.initial.id)) {
+    void requestIssue()
+  }
+})
 watch(
   () => [canReadCash.value, canManageCash.value, serverReachable.value],
   () => void probeOpenCashSession(),
@@ -175,6 +181,9 @@ const lines = ref<DraftLineForm[]>(props.initial === null ? [] : linesFromInvoic
 const savedLines = shallowRef<DraftLineForm[]>(lines.value.map((line) => ({ ...line })))
 const savedAt = ref<string | null>(null)
 const nothingToSave = ref(false)
+const itemNotice = ref<string | null>(null)
+const pendingAutoIssue = ref(false)
+const issueCashHelper = ref<{ reset: () => void } | null>(null)
 /**
  * Prix ou remise au-delà des droits du compte (422 `APPROVAL_REQUIRED_OR_EXPIRED`) : contenu exact des lignes
  * envoyées, pour une demande d'autorisation à la gérante (B06). Une fois accordée, le brouillon s'enregistre
@@ -247,6 +256,7 @@ function clearFeedback(): void {
   lineErrors.value = {}
   generalErrors.value = []
   nothingToSave.value = false
+  itemNotice.value = null
   rightsSubject.value = null
 }
 
@@ -275,12 +285,46 @@ function dropLineErrors(lineId: string): void {
 
 // --- Lignes ---------------------------------------------------------------------------------------
 
+/** Incrémente d'une unité exacte une quantité canonique (« 1.000 » → « 2.000 ») sans arrondi flottant. */
+function incrementCanonicalQuantity(
+  quantity: string | null,
+): { canonical: string; display: string } | null {
+  if (quantity === null) return null
+  const match = /^(\d+)(?:\.(\d+))?$/.exec(quantity.trim())
+  if (match === null) return null
+  const intPart = Number(match[1])
+  if (!Number.isSafeInteger(intPart)) return null
+  const nextInt = intPart + 1
+  const frac = match[2] ?? '000'
+  const isWhole = /^0*$/.test(frac)
+  return {
+    canonical: `${nextInt}.${frac.padEnd(3, '0').slice(0, 3)}`,
+    display: isWhole ? String(nextInt) : `${nextInt},${frac}`,
+  }
+}
+
 function addItem(item: CatalogItem): void {
+  const existingIndex = lines.value.findIndex(
+    (line) =>
+      line.catalogItemId === item.id &&
+      line.unitPriceGross === item.sale_price &&
+      (line.discountGross ?? 0) === 0,
+  )
+  if (existingIndex !== -1) {
+    const existing = lines.value[existingIndex]
+    const incremented = existing ? incrementCanonicalQuantity(existing.quantity) : null
+    if (existing !== undefined && incremented !== null) {
+      updateLine(existingIndex, { ...existing, quantity: incremented.canonical })
+      itemNotice.value = `Quantité de « ${item.name} » portée à ${incremented.display}.`
+      return
+    }
+  }
   if (lines.value.length >= MAX_DRAFT_LINES) {
     generalErrors.value = [`Une facture compte au plus ${MAX_DRAFT_LINES} lignes.`]
     return
   }
   lines.value = [...lines.value, lineFromCatalogItem(item, newUlid())]
+  itemNotice.value = null
   nothingToSave.value = false
 }
 
@@ -383,6 +427,7 @@ async function afterSave(result: MutationOutcome, creating: boolean): Promise<vo
       afterServerInvoice(invoice)
       if (creating) {
         setSalesFlash('Brouillon de facture enregistré sur le serveur.')
+        if (pendingAutoIssue.value) setPendingIssue('invoice', invoice.id)
         emit('created', invoice)
       }
       return
@@ -402,6 +447,7 @@ async function afterSave(result: MutationOutcome, creating: boolean): Promise<vo
         setSalesFlash(
           'Brouillon de facture enregistré sur ce poste, en attente de synchronisation.',
         )
+        if (pendingAutoIssue.value) setPendingIssue('invoice', invoice.id)
         emit('created', invoice)
       }
       return
@@ -577,7 +623,36 @@ async function requestIssue(): Promise<void> {
     await summaryBox.value?.focus()
     return
   }
+  issueCashHelper.value?.reset()
   confirmingIssue.value = true
+}
+
+/** Enchaîne l'enregistrement du brouillon puis ouvre la confirmation d'émission (sans sauter la confirmation). */
+async function saveAndRequestIssue(): Promise<void> {
+  if (busy.value || !canIssue.value || held.value) return
+  const wasNew = baseline.value === null
+  pendingAutoIssue.value = true
+  try {
+    await save()
+    if (
+      !wasNew &&
+      baseline.value !== null &&
+      !dirty.value &&
+      !needsReload.value &&
+      generalErrors.value.length === 0 &&
+      Object.keys(lineErrors.value).length === 0 &&
+      (draftMutation.state.value === 'synced' || draftMutation.state.value === 'saved-local')
+    ) {
+      await requestIssue()
+    }
+  } finally {
+    pendingAutoIssue.value = false
+  }
+}
+
+function closeIssueConfirm(): void {
+  confirmingIssue.value = false
+  issueCashHelper.value?.reset()
 }
 
 async function afterIssue(result: MutationOutcome): Promise<void> {
@@ -963,6 +1038,9 @@ const saveStatus = computed(() => {
       </StateMessage>
 
       <CatalogPicker :control-id="CATALOG_ID" :disabled="busy" @pick="addItem" />
+      <p v-if="itemNotice" role="status" class="text-sm font-medium text-primary">
+        <span aria-hidden="true">✓ </span>{{ itemNotice }}
+      </p>
       <AppButton v-if="priceAuthority" variant="secondary" :disabled="busy" @click="addFreeLine"
         >Ajouter une ligne hors catalogue</AppButton
       >
@@ -993,6 +1071,21 @@ const saveStatus = computed(() => {
       <div class="flex flex-wrap items-center gap-3">
         <AppButton type="submit" :pending="saving" pending-label="Enregistrement en cours…"
           >Enregistrer le brouillon</AppButton
+        >
+        <AppButton
+          v-if="
+            canIssue &&
+            !held &&
+            !lockedAfterLocalIssue &&
+            lines.length > 0 &&
+            (baseline === null || dirty)
+          "
+          variant="secondary"
+          :disabled="busy"
+          :pending="saving && pendingAutoIssue"
+          pending-label="Enregistrement en cours…"
+          @click="saveAndRequestIssue"
+          >Enregistrer et émettre…</AppButton
         >
         <AppButton
           v-if="canIssue && baseline"
@@ -1033,7 +1126,7 @@ const saveStatus = computed(() => {
       :pending="issuing"
       tone="danger"
       @confirm="confirmIssue"
-      @cancel="confirmingIssue = false"
+      @cancel="closeIssueConfirm"
     >
       <p>
         Total TTC :
@@ -1049,6 +1142,14 @@ const saveStatus = computed(() => {
         l’encaissement de 100 % en espèces est enregistré immédiatement en caisse ; une erreur se
         corrigera par un avoir ou une contre-écriture.
       </p>
+      <div v-if="!showCashWarning && (totals.total ?? 0) > 0" class="mt-4">
+        <CashChangeHelper
+          ref="issueCashHelper"
+          :due="totals.total ?? 0"
+          control-id="emission-especes-remises"
+          :disabled="issuing"
+        />
+      </div>
     </ConfirmDialog>
 
     <ConfirmDialog

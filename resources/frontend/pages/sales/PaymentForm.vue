@@ -20,6 +20,7 @@ import { useMutation } from '@/app/services/useMutation'
 import { canOnScreen, revalidateSession } from '@/app/session'
 import { useUnsavedChangesGuard } from '@/app/unsavedChanges'
 import ErrorSummary, { type FieldErrorItem } from '@/components/feedback/ErrorSummary.vue'
+import CashChangeHelper from '@/components/billing/CashChangeHelper.vue'
 import StateMessage from '@/components/feedback/StateMessage.vue'
 import MoneyField from '@/components/form/MoneyField.vue'
 import SelectField from '@/components/form/SelectField.vue'
@@ -89,6 +90,7 @@ const amount = ref<number | null>(null)
 const methodValue = ref<string | null>(null)
 const reference = ref('')
 const amountField = ref<{ commit: () => boolean } | null>(null)
+const cashHelper = ref<{ reset: () => void } | null>(null)
 const errors = ref<PaymentErrors>({})
 const general = ref<string | null>(null)
 const summaryBox = ref<{ focus: () => Promise<void> } | null>(null)
@@ -138,7 +140,14 @@ function dropError(...fields: (keyof PaymentErrors)[]): void {
   errors.value = rest
 }
 watch(amount, () => dropError('amount'), { flush: 'sync' })
-watch(methodValue, () => dropError('method', 'cashSession', 'reference'), { flush: 'sync' })
+watch(
+  methodValue,
+  () => {
+    dropError('method', 'cashSession', 'reference')
+    if (method.value !== 'CASH') cashHelper.value?.reset()
+  },
+  { flush: 'sync' },
+)
 watch(reference, () => dropError('reference'), { flush: 'sync' })
 watch(
   () => props.cashSessionId,
@@ -343,6 +352,7 @@ function reset(): void {
   errors.value = {}
   general.value = null
   serverDue.value = null
+  cashHelper.value?.reset()
 }
 
 defineExpose({ reset })
@@ -413,6 +423,14 @@ defineExpose({ reset })
       :error="errors.method ?? null"
       :disabled="locked"
       required
+    />
+
+    <CashChangeHelper
+      v-if="method === 'CASH' && !locked && (amount ?? amountDue) > 0"
+      ref="cashHelper"
+      :due="amount ?? amountDue"
+      control-id="encaissement-especes-remises"
+      :disabled="locked"
     />
 
     <TextField

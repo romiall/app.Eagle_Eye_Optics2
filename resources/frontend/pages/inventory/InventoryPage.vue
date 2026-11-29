@@ -25,9 +25,10 @@ import ErrorSummary, { type FieldErrorItem } from '@/components/feedback/ErrorSu
 import StateMessage from '@/components/feedback/StateMessage.vue'
 import TextAreaField from '@/components/form/TextAreaField.vue'
 import TextField from '@/components/form/TextField.vue'
+import PageHeader from '@/components/layout/PageHeader.vue'
+import StatusChip, { type ChipTone } from '@/components/layout/StatusChip.vue'
 import PasswordConfirmDialog from '@/components/session/PasswordConfirmDialog.vue'
 import AppButton from '@/components/ui/AppButton.vue'
-import LinkButton from '@/components/ui/LinkButton.vue'
 import type { InventoryCount, InventoryCountResponse } from '@/domain/contracts/generated'
 import {
   checkCountChanges,
@@ -75,6 +76,64 @@ const canValidate = computed(() => canOnScreen('stock.adjust'))
 const counting = computed(() => status.value === 'OPEN')
 const dirty = computed(() => counting.value && JSON.stringify(forms.value) !== snapshot.value)
 useUnsavedChangesGuard(dirty)
+
+const INVENTORY_STATUS_TONES: Readonly<Record<string, ChipTone>> = {
+  OPEN: 'info',
+  COUNTED: 'gold',
+  VALIDATED: 'success',
+  ABANDONED: 'neutral',
+}
+const lineFilter = ref<'ALL' | 'UNCOUNTED' | 'VARIANCE'>('ALL')
+const lineQuery = ref('')
+
+function theoreticalInputValue(raw: string): string {
+  if (!raw.includes('.')) return raw
+  const stripped = raw.replace(/0+$/u, '').replace(/\.$/u, '')
+  return stripped === '' || stripped === '-' ? '0' : stripped
+}
+
+function lineHasVariance(line: InventoryCount['lines'][number]): boolean {
+  if (counting.value) {
+    const variance = liveVariance(line.line_id, line.theoretical_quantity, line.item_id)
+    return variance !== null && !isZero(variance)
+  }
+  return line.variance_quantity !== null && !isZero(line.variance_quantity)
+}
+
+function lineIsCounted(line: InventoryCount['lines'][number]): boolean {
+  if (counting.value) {
+    return (forms.value[line.line_id]?.counted ?? '').trim() !== ''
+  }
+  return line.counted_quantity !== null
+}
+
+const liveCountedLines = computed(() => lines.value.filter(lineIsCounted).length)
+const liveUncountedLines = computed(() => lines.value.length - liveCountedLines.value)
+const liveVarianceLines = computed(() => lines.value.filter(lineHasVariance).length)
+const progressPercent = computed(() => {
+  const total = detail.value?.line_count ?? lines.value.length
+  if (total <= 0) return 0
+  return Math.min(100, Math.round((liveCountedLines.value / total) * 100))
+})
+
+const filteredLines = computed(() => {
+  const needle = lineQuery.value.trim().toLowerCase()
+  return lines.value.filter((line) => {
+    if (lineFilter.value === 'UNCOUNTED' && lineIsCounted(line)) return false
+    if (lineFilter.value === 'VARIANCE' && !lineHasVariance(line)) return false
+    if (needle === '') return true
+    const haystack =
+      `${line.item_name} ${line.item_reference} ${line.lot?.batch_number ?? ''}`.toLowerCase()
+    return haystack.includes(needle)
+  })
+})
+
+const hasLineFilter = computed(() => lineFilter.value !== 'ALL' || lineQuery.value.trim() !== '')
+
+function resetLineFilters(): void {
+  lineFilter.value = 'ALL'
+  lineQuery.value = ''
+}
 
 function load(next: InventoryCount): void {
   detail.value = next
@@ -265,10 +324,19 @@ async function retry(): Promise<void> {
 
 <template>
   <section aria-labelledby="titre-inventaire" class="max-w-3xl space-y-6">
-    <h1 id="titre-inventaire" class="text-2xl font-semibold tracking-tight">
-      {{ detail ? `Inventaire ${detail.reference}` : 'Inventaire' }}
-    </h1>
-    <LinkButton :to="{ name: 'inventories' }" variant="ghost">Retour aux inventaires</LinkButton>
+    <PageHeader
+      title-id="titre-inventaire"
+      eyebrow="Stock et achats"
+      :title="detail ? `Inventaire ${detail.reference}` : 'Inventaire'"
+      icon="stock"
+      :back="{ to: { name: 'inventories' }, label: 'Retour aux inventaires' }"
+    >
+      <div v-if="detail" class="pt-1">
+        <StatusChip :tone="INVENTORY_STATUS_TONES[detail.status] ?? 'neutral'">
+          {{ INVENTORY_STATUS_LABELS[detail.status] ?? detail.status }}
+        </StatusChip>
+      </div>
+    </PageHeader>
 
     <StateMessage v-if="notice" state="success" :title="notice" />
 
@@ -282,7 +350,7 @@ async function retry(): Promise<void> {
     />
 
     <template v-else>
-      <section aria-labelledby="titre-etat-inventaire" class="space-y-2">
+      <section aria-labelledby="titre-etat-inventaire" class="card space-y-3 p-4 sm:p-5">
         <h2 id="titre-etat-inventaire" class="text-lg font-semibold">
           {{ INVENTORY_STATUS_LABELS[detail.status] ?? detail.status }}
         </h2>
@@ -293,6 +361,30 @@ async function retry(): Promise<void> {
           }}
           sur {{ detail.line_count }}
         </p>
+        <div v-if="detail.line_count > 0" class="space-y-1.5">
+          <div class="flex flex-wrap items-center justify-between gap-2 text-sm">
+            <span class="font-medium text-ink">
+              Avancement : {{ liveCountedLines }} / {{ detail.line_count }} lignes comptées
+            </span>
+            <span class="tabular-nums text-muted">{{ progressPercent }} %</span>
+          </div>
+          <div
+            role="progressbar"
+            aria-label="Avancement du comptage d’inventaire"
+            :aria-valuenow="progressPercent"
+            aria-valuemin="0"
+            aria-valuemax="100"
+            class="h-2.5 w-full overflow-hidden rounded-full bg-canvas"
+          >
+            <div
+              :class="[
+                'h-full rounded-full transition-all duration-200',
+                progressPercent === 100 ? 'bg-accent' : 'bg-primary',
+              ]"
+              :style="{ width: `${progressPercent}%` }"
+            ></div>
+          </div>
+        </div>
         <p v-if="detail.status === 'VALIDATED' || detail.variance_lines > 0" class="text-base">
           {{ detail.variance_lines }} écart{{ detail.variance_lines > 1 ? 's' : '' }}
           <template v-if="detail.variance_value_known !== null">
@@ -337,11 +429,75 @@ async function retry(): Promise<void> {
         </template>
       </StateMessage>
 
-      <ul class="space-y-3">
+      <div v-if="lines.length > 0" class="card space-y-3 p-4">
+        <TextField
+          v-model="lineQuery"
+          label="Rechercher un article ou un lot"
+          type="search"
+          control-id="inventaire-filtre-lignes"
+          placeholder="Nom, référence ou numéro de lot…"
+        />
+        <div class="flex flex-wrap gap-2" role="group" aria-label="Filtrer les lignes d’inventaire">
+          <button
+            type="button"
+            :aria-pressed="lineFilter === 'ALL'"
+            :class="[
+              'inline-flex min-h-11 items-center rounded-full border px-3.5 text-sm font-medium transition-colors',
+              lineFilter === 'ALL'
+                ? 'border-primary bg-primary text-on-primary'
+                : 'border-line bg-canvas text-ink hover:bg-surface',
+            ]"
+            @click="lineFilter = 'ALL'"
+          >
+            Toutes ({{ lines.length }})
+          </button>
+          <button
+            type="button"
+            :aria-pressed="lineFilter === 'UNCOUNTED'"
+            :class="[
+              'inline-flex min-h-11 items-center rounded-full border px-3.5 text-sm font-medium transition-colors',
+              lineFilter === 'UNCOUNTED'
+                ? 'border-primary bg-primary text-on-primary'
+                : 'border-line bg-canvas text-ink hover:bg-surface',
+            ]"
+            @click="lineFilter = 'UNCOUNTED'"
+          >
+            Restant à compter ({{ liveUncountedLines }})
+          </button>
+          <button
+            type="button"
+            :aria-pressed="lineFilter === 'VARIANCE'"
+            :class="[
+              'inline-flex min-h-11 items-center rounded-full border px-3.5 text-sm font-medium transition-colors',
+              lineFilter === 'VARIANCE'
+                ? 'border-primary bg-primary text-on-primary'
+                : 'border-line bg-canvas text-ink hover:bg-surface',
+            ]"
+            @click="lineFilter = 'VARIANCE'"
+          >
+            Avec écart ({{ liveVarianceLines }})
+          </button>
+        </div>
+      </div>
+
+      <StateMessage
+        v-if="filteredLines.length === 0 && hasLineFilter"
+        state="empty"
+        title="Aucune ligne pour ce filtre"
+      >
+        Aucune ligne d’inventaire ne correspond à ce filtre.
+        <template #action>
+          <AppButton variant="secondary" @click="resetLineFilters"
+            >Afficher toutes les lignes</AppButton
+          >
+        </template>
+      </StateMessage>
+
+      <ul v-else class="space-y-3">
         <li
-          v-for="line in lines"
+          v-for="line in filteredLines"
           :key="line.line_id"
-          class="space-y-3 rounded-xl border border-line bg-surface shadow-card p-3"
+          class="space-y-3 rounded-xl border border-line bg-surface p-4 shadow-card"
         >
           <div>
             <p class="font-semibold break-words">
@@ -360,16 +516,28 @@ async function retry(): Promise<void> {
           </div>
 
           <template v-if="counting">
-            <TextField
-              :model-value="forms[line.line_id]?.counted ?? ''"
-              label="Quantité trouvée"
-              inputmode="decimal"
-              hint="Zéro si rien n’est trouvé ; laisser vide = pas encore compté."
-              :control-id="`inventaire-${line.line_id}-comptage`"
-              :error="lineErrors[line.line_id] ?? null"
-              :disabled="saving"
-              @update:model-value="setCounted(line.line_id, $event)"
-            />
+            <div class="flex flex-col gap-3 sm:flex-row sm:items-end">
+              <div class="grow">
+                <TextField
+                  :model-value="forms[line.line_id]?.counted ?? ''"
+                  label="Quantité trouvée"
+                  inputmode="decimal"
+                  hint="Zéro si rien n’est trouvé ; laisser vide = pas encore compté."
+                  :control-id="`inventaire-${line.line_id}-comptage`"
+                  :error="lineErrors[line.line_id] ?? null"
+                  :disabled="saving"
+                  @update:model-value="setCounted(line.line_id, $event)"
+                />
+              </div>
+              <AppButton
+                variant="secondary"
+                :disabled="saving"
+                :accessible-name="`Reprendre le théorique pour ${line.item_name}`"
+                @click="setCounted(line.line_id, theoreticalInputValue(line.theoretical_quantity))"
+              >
+                Reprendre le théorique
+              </AppButton>
+            </div>
             <p
               v-if="liveVariance(line.line_id, line.theoretical_quantity, line.item_id) !== null"
               class="text-base"

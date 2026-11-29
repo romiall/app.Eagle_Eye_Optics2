@@ -164,10 +164,68 @@ function bindSummary(element: unknown): void {
 const copyOpen = ref(false)
 const copyStage = ref<string | null>(null)
 const copyError = ref<string | null>(null)
-const stageOptions = REFRACTION_STAGES.map((stage) => ({
-  value: stage,
-  label: STAGE_LABELS[stage],
-}))
+
+function formatMeasuredEye(stage: RefractionStage, eye: 'OD' | 'OG'): string | null {
+  const row = consultation.value?.steps.REFRACTION.measurements.find(
+    (entry) => entry.stage === stage && entry.eye === eye,
+  )
+  if (row === undefined) return null
+  const parts: string[] = []
+  if (row.sphere !== null) parts.push(`Sph ${row.sphere.replace('.', ',')}`)
+  if (row.cylinder !== null) parts.push(`Cyl ${row.cylinder.replace('.', ',')}`)
+  if (row.axis !== null) parts.push(`${row.axis}°`)
+  if (stage === 'SUBJECTIVE' && row.addition !== null) {
+    parts.push(`Add ${row.addition.replace('.', ',')}`)
+  }
+  return parts.length > 0 ? `${eye} ${parts.join(' ')}` : null
+}
+
+const stagePreviews = computed(() =>
+  REFRACTION_STAGES.map((stage) => {
+    const od = formatMeasuredEye(stage, 'OD')
+    const og = formatMeasuredEye(stage, 'OG')
+    const summaryText = [od, og].filter((part): part is string => part !== null).join(' · ')
+    return {
+      stage,
+      label: STAGE_LABELS[stage],
+      hasData: summaryText !== '',
+      summaryText,
+    }
+  }),
+)
+
+const stageOptions = computed(() =>
+  stagePreviews.value.map((item) => ({
+    value: item.stage,
+    label: item.hasData
+      ? `${item.label} — ${item.summaryText}`
+      : `${item.label} (aucune mesure enregistrée)`,
+  })),
+)
+
+// --- Enregistrer et valider en un geste confirmé --------------------------------------------------
+const saveAndValidateOpen = ref(false)
+const canSaveAndValidate = computed(
+  () =>
+    canWrite.value &&
+    canValidate.value &&
+    (mode.value === 'new' || mode.value === 'revise' || (mode.value === 'edit' && dirty.value)),
+)
+
+async function confirmSaveAndValidate(): Promise<void> {
+  saveAndValidateOpen.value = false
+  await editor.saveDraft()
+  if (
+    mode.value === 'edit' &&
+    saved.value !== null &&
+    !dirty.value &&
+    summary.value.length === 0 &&
+    conflict.value === null &&
+    state.value === 'synced'
+  ) {
+    await editor.validate()
+  }
+}
 
 function openCopy(): void {
   copyStage.value = null
@@ -280,12 +338,16 @@ function confirmCopyCentering(): void {
         <!-- Édition -->
         <form
           v-if="editing && draft"
-          class="card space-y-6 p-4 lg:p-6"
+          class="card space-y-6 p-4 lg:p-6 lg:[&_:is(input,select,textarea,legend)]:scroll-mt-36"
           novalidate
           @submit.prevent="editor.saveDraft"
         >
           <div class="space-y-3 border-b border-line pb-4">
-            <h2 :id="RX_IDS.form" tabindex="-1" class="text-xl font-semibold focus:outline-none">
+            <h2
+              :id="RX_IDS.form"
+              tabindex="-1"
+              class="text-xl font-semibold focus:outline-none lg:scroll-mt-36"
+            >
               {{ heading }}
             </h2>
             <p
@@ -319,6 +381,13 @@ function confirmCopyCentering(): void {
               pending-label="Enregistrement en cours…"
               :disabled="busy"
               >Enregistrer le brouillon</AppButton
+            >
+            <AppButton
+              v-if="canSaveAndValidate"
+              variant="secondary"
+              :disabled="busy"
+              @click="saveAndValidateOpen = true"
+              >Enregistrer et valider…</AppButton
             >
             <AppButton
               v-if="mode === 'edit' && canValidate"
@@ -459,6 +528,18 @@ function confirmCopyCentering(): void {
             seront recopiées dans la prescription et remplaceront celles des yeux concernés. La
             prescription s’édite ensuite sans modifier l’examen.
           </p>
+          <ul
+            v-if="stagePreviews.some((item) => item.hasData)"
+            class="space-y-1 rounded-lg border border-line bg-canvas p-3 text-sm"
+          >
+            <li
+              v-for="item in stagePreviews.filter((entry) => entry.hasData)"
+              :key="item.stage"
+              class="tabular-nums"
+            >
+              <strong>{{ item.label }} :</strong> {{ item.summaryText }}
+            </li>
+          </ul>
           <SelectField
             v-model="copyStage"
             label="Mesure à copier"
@@ -468,6 +549,22 @@ function confirmCopyCentering(): void {
             required
           />
         </div>
+      </ConfirmDialog>
+      <ConfirmDialog
+        v-if="editing"
+        :open="saveAndValidateOpen"
+        title="Enregistrer et valider la prescription ?"
+        confirm-label="Enregistrer et valider"
+        :pending="saving"
+        pending-label="Enregistrement…"
+        @confirm="confirmSaveAndValidate"
+        @cancel="saveAndValidateOpen = false"
+      >
+        <p>
+          Le brouillon sera enregistré puis immédiatement validé. Valider rend cette version
+          immuable et prépare son document PDF ; toute modification ultérieure créera une nouvelle
+          version.
+        </p>
       </ConfirmDialog>
       <ConfirmDialog
         :open="copyCenteringOpen"

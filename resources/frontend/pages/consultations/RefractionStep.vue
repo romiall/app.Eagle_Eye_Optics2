@@ -14,6 +14,8 @@
  *   l'écran enregistre avec la réfraction ; aucune valeur monoculaire n'en est déduite.
  * Le formulaire est tenu par l'écran ; ce composant affiche les erreurs reçues par identifiant de contrôle.
  */
+import { ref } from 'vue'
+
 import ClinicalHint from '@/components/clinical/ClinicalHint.vue'
 import MeasureField from '@/components/clinical/MeasureField.vue'
 import OpticalTable, {
@@ -22,6 +24,7 @@ import OpticalTable, {
 } from '@/components/clinical/OpticalTable.vue'
 import TextAreaField from '@/components/form/TextAreaField.vue'
 import SectionCard from '@/components/layout/SectionCard.vue'
+import AppButton from '@/components/ui/AppButton.vue'
 import AppIcon from '@/components/ui/AppIcon.vue'
 import { CONTROL_IDS } from '@/domain/clinical/controls'
 import { TEXT_MAX_LENGTH } from '@/domain/clinical/fields'
@@ -131,6 +134,41 @@ function notices(stage: RefractionStage): { eye: RefractionEye; text: string }[]
   return found
 }
 
+const copiedNotice = ref<{ stage: RefractionStage; message: string } | null>(null)
+
+function hasOdValues(stage: RefractionStage): boolean {
+  const od = cellOf(stage, 'OD')
+  if (od === undefined) return false
+  return [od.sphere, od.cylinder, od.axis, stage === 'SUBJECTIVE' ? od.addition : ''].some(
+    (v) => v.trim() !== '',
+  )
+}
+
+/** Copie explicite (uniquement sur clic) des mesures OD vers OG pour un stade précis. */
+function copyOdToOg(stage: RefractionStage): void {
+  const od = cellOf(stage, 'OD')
+  const ogKey = measurementKey(stage, 'OG')
+  const og = model.value.cells[ogKey]
+  if (od === undefined || og === undefined) return
+  model.value = {
+    ...model.value,
+    cells: {
+      ...model.value.cells,
+      [ogKey]: {
+        ...og,
+        sphere: od.sphere,
+        cylinder: od.cylinder,
+        axis: od.axis,
+        addition: stage === 'SUBJECTIVE' ? od.addition : og.addition,
+      },
+    },
+  }
+  copiedNotice.value = {
+    stage,
+    message: `Valeurs OD copiées vers OG (${STAGE_LABELS[stage]}) : vérifiez OG avant d’enregistrer.`,
+  }
+}
+
 function error(id: string): string | null {
   return props.errors[id] ?? null
 }
@@ -153,7 +191,25 @@ function error(id: string): string | null {
         :errors="errorsOf(stage)"
       >
         <template #intro>
-          <p class="max-w-prose text-sm text-muted">{{ HINTS[stage] }}</p>
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <p class="max-w-prose text-sm text-muted">{{ HINTS[stage] }}</p>
+            <AppButton
+              v-if="!props.disabled && hasOdValues(stage)"
+              variant="ghost"
+              :accessible-name="`Copier les valeurs OD vers OG pour ${STAGE_LABELS[stage]}`"
+              @click="copyOdToOg(stage)"
+            >
+              Copier OD → OG
+            </AppButton>
+          </div>
+          <p
+            v-if="copiedNotice?.stage === stage"
+            role="status"
+            aria-live="polite"
+            class="text-sm font-medium text-primary"
+          >
+            <span aria-hidden="true">✓ </span>{{ copiedNotice.message }}
+          </p>
         </template>
         <template #cellule-sphere="cell">
           <MeasureField

@@ -42,6 +42,7 @@ import { blankPatientForm, isBlankForm, type PatientIdentity } from '@/domain/pa
 import { buildCreatePatientPayload } from '@/domain/patients/payload'
 import { isUlid } from '@/domain/values/ulid'
 
+import { takeCreatePatientPrefill } from './createPrefill'
 import { failureView } from './failureView'
 import { setFlash } from './flash'
 import PatientFormFields from './PatientFormFields.vue'
@@ -57,10 +58,21 @@ type Confirmation =
 const router = useRouter()
 const mutation = useMutation()
 const { state, saveState, recordedAt, failureMessage } = mutation
+const prefill = takeCreatePatientPrefill()
+const initialForm = blankPatientForm()
+if (prefill !== null && prefill.query !== '') {
+  const digits = prefill.query.replace(/\D/g, '')
+  if (/^[+\d\s().-]+$/.test(prefill.query) && digits.length >= 6) {
+    initialForm.phonePrimary = prefill.query
+  } else if (!/^EE-\d{4}-/i.test(prefill.query)) {
+    initialForm.lastName = prefill.query
+  }
+}
+
 /** Champs du formulaire (ref du gabarit) : la date de naissance est lue avant l'envoi. */
 const fields = ref<{ commit: () => boolean } | null>(null)
 const { form, summary, summaryBox, errors, validate, applyServerFailure } = usePatientForm(
-  blankPatientForm(),
+  initialForm,
   fields,
 )
 
@@ -145,6 +157,7 @@ async function afterOutcome(result: MutationOutcome): Promise<void> {
         patient.number === null
           ? 'Patient enregistré.'
           : `Patient enregistré : dossier ${patient.number}.`,
+        prefill?.intent ?? null,
       )
       await router.push({ name: 'patient', params: { id: patient.id } })
       return
@@ -202,6 +215,11 @@ async function cancelConfirmation(): Promise<void> {
   if (!(active instanceof HTMLElement) || active.closest('form') === null) {
     document.querySelector<HTMLElement>('main form button[type="submit"]')?.focus()
   }
+}
+
+function useExistingPatient(): void {
+  saved.value = true
+  confirmation.value = null
 }
 
 async function createAnyway(): Promise<void> {
@@ -285,6 +303,8 @@ async function retry(): Promise<void> {
         <DuplicateSuggestions
           :suggestions="confirmation.report.suggestions"
           :more="confirmation.report.more"
+          allow-use-here
+          @use-existing="useExistingPatient"
         />
       </template>
       <p v-else-if="confirmation?.offline">

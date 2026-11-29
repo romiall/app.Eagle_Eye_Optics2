@@ -57,6 +57,16 @@ const birthHint = computed(() => {
 const birthDateMissing = computed(() => model.value.birthDate === null)
 const phoneMissing = computed(() => trimBlanks(model.value.phonePrimary) === '')
 
+const BIRTH_DATE_REASONS = ['Inconnue du patient', 'Pièce d’identité absente'] as const
+const PHONE_REASONS = [
+  'Pas de téléphone',
+  'Enfant — téléphone du parent',
+  'Téléphone oublié',
+] as const
+
+const CHIP_CLASS =
+  'inline-flex min-h-11 items-center rounded-lg border border-line bg-surface px-3 py-1.5 text-sm font-medium text-ink transition hover:border-gold hover:bg-primary-soft'
+
 defineExpose({
   /** Lit la date de naissance saisie ; faux si elle est refusée (le champ en dit la raison). */
   commit: (): boolean => dateField.value?.commit() ?? true,
@@ -119,7 +129,10 @@ const BADGE =
             :disabled="props.disabled"
             @update:model-value="update('birthDate', $event)"
           />
-          <div v-if="birthDateMissing" class="col-span-full">
+          <div
+            v-if="birthDateMissing"
+            class="col-span-full space-y-2 rounded-lg border border-dashed border-line bg-canvas p-3"
+          >
             <TextField
               :model-value="model.birthDateMissingReason"
               label="Raison de l’absence de date de naissance"
@@ -129,6 +142,18 @@ const BADGE =
               :disabled="props.disabled"
               @update:model-value="update('birthDateMissingReason', $event)"
             />
+            <div class="flex flex-wrap gap-2">
+              <button
+                v-for="choice in BIRTH_DATE_REASONS"
+                :key="choice"
+                type="button"
+                :disabled="props.disabled"
+                :class="CHIP_CLASS"
+                @click="update('birthDateMissingReason', choice)"
+              >
+                {{ choice }}
+              </button>
+            </div>
           </div>
         </div>
       </fieldset>
@@ -163,7 +188,10 @@ const BADGE =
             :disabled="props.disabled"
             @update:model-value="update('phoneSecondary', $event)"
           />
-          <div v-if="phoneMissing" class="col-span-full">
+          <div
+            v-if="phoneMissing"
+            class="col-span-full space-y-2 rounded-lg border border-dashed border-line bg-canvas p-3"
+          >
             <TextField
               :model-value="model.phoneMissingReason"
               label="Raison de l’absence de téléphone"
@@ -173,6 +201,18 @@ const BADGE =
               :disabled="props.disabled"
               @update:model-value="update('phoneMissingReason', $event)"
             />
+            <div class="flex flex-wrap gap-2">
+              <button
+                v-for="choice in PHONE_REASONS"
+                :key="choice"
+                type="button"
+                :disabled="props.disabled"
+                :class="CHIP_CLASS"
+                @click="update('phoneMissingReason', choice)"
+              >
+                {{ choice }}
+              </button>
+            </div>
           </div>
         </div>
       </fieldset>

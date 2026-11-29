@@ -6,6 +6,7 @@
  * Aucun prix réel n'est proposé : seules des données FICTIVES existent en développement.
  */
 import { computed, ref, shallowRef } from 'vue'
+import { useRouter } from 'vue-router'
 
 import { clinicTimeZone } from '@/app/clinicTime'
 import { listTaxRules, searchCatalog } from '@/app/services/billing'
@@ -13,6 +14,8 @@ import { canOnScreen } from '@/app/session'
 import FreshnessNote from '@/components/feedback/FreshnessNote.vue'
 import StateMessage from '@/components/feedback/StateMessage.vue'
 import TextField from '@/components/form/TextField.vue'
+import PageHeader from '@/components/layout/PageHeader.vue'
+import StatusChip from '@/components/layout/StatusChip.vue'
 import AppButton from '@/components/ui/AppButton.vue'
 import LinkButton from '@/components/ui/LinkButton.vue'
 import PaginationControls from '@/components/ui/PaginationControls.vue'
@@ -28,11 +31,17 @@ import CatalogItemForm from './CatalogItemForm.vue'
 import { formatMoney, unitLabel } from './format'
 import SalesReadMessage from './SalesReadMessage.vue'
 
+const router = useRouter()
+const backToSales = computed(() =>
+  router.hasRoute('sales') ? { to: { name: 'sales' }, label: 'Ventes et caisse' } : undefined,
+)
 const timeZone = clinicTimeZone()
 const query = ref('')
 const appliedQuery = ref('')
 const page = ref(1)
 const queryError = ref<string | null>(null)
+const statusFilter = ref<'ALL' | 'ACTIVE' | 'INACTIVE'>('ALL')
+const categoryFilter = ref<string | null>(null)
 
 const read = useServerRead<CatalogPageResponse>(
   () => searchCatalog(appliedQuery.value, page.value, { includeInactive: true }),
@@ -46,8 +55,27 @@ const notice = ref<string | null>(null)
 const withCost = computed(() => canOnScreen('catalog.purchase_cost.read'))
 const result = computed(() => read.data.value)
 const taxRules = computed(() => rules.data.value ?? [])
+const pageCategories = computed(() => [
+  ...new Set((result.value?.data ?? []).map((item) => item.category_code)),
+])
+const filteredItems = computed(() =>
+  (result.value?.data ?? []).filter((item) => {
+    if (statusFilter.value === 'ACTIVE' && !item.active) return false
+    if (statusFilter.value === 'INACTIVE' && item.active) return false
+    if (categoryFilter.value !== null && item.category_code !== categoryFilter.value) return false
+    return true
+  }),
+)
+const hasQuickFilters = computed(
+  () => statusFilter.value !== 'ALL' || categoryFilter.value !== null,
+)
 /** Version actuelle de l'article modifié, relue après un conflit. */
 const latest = shallowRef<CatalogItem | null>(null)
+
+function resetQuickFilters(): void {
+  statusFilter.value = 'ALL'
+  categoryFilter.value = null
+}
 
 function ruleLabel(id: string | null): string {
   if (id === null) return 'Aucune règle fiscale'
@@ -64,11 +92,13 @@ function applySearch(): void {
   queryError.value = null
   appliedQuery.value = text
   page.value = 1
+  resetQuickFilters()
   void read.reload()
 }
 
 function goToPage(next: number): void {
   page.value = next
+  resetQuickFilters()
   void read.reload()
 }
 
@@ -97,17 +127,23 @@ async function onReload(): Promise<void> {
 
 <template>
   <section aria-labelledby="titre-catalogue" class="max-w-3xl space-y-6">
-    <div class="flex flex-wrap items-start justify-between gap-3">
-      <h1 id="titre-catalogue" class="text-2xl font-semibold tracking-tight">Catalogue</h1>
-      <div class="flex flex-wrap gap-3">
+    <PageHeader
+      title-id="titre-catalogue"
+      eyebrow="Ventes et caisse"
+      title="Catalogue"
+      subtitle="Articles gérés en stock, prestations et références sur mesure."
+      icon="tag"
+      :back="backToSales"
+    >
+      <template #actions>
         <LinkButton :to="{ name: 'import-catalogue' }" variant="secondary"
           >Importer un fichier CSV</LinkButton
         >
         <AppButton v-if="editing !== 'new'" variant="primary" @click="edit('new')"
           >Nouvel article</AppButton
         >
-      </div>
-    </div>
+      </template>
+    </PageHeader>
 
     <StateMessage v-if="notice" state="success" :title="notice" />
 
@@ -119,24 +155,84 @@ async function onReload(): Promise<void> {
       @cancel="editing = null"
     />
 
-    <form
-      role="search"
-      aria-label="Rechercher dans le catalogue"
-      class="flex flex-col gap-3 sm:flex-row sm:items-start"
-      @submit.prevent="applySearch"
-    >
-      <div class="grow">
-        <TextField
-          v-model="query"
-          label="Rechercher un article"
-          hint="Référence, nom, marque ou modèle (2 caractères au moins) ; vide : tout le catalogue."
-          type="search"
-          control-id="catalogue-recherche"
-          :error="queryError"
-        />
+    <div class="card space-y-3 p-4">
+      <form
+        role="search"
+        aria-label="Rechercher dans le catalogue"
+        class="flex flex-col gap-3 sm:flex-row sm:items-start"
+        @submit.prevent="applySearch"
+      >
+        <div class="grow">
+          <TextField
+            v-model="query"
+            label="Rechercher un article"
+            hint="Référence, nom, marque ou modèle (2 caractères au moins) ; vide : tout le catalogue."
+            type="search"
+            control-id="catalogue-recherche"
+            :error="queryError"
+          />
+        </div>
+        <AppButton type="submit" variant="secondary" class="field-action">Rechercher</AppButton>
+      </form>
+
+      <div
+        v-if="result !== null && result.data.length > 0"
+        class="flex flex-wrap items-center gap-2 border-t border-line pt-3"
+        role="group"
+        aria-label="Filtres rapides de la page affichée"
+      >
+        <button
+          v-for="option in [
+            { value: 'ALL' as const, label: 'Tous' },
+            { value: 'ACTIVE' as const, label: 'Actifs' },
+            { value: 'INACTIVE' as const, label: 'Désactivés' },
+          ]"
+          :key="option.value"
+          type="button"
+          :aria-pressed="statusFilter === option.value"
+          :class="[
+            'inline-flex min-h-11 items-center rounded-full border px-3.5 text-sm font-medium transition-colors',
+            statusFilter === option.value
+              ? 'border-primary bg-primary text-on-primary'
+              : 'border-line bg-canvas text-ink hover:bg-surface',
+          ]"
+          @click="statusFilter = option.value"
+        >
+          {{ option.label }}
+        </button>
+        <template v-if="pageCategories.length > 1">
+          <span aria-hidden="true" class="mx-1 h-5 w-px bg-line"></span>
+          <button
+            type="button"
+            :aria-pressed="categoryFilter === null"
+            :class="[
+              'inline-flex min-h-11 items-center rounded-full border px-3.5 text-sm font-medium transition-colors',
+              categoryFilter === null
+                ? 'border-primary bg-primary-soft text-ink'
+                : 'border-line bg-canvas text-ink hover:bg-surface',
+            ]"
+            @click="categoryFilter = null"
+          >
+            Toutes catégories
+          </button>
+          <button
+            v-for="code in pageCategories"
+            :key="code"
+            type="button"
+            :aria-pressed="categoryFilter === code"
+            :class="[
+              'inline-flex min-h-11 items-center rounded-full border px-3.5 text-sm font-medium transition-colors',
+              categoryFilter === code
+                ? 'border-primary bg-primary-soft text-ink'
+                : 'border-line bg-canvas text-ink hover:bg-surface',
+            ]"
+            @click="categoryFilter = code"
+          >
+            {{ categoryLabel(code) }}
+          </button>
+        </template>
       </div>
-      <AppButton type="submit" variant="secondary" class="field-action">Rechercher</AppButton>
-    </form>
+    </div>
 
     <!-- Une relecture garde la liste affichée (un article en cours de modification n'est jamais
          effacé) ; l'état de la lecture est dit au-dessus. -->
@@ -156,16 +252,33 @@ async function onReload(): Promise<void> {
     </StateMessage>
 
     <template v-else-if="result !== null">
-      <ul class="space-y-3">
+      <StateMessage
+        v-if="filteredItems.length === 0 && hasQuickFilters"
+        state="empty"
+        title="Aucun article sur cette page pour ce filtre"
+      >
+        Aucun article affiché ne correspond à ce statut ou cette catégorie.
+        <template #action>
+          <AppButton variant="secondary" @click="resetQuickFilters"
+            >Afficher tous les articles de la page</AppButton
+          >
+        </template>
+      </StateMessage>
+      <ul v-else class="space-y-3">
         <li
-          v-for="item in result.data"
+          v-for="item in filteredItems"
           :key="item.id"
-          class="space-y-2 rounded-xl border border-line bg-surface shadow-card p-3"
+          class="space-y-2 rounded-xl border border-line bg-surface p-4 shadow-card"
         >
-          <p class="flex flex-wrap items-baseline justify-between gap-x-3">
-            <span class="font-semibold break-words">{{ item.name }}</span>
-            <span class="tabular-nums">{{ formatMoney(item.sale_price) }}</span>
-          </p>
+          <div class="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+            <div class="flex flex-wrap items-center gap-2">
+              <span class="font-semibold break-words">{{ item.name }}</span>
+              <StatusChip :tone="item.active ? 'success' : 'neutral'">
+                {{ item.active ? 'Actif' : 'Désactivé' }}
+              </StatusChip>
+            </div>
+            <span class="font-semibold tabular-nums">{{ formatMoney(item.sale_price) }}</span>
+          </div>
           <p class="text-sm break-words text-muted">
             {{ item.reference }} · {{ categoryLabel(item.category_code) }} ·
             {{ unitLabel(item.unit_code) }} · {{ stockModeLabel(item.stock_mode) }}
@@ -178,10 +291,6 @@ async function onReload(): Promise<void> {
                 item.purchase_cost === null ? 'inconnu' : formatMoney(item.purchase_cost)
               }}</template
             >
-          </p>
-          <p class="text-sm font-medium">
-            <span aria-hidden="true">{{ item.active ? '✓' : '–' }}</span>
-            {{ item.active ? 'Actif' : 'Désactivé' }}
           </p>
           <AppButton
             v-if="editing !== item.id"

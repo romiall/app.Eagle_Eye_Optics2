@@ -29,6 +29,8 @@ import MoneyField from '@/components/form/MoneyField.vue'
 import SelectField from '@/components/form/SelectField.vue'
 import TextAreaField from '@/components/form/TextAreaField.vue'
 import TextField from '@/components/form/TextField.vue'
+import PageHeader from '@/components/layout/PageHeader.vue'
+import StatusChip from '@/components/layout/StatusChip.vue'
 import PasswordConfirmDialog from '@/components/session/PasswordConfirmDialog.vue'
 import AppButton from '@/components/ui/AppButton.vue'
 import LinkButton from '@/components/ui/LinkButton.vue'
@@ -180,11 +182,17 @@ watch(
   },
   { immediate: true },
 )
+const lineItemQuery = ref('')
 const itemOptions = computed(() => {
-  const options = catalog.stocked.value.map((item) => ({
-    value: item.id,
-    label: `${item.name} (${item.reference})`,
-  }))
+  const needle = lineItemQuery.value.trim().toLowerCase()
+  const options = catalog.stocked.value
+    .filter(
+      (item) => needle === '' || `${item.name} ${item.reference}`.toLowerCase().includes(needle),
+    )
+    .map((item) => ({
+      value: item.id,
+      label: `${item.name} (${item.reference})`,
+    }))
   for (const line of form.value.lines) {
     if (line.itemId !== null && !options.some((option) => option.value === line.itemId)) {
       options.push({ value: line.itemId, label: catalog.name(line.itemId) })
@@ -481,20 +489,25 @@ function lotLabel(line: GoodsReceipt['lines'][number]): string {
 
 <template>
   <section aria-labelledby="titre-reception" class="max-w-3xl space-y-6">
-    <h1 id="titre-reception" class="text-2xl font-semibold tracking-tight">
-      {{
+    <PageHeader
+      title-id="titre-reception"
+      eyebrow="Stock et achats"
+      :title="
         isNew
           ? 'Nouvelle réception'
           : receipt
             ? `Réception ${receipt.supplier_reference}`
             : 'Réception fournisseur'
-      }}
-    </h1>
-    <div class="flex flex-wrap gap-3">
-      <LinkButton :to="{ name: 'goods-receipts' }" variant="ghost"
-        >Retour aux réceptions</LinkButton
-      >
-    </div>
+      "
+      icon="stock"
+      :back="{ to: { name: 'goods-receipts' }, label: 'Retour aux réceptions' }"
+    >
+      <div v-if="receipt" class="pt-1">
+        <StatusChip :tone="receipt.status === 'VALIDATED' ? 'success' : 'gold'">
+          {{ RECEIPT_STATUS_LABELS[receipt.status] }}
+        </StatusChip>
+      </div>
+    </PageHeader>
 
     <StateMessage v-if="notice" state="success" :title="notice" />
 
@@ -677,56 +690,67 @@ function lotLabel(line: GoodsReceipt['lines'][number]): string {
         </template>
       </StateMessage>
 
-      <div class="grid gap-3 sm:grid-cols-2">
-        <SelectField
-          v-model="form.supplierId"
-          label="Fournisseur"
-          :options="supplierOptions"
-          placeholder="Choisir le fournisseur"
-          :control-id="HEADER_IDS.supplierId"
-          :error="errors.header.supplierId ?? null"
+      <div class="card space-y-4 p-4 sm:p-5">
+        <div class="grid gap-3 sm:grid-cols-2">
+          <SelectField
+            v-model="form.supplierId"
+            label="Fournisseur"
+            :options="supplierOptions"
+            placeholder="Choisir le fournisseur"
+            :control-id="HEADER_IDS.supplierId"
+            :error="errors.header.supplierId ?? null"
+            :disabled="saving"
+            required
+          />
+          <SelectField
+            v-model="form.locationId"
+            label="Emplacement de réception"
+            :options="locationOptions"
+            placeholder="Choisir l’emplacement"
+            :control-id="HEADER_IDS.locationId"
+            :error="errors.header.locationId ?? null"
+            :disabled="saving"
+            required
+          />
+          <TextField
+            v-model="form.supplierReference"
+            label="Référence de livraison"
+            hint="Numéro du bon de livraison ou de la facture du fournisseur."
+            :maxlength="DELIVERY_REFERENCE_MAX"
+            :control-id="HEADER_IDS.supplierReference"
+            :error="errors.header.supplierReference ?? null"
+            :disabled="saving"
+            required
+          />
+          <DateField
+            v-model="form.receivedOn"
+            label="Date de réception"
+            :control-id="HEADER_IDS.receivedOn"
+            :error="errors.header.receivedOn ?? null"
+            :disabled="saving"
+            required
+          />
+        </div>
+        <TextAreaField
+          v-model="form.notes"
+          label="Remarques (facultatif)"
+          :maxlength="RECEIPT_NOTES_MAX"
+          :control-id="HEADER_IDS.notes"
+          :error="errors.header.notes ?? null"
           :disabled="saving"
-          required
-        />
-        <SelectField
-          v-model="form.locationId"
-          label="Emplacement de réception"
-          :options="locationOptions"
-          placeholder="Choisir l’emplacement"
-          :control-id="HEADER_IDS.locationId"
-          :error="errors.header.locationId ?? null"
-          :disabled="saving"
-          required
-        />
-        <TextField
-          v-model="form.supplierReference"
-          label="Référence de livraison"
-          hint="Numéro du bon de livraison ou de la facture du fournisseur."
-          :maxlength="DELIVERY_REFERENCE_MAX"
-          :control-id="HEADER_IDS.supplierReference"
-          :error="errors.header.supplierReference ?? null"
-          :disabled="saving"
-          required
-        />
-        <DateField
-          v-model="form.receivedOn"
-          label="Date de réception"
-          :control-id="HEADER_IDS.receivedOn"
-          :error="errors.header.receivedOn ?? null"
-          :disabled="saving"
-          required
         />
       </div>
-      <TextAreaField
-        v-model="form.notes"
-        label="Remarques (facultatif)"
-        :maxlength="RECEIPT_NOTES_MAX"
-        :control-id="HEADER_IDS.notes"
-        :error="errors.header.notes ?? null"
-        :disabled="saving"
-      />
 
       <h2 class="text-lg font-semibold">Lignes reçues</h2>
+      <div v-if="form.lines.length > 0 && catalog.stocked.value.length > 1" class="card p-4">
+        <TextField
+          v-model="lineItemQuery"
+          label="Filtrer les articles du catalogue"
+          hint="Réduit les choix dans les listes « Article géré en stock » ci-dessous."
+          type="search"
+          control-id="reception-filtre-articles"
+        />
+      </div>
       <ul v-if="form.lines.length > 0" class="space-y-3">
         <li
           v-for="(line, index) in form.lines"

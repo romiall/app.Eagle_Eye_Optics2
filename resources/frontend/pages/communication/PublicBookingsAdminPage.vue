@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref } from 'vue'
-import { useRouter } from 'vue-router'
+import { computed, onMounted, reactive, ref, shallowRef } from 'vue'
+import { RouterLink, useRouter } from 'vue-router'
 
 import { ApiError, NetworkUnavailable } from '@/app/api'
 import { formatInstantFr } from '@/app/clinicTime'
@@ -16,6 +16,7 @@ import {
   syncGoogleCalendar,
 } from '@/app/services/communication'
 import { canOnScreen } from '@/app/session'
+import ConfirmDialog from '@/components/feedback/ConfirmDialog.vue'
 import ReadNotice from '@/components/feedback/ReadNotice.vue'
 import StateMessage from '@/components/feedback/StateMessage.vue'
 import CheckboxField from '@/components/form/CheckboxField.vue'
@@ -53,6 +54,19 @@ const router = useRouter()
 const communicationHomeTarget = computed(() =>
   router.hasRoute('communication') ? { name: 'communication' } : '/communication',
 )
+const hasAgendaRoute = computed(() => router.hasRoute('agenda'))
+const rejectingItem = shallowRef<PublicBookingAdminItem | null>(null)
+
+function agendaTargetFor(startsAt: string): { name: 'agenda'; query: { jour: string } } {
+  return { name: 'agenda', query: { jour: startsAt.slice(0, 10) } }
+}
+
+async function confirmReject(): Promise<void> {
+  const target = rejectingItem.value
+  if (target === null) return
+  await decideBooking(target, 'reject')
+  rejectingItem.value = null
+}
 
 const statusFilter = ref<PublicBookingRequestsStatus | null>(null)
 const currentPage = ref(1)
@@ -334,21 +348,26 @@ async function triggerCalendarSync(): Promise<void> {
         </div>
       </template>
 
-      <div class="space-y-4 px-4 pt-2 pb-4 sm:px-6">
-        <div class="form-grid">
-          <SelectField
-            v-if="resourceOptions.length > 0"
-            v-model="decisionResourceId"
-            label="Ressource d’affectation pour la confirmation"
-            :options="resourceOptions"
-            placeholder="Conserver la ressource demandée"
-          />
-          <TextField
-            v-model="decisionReason"
-            label="Motif ou précision administrative (facultatif)"
-            placeholder="ex. Confirmé avec l’optométriste de garde"
-          />
-        </div>
+      <div class="px-4 pt-2 pb-4 sm:px-6">
+        <details class="rounded-xl border border-line bg-canvas px-4 py-1">
+          <summary class="flex min-h-11 cursor-pointer items-center text-sm font-medium text-ink">
+            Options d’affectation ou motif (facultatif)
+          </summary>
+          <div class="form-grid pt-2 pb-3">
+            <SelectField
+              v-if="resourceOptions.length > 0"
+              v-model="decisionResourceId"
+              label="Ressource d’affectation pour la confirmation"
+              :options="resourceOptions"
+              placeholder="Conserver la ressource demandée"
+            />
+            <TextField
+              v-model="decisionReason"
+              label="Motif ou précision administrative (facultatif)"
+              placeholder="ex. Confirmé avec l’optométriste de garde"
+            />
+          </div>
+        </details>
       </div>
 
       <div class="px-4 pb-4 sm:px-6">
@@ -423,13 +442,20 @@ async function triggerCalendarSync(): Promise<void> {
                       variant="danger"
                       :pending="decidingId === item.id"
                       :accessible-name="`Refuser la demande ${item.public_reference}`"
-                      @click="decideBooking(item, 'reject')"
+                      @click="rejectingItem = item"
                     >
                       Refuser
                     </AppButton>
                   </div>
+                  <RouterLink
+                    v-else-if="item.appointment_id && hasAgendaRoute"
+                    :to="agendaTargetFor(item.requested_starts_at)"
+                    class="text-link inline-flex min-h-11 items-center text-sm font-medium"
+                  >
+                    Voir dans l’agenda
+                  </RouterLink>
                   <span v-else class="text-sm text-muted">
-                    {{ item.appointment_id ? `RDV ${item.appointment_id}` : 'Traitée' }}
+                    {{ item.appointment_id ? 'Rendez-vous créé' : 'Traitée' }}
                   </span>
                 </td>
               </tr>
@@ -626,5 +652,31 @@ async function triggerCalendarSync(): Promise<void> {
         </form>
       </div>
     </SectionCard>
+
+    <ConfirmDialog
+      :open="rejectingItem !== null"
+      tone="danger"
+      :title="
+        rejectingItem
+          ? `Refuser la demande ${rejectingItem.public_reference} ?`
+          : 'Refuser la demande ?'
+      "
+      confirm-label="Confirmer le refus"
+      pending-label="Traitement…"
+      :pending="decidingId !== null"
+      @confirm="confirmReject"
+      @cancel="rejectingItem = null"
+    >
+      <p v-if="rejectingItem">
+        Demande de <strong>{{ rejectingItem.prospect_name ?? 'Prospect' }}</strong> pour le
+        {{ formatInstantFr(rejectingItem.requested_starts_at) }}. Le statut passera à « Refusée »
+        sans créer de rendez-vous dans l’agenda.
+      </p>
+      <TextField
+        v-model="decisionReason"
+        label="Motif du refus (facultatif)"
+        placeholder="ex. Créneau indisponible"
+      />
+    </ConfirmDialog>
   </section>
 </template>

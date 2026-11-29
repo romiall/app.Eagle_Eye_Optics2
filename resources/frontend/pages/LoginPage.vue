@@ -11,7 +11,7 @@
  * par la gérante ; celui d'une gérante, sur le serveur, comme le dit l'écran du personnel). Les
  * champs, leurs libellés et le flux restent ceux de F05.
  */
-import { computed, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 
 import { ApiError, NetworkUnavailable } from '@/app/api'
@@ -37,6 +37,13 @@ const fieldErrors = ref<{ login: string | null; password: string | null }>({
 })
 const general = ref<string | null>(null)
 const summaryBox = ref<{ focus: () => Promise<void> } | null>(null)
+const loginField = ref<{ focus: () => void } | null>(null)
+
+onMounted(() => {
+  if (document.activeElement === null || document.activeElement === document.body) {
+    loginField.value?.focus()
+  }
+})
 
 const summary = computed<FieldErrorItem[]>(() => {
   const items: FieldErrorItem[] = []
@@ -128,6 +135,7 @@ async function submit(): Promise<void> {
       <ErrorSummary ref="summaryBox" :errors="summary" title="Connexion impossible" />
       <form class="space-y-5" novalidate @submit.prevent="submit">
         <TextField
+          ref="loginField"
           v-model="login"
           label="Identifiant"
           :control-id="LOGIN_ID"

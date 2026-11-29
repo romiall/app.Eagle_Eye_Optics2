@@ -9,7 +9,7 @@ import { computed, ref, shallowRef, watch } from 'vue'
 import { useRoute } from 'vue-router'
 
 import { clinicTimeZone, formatInstantFr } from '@/app/clinicTime'
-import type { RenderedDocument } from '@/app/services/documents'
+import { printRendered, type RenderedDocument } from '@/app/services/documents'
 import type { MutationOutcome } from '@/app/services/mutations'
 import { getWorkshopOrder, workshopOrderAdvancePath } from '@/app/services/workshop'
 import { workshopOrderDocument } from '@/app/services/workshopDocuments'
@@ -148,6 +148,21 @@ const REWORK_OPTIONS = [
   { value: 'ORDERED', label: 'Retour au laboratoire (nouvelle attente de réception)' },
 ] as const
 
+const WORKSHOP_STEPS: readonly { status: WorkshopOrdersStatus; label: string }[] = [
+  { status: 'ORDERED', label: 'Commandée' },
+  { status: 'RECEIVED', label: 'Reçue' },
+  { status: 'MOUNTING', label: 'Montage' },
+  { status: 'QUALITY_CHECK', label: 'Contrôle qualité' },
+  { status: 'READY', label: 'Prête' },
+  { status: 'DELIVERED', label: 'Remise' },
+]
+
+const currentStepIndex = computed(() =>
+  order.value === null
+    ? -1
+    : WORKSHOP_STEPS.findIndex((step) => step.status === order.value?.status),
+)
+
 const nextAction = computed(() =>
   order.value === null ? null : nextForwardAction(order.value.status),
 )
@@ -176,7 +191,7 @@ function clearActionErrors(): void {
   actionErrors.value = {}
 }
 
-async function generatePdf(): Promise<void> {
+async function generatePdf(autoPrint = false): Promise<void> {
   const current = order.value
   if (current === null || docBusy.value) return
   docBusy.value = true
@@ -185,9 +200,16 @@ async function generatePdf(): Promise<void> {
   try {
     const outcome = await workshopOrderDocument(current)
     renderedDoc.value = outcome.document
-    docNotice.value = outcome.deposited
-      ? 'Bon laboratoire anonymisé généré et archivé sur le serveur.'
-      : 'Aperçu du bon laboratoire anonymisé prêt.'
+    if (autoPrint) {
+      docNotice.value =
+        printRendered(outcome.document) === 'opened'
+          ? 'Bon laboratoire ouvert pour impression (Ctrl+P).'
+          : 'Ouverture bloquée : bon laboratoire téléchargé.'
+    } else {
+      docNotice.value = outcome.deposited
+        ? 'Bon laboratoire anonymisé généré et archivé sur le serveur.'
+        : 'Aperçu du bon laboratoire anonymisé prêt.'
+    }
     if (outcome.deposited && current.document?.document_status !== 'READY') {
       void read.reload()
     }
@@ -426,12 +448,44 @@ async function retryAction(): Promise<void> {
             variant="secondary"
             :pending="docBusy"
             pending-label="Préparation du PDF…"
-            @click="generatePdf"
+            @click="generatePdf(false)"
           >
             Bon laboratoire (PDF)
           </AppButton>
         </template>
       </PageHeader>
+
+      <nav aria-label="Avancement de la commande atelier" class="card p-4">
+        <div v-if="order.status === 'CANCELLED'" class="mb-3 flex items-center gap-2">
+          <StatusChip tone="danger" icon="warning">Commande annulée</StatusChip>
+          <span class="text-sm text-muted">Le cycle de montage est interrompu.</span>
+        </div>
+        <ol class="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-6">
+          <li
+            v-for="(step, idx) in WORKSHOP_STEPS"
+            :key="step.status"
+            :aria-current="order.status === step.status ? 'step' : undefined"
+            :class="[
+              'flex items-center gap-2 rounded-lg border px-3 py-2 text-sm',
+              order.status === 'CANCELLED'
+                ? 'border-line bg-canvas text-muted'
+                : idx < currentStepIndex
+                  ? 'border-accent bg-accent-soft text-ink'
+                  : idx === currentStepIndex
+                    ? 'border-primary bg-primary-soft font-semibold text-ink'
+                    : 'border-line bg-surface text-muted',
+            ]"
+          >
+            <span
+              aria-hidden="true"
+              class="inline-flex size-5 shrink-0 items-center justify-center rounded-full border border-current text-xs font-semibold tabular-nums"
+            >
+              {{ order.status !== 'CANCELLED' && idx < currentStepIndex ? '✓' : idx + 1 }}
+            </span>
+            <span class="min-w-0 truncate">{{ step.label }}</span>
+          </li>
+        </ol>
+      </nav>
 
       <StateMessage v-if="notice" state="success" title="Mise à jour enregistrée">
         {{ notice }}
@@ -593,14 +647,24 @@ async function retryAction(): Promise<void> {
             </StatusChip>
             <StatusChip v-else tone="gold">Original en attente de génération / dépôt</StatusChip>
 
-            <AppButton
-              variant="primary"
-              :pending="docBusy"
-              pending-label="Génération du PDF…"
-              @click="generatePdf"
-            >
-              Générer et afficher le bon laboratoire
-            </AppButton>
+            <div class="flex flex-wrap gap-2">
+              <AppButton
+                variant="primary"
+                :pending="docBusy"
+                pending-label="Génération du PDF…"
+                @click="generatePdf(false)"
+              >
+                Générer et afficher le bon laboratoire
+              </AppButton>
+              <AppButton
+                variant="secondary"
+                :pending="docBusy"
+                pending-label="Impression…"
+                @click="generatePdf(true)"
+              >
+                Impression directe
+              </AppButton>
+            </div>
           </div>
 
           <StateMessage v-if="docNotice" state="success" title="Bon laboratoire prêt">
@@ -711,6 +775,12 @@ async function retryAction(): Promise<void> {
               </template>
             </StateMessage>
           </div>
+
+          <h3
+            class="border-t border-line pt-4 text-sm font-semibold tracking-wide text-muted uppercase"
+          >
+            Actions secondaires et exceptionnelles
+          </h3>
 
           <div
             v-if="canReworkWorkshopOrder(order.status)"

@@ -11,9 +11,9 @@
  * dit enregistré avant la réponse du serveur. Un devis n'est ni une facture ni un encaissement : aucun stock n'est
  * réservé, aucun règlement n'y est enregistré.
  */
-import { computed, onBeforeUnmount, ref, shallowRef } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, shallowRef } from 'vue'
 
-import { clinicTimeZone } from '@/app/clinicTime'
+import { clinicTimeZone, clinicToday } from '@/app/clinicTime'
 import { getQuote, quotePath } from '@/app/services/quotes'
 import type { MutationOutcome } from '@/app/services/mutations'
 import { useMutation } from '@/app/services/useMutation'
@@ -55,7 +55,7 @@ import CatalogPicker from './CatalogPicker.vue'
 import DeleteQuoteDraftDialog from './DeleteQuoteDraftDialog.vue'
 import DraftLineCard from './DraftLineCard.vue'
 import { salesFailureView } from './failureView'
-import { setSalesFlash } from './flash'
+import { setPendingIssue, setSalesFlash, takePendingIssue } from './flash'
 import { useSalesSettings } from './useSalesSettings'
 
 const props = withDefaults(
@@ -102,6 +102,20 @@ const savedValidUntil = ref<string | null>(validUntil.value)
 const reason = ref('')
 const savedAt = ref<string | null>(null)
 const nothingToSave = ref(false)
+const itemNotice = ref<string | null>(null)
+const pendingAutoIssue = ref(false)
+
+onMounted(() => {
+  if (!revising.value && props.initial !== null && takePendingIssue('quote', props.initial.id)) {
+    void requestIssue()
+  }
+})
+
+function setValidityInDays(days: number): void {
+  validUntil.value = clinicToday().addDays(days).toString()
+  fieldErrors.value = { ...fieldErrors.value, validUntil: null }
+  nothingToSave.value = false
+}
 
 const lineErrors = ref<Record<string, Partial<Record<DraftLineField, string>>>>({})
 const generalErrors = ref<string[]>([])
@@ -202,6 +216,7 @@ function clearFeedback(): void {
   generalErrors.value = []
   fieldErrors.value = { validUntil: null, reason: null }
   nothingToSave.value = false
+  itemNotice.value = null
 }
 
 function showLineErrors(errors: readonly DraftLineError[]): void {
@@ -221,12 +236,45 @@ function dropLineErrors(lineId: string): void {
   lineErrors.value = rest
 }
 
+function incrementCanonicalQuantity(
+  quantity: string | null,
+): { canonical: string; display: string } | null {
+  if (quantity === null) return null
+  const match = /^(\d+)(?:\.(\d+))?$/.exec(quantity.trim())
+  if (match === null) return null
+  const intPart = Number(match[1])
+  if (!Number.isSafeInteger(intPart)) return null
+  const nextInt = intPart + 1
+  const frac = match[2] ?? '000'
+  const isWhole = /^0*$/.test(frac)
+  return {
+    canonical: `${nextInt}.${frac.padEnd(3, '0').slice(0, 3)}`,
+    display: isWhole ? String(nextInt) : `${nextInt},${frac}`,
+  }
+}
+
 function addItem(item: CatalogItem): void {
+  const existingIndex = lines.value.findIndex(
+    (line) =>
+      line.catalogItemId === item.id &&
+      line.unitPriceGross === item.sale_price &&
+      (line.discountGross ?? 0) === 0,
+  )
+  if (existingIndex !== -1) {
+    const existing = lines.value[existingIndex]
+    const incremented = existing ? incrementCanonicalQuantity(existing.quantity) : null
+    if (existing !== undefined && incremented !== null) {
+      updateLine(existingIndex, { ...existing, quantity: incremented.canonical })
+      itemNotice.value = `Quantité de « ${item.name} » portée à ${incremented.display}.`
+      return
+    }
+  }
   if (lines.value.length >= MAX_DRAFT_LINES) {
     generalErrors.value = [`Un devis compte au plus ${MAX_DRAFT_LINES} lignes.`]
     return
   }
   lines.value = [...lines.value, lineFromCatalogItem(item, newUlid())]
+  itemNotice.value = null
   nothingToSave.value = false
 }
 
@@ -386,6 +434,7 @@ async function save(): Promise<void> {
       savedAt.value = result.at
       afterServerQuote(quote)
       setSalesFlash('Brouillon de devis enregistré sur le serveur.')
+      if (pendingAutoIssue.value) setPendingIssue('quote', quote.id)
       emit('created', quote)
       return
     }
@@ -518,6 +567,27 @@ async function requestIssue(): Promise<void> {
   confirmingIssue.value = true
 }
 
+async function saveAndRequestIssue(): Promise<void> {
+  if (busy.value || revising.value) return
+  const wasNew = baseline.value === null
+  pendingAutoIssue.value = true
+  try {
+    await save()
+    if (
+      !wasNew &&
+      baseline.value !== null &&
+      !dirty.value &&
+      generalErrors.value.length === 0 &&
+      Object.keys(lineErrors.value).length === 0 &&
+      saveMutation.state.value === 'synced'
+    ) {
+      await requestIssue()
+    }
+  } finally {
+    pendingAutoIssue.value = false
+  }
+}
+
 async function confirmIssue(): Promise<void> {
   const base = baseline.value
   const total = totals.value.total
@@ -615,20 +685,38 @@ const saveStatus = computed(() => {
     </StateMessage>
 
     <form novalidate aria-labelledby="titre-lignes-devis" class="space-y-4" @submit.prevent="save">
-      <DateField
-        v-model="validUntil"
-        label="Valable jusqu’au"
-        field="valid_until"
-        :hint="
-          revising
-            ? 'Nouvelle date de validité de la révision (au plus tôt aujourd’hui).'
-            : 'Obligatoire pour émettre le devis ; au plus tôt aujourd’hui. Format JJ/MM/AAAA.'
-        "
-        :control-id="VALIDITY_ID"
-        :error="fieldErrors.validUntil"
-        :required="revising"
-        :disabled="busy"
-      />
+      <div class="space-y-2">
+        <DateField
+          v-model="validUntil"
+          label="Valable jusqu’au"
+          field="valid_until"
+          :hint="
+            revising
+              ? 'Nouvelle date de validité de la révision (au plus tôt aujourd’hui).'
+              : 'Obligatoire pour émettre le devis ; au plus tôt aujourd’hui. Format JJ/MM/AAAA.'
+          "
+          :control-id="VALIDITY_ID"
+          :error="fieldErrors.validUntil"
+          :required="revising"
+          :disabled="busy"
+        />
+        <div
+          v-if="!busy"
+          class="flex flex-wrap gap-2"
+          role="group"
+          aria-label="Raccourcis de validité du devis"
+        >
+          <button
+            v-for="days in [15, 30, 60]"
+            :key="days"
+            type="button"
+            class="inline-flex min-h-11 items-center rounded-lg border border-line bg-canvas px-3 text-sm font-medium text-ink hover:border-gold hover:bg-primary-soft"
+            @click="setValidityInDays(days)"
+          >
+            +{{ days }} jours
+          </button>
+        </div>
+      </div>
       <TextAreaField
         v-if="revising"
         v-model="reason"
@@ -664,6 +752,9 @@ const saveStatus = computed(() => {
       </StateMessage>
 
       <CatalogPicker :control-id="CATALOG_ID" :disabled="busy" @pick="addItem" />
+      <p v-if="itemNotice" role="status" class="text-sm font-medium text-primary">
+        <span aria-hidden="true">✓ </span>{{ itemNotice }}
+      </p>
       <AppButton v-if="priceAuthority" variant="secondary" :disabled="busy" @click="addFreeLine"
         >Ajouter une ligne hors catalogue</AppButton
       >
@@ -696,6 +787,17 @@ const saveStatus = computed(() => {
           :pending="saving"
           :pending-label="revising ? 'Enregistrement de la révision…' : 'Enregistrement en cours…'"
           >{{ revising ? 'Enregistrer la révision' : 'Enregistrer le brouillon' }}</AppButton
+        >
+        <AppButton
+          v-if="
+            !revising && lines.length > 0 && validUntil !== null && (baseline === null || dirty)
+          "
+          variant="secondary"
+          :disabled="busy"
+          :pending="saving && pendingAutoIssue"
+          pending-label="Enregistrement en cours…"
+          @click="saveAndRequestIssue"
+          >Enregistrer et émettre…</AppButton
         >
         <AppButton
           v-if="!revising && baseline"

@@ -121,11 +121,18 @@ function reload(): void {
       {{ notice }}
     </StateMessage>
 
-    <StateMessage state="empty" title="À quoi sert l’atelier optique ?">
-      L’atelier optique permet de suivre une paire de lunettes sur mesure étape par étape après la
-      facturation : envoi des mesures anonymisées au laboratoire verrier, réception des verres,
-      montage sur monture, contrôle qualité, puis disponibilité pour remise au client.
-    </StateMessage>
+    <details
+      class="rounded-xl border border-line bg-surface px-4 py-2 text-sm text-muted shadow-card"
+    >
+      <summary class="flex min-h-11 cursor-pointer items-center font-medium text-ink">
+        À quoi sert l’atelier optique ?
+      </summary>
+      <p class="max-w-prose pb-2">
+        L’atelier optique permet de suivre une paire de lunettes sur mesure étape par étape après la
+        facturation : envoi des mesures anonymisées au laboratoire verrier, réception des verres,
+        montage sur monture, contrôle qualité, puis disponibilité pour remise au client.
+      </p>
+    </details>
 
     <StateMessage v-if="patientFilter" state="empty" title="Filtré sur un dossier patient">
       Seules les commandes de ce patient s’affichent ici.

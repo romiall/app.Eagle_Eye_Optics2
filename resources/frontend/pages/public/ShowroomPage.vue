@@ -6,7 +6,7 @@
  * côté serveur. Données de démonstration FICTIVES seulement.
  */
 import { computed, ref } from 'vue'
-import { RouterLink } from 'vue-router'
+import { RouterLink, useRouter } from 'vue-router'
 
 import { listShowroom, listSiteContents } from '@/app/services/publicSite'
 import { useRead } from '@/app/services/reads'
@@ -23,9 +23,14 @@ import PublicContents from './PublicContents.vue'
 import PublicNav from './PublicNav.vue'
 import PublicReadMessage from './PublicReadMessage.vue'
 
+const router = useRouter()
 const style = ref<string | null>(null)
 const brand = ref<string | null>(null)
 const currentPage = ref(1)
+
+function openItem(slug: string): void {
+  void router.push({ name: 'public-showroom-item', params: { slug } })
+}
 
 const read = useRead<ShowroomPageData>(
   () => listShowroom({ style: style.value, brand: brand.value, page: currentPage.value }),
@@ -130,7 +135,7 @@ function subtitle(item: { brand: string | null; style: string | null }): string 
       </StateMessage>
       <ul v-else role="list" class="card-grid sm:grid-cols-2 lg:grid-cols-3">
         <li v-for="item in items" :key="item.slug" class="min-w-0">
-          <article class="card h-full overflow-hidden">
+          <article class="card card-link group flex h-full flex-col overflow-hidden">
             <img
               v-if="item.media[0]"
               :src="item.media[0].url"
@@ -138,16 +143,18 @@ function subtitle(item: { brand: string | null; style: string | null }): string 
               loading="lazy"
               width="480"
               height="320"
-              class="aspect-[3/2] w-full object-cover"
+              class="aspect-[3/2] w-full cursor-pointer object-cover transition-transform duration-200 group-hover:scale-[1.02]"
+              @click="openItem(item.slug)"
             />
             <div
               v-else
               aria-hidden="true"
-              class="flex aspect-[3/2] w-full items-center justify-center bg-canvas text-muted"
+              class="flex aspect-[3/2] w-full cursor-pointer items-center justify-center bg-canvas text-muted"
+              @click="openItem(item.slug)"
             >
               <AppIcon name="glasses" :size="40" />
             </div>
-            <div class="space-y-1 p-4">
+            <div class="flex grow flex-col gap-1 p-4">
               <h3 class="text-lg font-semibold break-words">
                 <RouterLink
                   :to="{ name: 'public-showroom-item', params: { slug: item.slug } }"
@@ -159,6 +166,14 @@ function subtitle(item: { brand: string | null; style: string | null }): string 
               <p v-if="item.price !== null" class="font-semibold tabular-nums">
                 {{ formatMoney(item.price) }}
               </p>
+              <div class="mt-auto pt-3">
+                <LinkButton
+                  :to="{ name: 'public-booking', query: { fiche: item.slug } }"
+                  variant="secondary"
+                  class="w-full justify-center"
+                  >Essayer ce modèle</LinkButton
+                >
+              </div>
             </div>
           </article>
         </li>

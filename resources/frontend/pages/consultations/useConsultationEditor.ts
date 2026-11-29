@@ -473,6 +473,37 @@ export function useConsultationEditor(consultationId: string) {
     return run(current.value, true)
   }
 
+  /**
+   * « Enregistrer les étapes modifiées » : enregistre en séquence chaque étape portant une saisie non
+   * enregistrée (sans rien inventer ni sauter de validation), en s'arrêtant sur la première erreur.
+   */
+  async function saveAllDirty(): Promise<void> {
+    if (
+      busy.value ||
+      baseline.value === null ||
+      readOnly.value ||
+      needsReload.value ||
+      amending.value
+    ) {
+      return
+    }
+    const queue = [...dirtySteps.value]
+    for (const step of queue) {
+      if (!dirtyOf(step)) continue
+      const validation = validateStep(step, drafts.value[step] as never)
+      if (!validation.ok) {
+        goTo(step)
+        await showErrors(validation.errors)
+        return
+      }
+      await run(step, false)
+      if (needsReload.value || errors.value.length > 0 || dirtyOf(step)) {
+        if (current.value !== step) goTo(step)
+        return
+      }
+    }
+  }
+
   /** « Réessayer l'enregistrement » : même commande, même clé d'idempotence. */
   async function retry(): Promise<void> {
     if (busy.value || (pending.value === null && operation.value === null)) return
@@ -725,6 +756,7 @@ export function useConsultationEditor(consultationId: string) {
     advance,
     save,
     saveAndAdvance,
+    saveAllDirty,
     retry,
     reloadFromServer,
     openFinish,

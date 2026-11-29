@@ -10,10 +10,13 @@
 import { computed } from 'vue'
 import { RouterLink, useRouter } from 'vue-router'
 
-import { canOnScreen, moduleOpenOnScreen, session } from '@/app/session'
+import { canAny, canOnScreen, moduleOpenOnScreen, session } from '@/app/session'
 import EmptyState from '@/components/layout/EmptyState.vue'
 import PageHeader from '@/components/layout/PageHeader.vue'
 import AppIcon from '@/components/ui/AppIcon.vue'
+import { DOCUMENT_PERMISSIONS } from '@/documents/access'
+
+const ALL_DOCUMENT_PERMISSIONS = [...new Set(Object.values(DOCUMENT_PERMISSIONS).flat())]
 
 interface Card {
   id: string
@@ -45,6 +48,19 @@ const cards = computed<Card[]>(() => {
         to: { name: 'parametres-cabinet' },
       },
     )
+    if (
+      moduleOpenOnScreen('sales') &&
+      canAny(ALL_DOCUMENT_PERMISSIONS) &&
+      router.hasRoute('documents-apercu')
+    ) {
+      list.push({
+        id: 'apercu-documents',
+        title: 'Aperçu des documents',
+        text: 'Vérifier le rendu PDF des reçus, factures et ordonnances avec l’en-tête et le pied du cabinet.',
+        icon: 'printer',
+        to: { name: 'documents-apercu' },
+      })
+    }
   }
   if (canOnScreen('approval.decide') && router.hasRoute('approbations')) {
     list.push({

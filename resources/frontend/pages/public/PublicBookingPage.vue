@@ -231,10 +231,30 @@ async function submit(): Promise<void> {
   }
 }
 
+const copiedReference = ref(false)
+const copyUnsupported = ref(false)
+
+async function copyReference(): Promise<void> {
+  if (receipt.value === null) return
+  copyUnsupported.value = false
+  try {
+    if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+      await navigator.clipboard.writeText(receipt.value.public_reference)
+      copiedReference.value = true
+      return
+    }
+    copyUnsupported.value = true
+  } catch {
+    copyUnsupported.value = true
+  }
+}
+
 function another(): void {
   receipt.value = null
   failure.value = null
   chosenStart.value = null
+  copiedReference.value = false
+  copyUnsupported.value = false
   void slotsRead.reload()
 }
 </script>
@@ -257,7 +277,14 @@ function another(): void {
         répondra pour confirmer ce créneau : tant qu’il ne l’a pas fait, ce n’est pas un rendez-vous
         confirmé. Notez votre référence.
       </StateMessage>
+      <p v-if="copyUnsupported" class="text-sm text-muted" role="status">
+        Copie automatique indisponible sur ce navigateur : sélectionnez la référence ci-dessus pour
+        la noter.
+      </p>
       <div class="flex flex-wrap gap-3">
+        <AppButton variant="primary" @click="copyReference">
+          {{ copiedReference ? 'Référence copiée ✓' : 'Copier ma référence' }}
+        </AppButton>
         <AppButton variant="secondary" @click="another">Faire une autre demande</AppButton>
         <LinkButton :to="{ name: 'public-showroom' }" variant="ghost">Voir le showroom</LinkButton>
       </div>

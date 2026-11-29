@@ -26,6 +26,8 @@ const props = withDefaults(
     expanded?: boolean | undefined
     /** Identifiant de la zone que le bouton déplie (`aria-controls`). */
     controls?: string | undefined
+    /** Élément courant dans une pagination ou un parcours (`aria-current`). */
+    current?: 'page' | 'step' | 'true' | undefined
   }>(),
   {
     variant: 'primary',
@@ -38,6 +40,7 @@ const props = withDefaults(
     pressed: undefined,
     expanded: undefined,
     controls: undefined,
+    current: undefined,
   },
 )
 
@@ -63,6 +66,7 @@ const variants: Record<string, string> = {
     :aria-pressed="props.pressed === undefined ? undefined : props.pressed ? 'true' : 'false'"
     :aria-expanded="props.expanded === undefined ? undefined : props.expanded ? 'true' : 'false'"
     :aria-controls="props.controls"
+    :aria-current="props.current"
     :class="[
       'inline-flex min-h-11 items-center justify-center gap-2 rounded-lg border px-4 py-2 text-base font-semibold',
       'disabled:cursor-not-allowed disabled:border-transparent disabled:bg-disabled disabled:text-disabled-ink disabled:shadow-none',

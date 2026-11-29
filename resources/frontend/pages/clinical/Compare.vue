@@ -24,7 +24,10 @@ import {
 import { getPatient, listPatientActivity } from '@/app/services/patients'
 import StateMessage from '@/components/feedback/StateMessage.vue'
 import SelectField from '@/components/form/SelectField.vue'
+import PageHeader from '@/components/layout/PageHeader.vue'
 import PatientIdentityHeader from '@/components/patients/PatientIdentityHeader.vue'
+import AppButton from '@/components/ui/AppButton.vue'
+import AppIcon from '@/components/ui/AppIcon.vue'
 import LinkButton from '@/components/ui/LinkButton.vue'
 import {
   CHANGE_LABELS,
@@ -226,6 +229,12 @@ function examLabel(id: string | null): string {
   return exam ? formatInstantFr(exam.occurred_at) : ''
 }
 
+function swapExams(): void {
+  const previousLeft = leftId.value
+  leftId.value = rightId.value
+  rightId.value = previousLeft
+}
+
 const KIND_CLASSES: Readonly<Record<ComparisonRow['kind'], string>> = {
   same: 'text-muted',
   changed: 'text-warning font-semibold',
@@ -235,16 +244,14 @@ const KIND_CLASSES: Readonly<Record<ComparisonRow['kind'], string>> = {
 </script>
 
 <template>
-  <section aria-labelledby="titre-comparaison" class="max-w-5xl space-y-6">
-    <header class="space-y-2">
-      <h1 id="titre-comparaison" class="text-2xl font-semibold tracking-tight">
-        Comparer deux examens
-      </h1>
-      <p class="max-w-prose text-muted">
-        Révision actuelle de chaque examen terminé et dernière prescription validée. Une acuité est
-        toujours lue avec son échelle : deux échelles différentes ne sont jamais converties.
-      </p>
-    </header>
+  <section aria-labelledby="titre-comparaison" class="page-stack max-w-5xl">
+    <PageHeader
+      title-id="titre-comparaison"
+      title="Comparer deux examens"
+      icon="history"
+      subtitle="Révision actuelle de chaque examen terminé et dernière prescription validée. Une acuité est toujours lue avec son échelle : deux échelles différentes ne sont jamais converties."
+      :back="{ to: { name: 'patient', params: { id: patientId } }, label: 'Retour à la fiche' }"
+    />
 
     <PatientIdentityHeader
       v-if="patient"
@@ -267,19 +274,32 @@ const KIND_CLASSES: Readonly<Record<ComparisonRow['kind'], string>> = {
         <p v-if="truncated" class="text-sm text-muted">
           Seuls les examens les plus récents sont proposés : la liste complète est plus longue.
         </p>
-        <div class="grid gap-4 sm:grid-cols-2">
-          <SelectField
-            v-model="leftId"
-            label="Examen de référence"
-            :options="examOptions"
-            control-id="comparaison-reference"
-          />
-          <SelectField
-            v-model="rightId"
-            label="Examen comparé"
-            :options="examOptions"
-            control-id="comparaison-compare"
-          />
+        <div class="card flex flex-col gap-4 p-4 sm:flex-row sm:items-end">
+          <div class="min-w-0 flex-1">
+            <SelectField
+              v-model="leftId"
+              label="Examen de référence"
+              :options="examOptions"
+              control-id="comparaison-reference"
+            />
+          </div>
+          <AppButton
+            variant="secondary"
+            :disabled="leftId === null || rightId === null || sameExam"
+            accessible-name="Inverser l’examen de référence et l’examen comparé"
+            @click="swapExams"
+          >
+            <AppIcon name="refresh" :size="18" />
+            Inverser
+          </AppButton>
+          <div class="min-w-0 flex-1">
+            <SelectField
+              v-model="rightId"
+              label="Examen comparé"
+              :options="examOptions"
+              control-id="comparaison-compare"
+            />
+          </div>
         </div>
 
         <StateMessage v-if="sameExam" state="empty" title="Même examen choisi deux fois">

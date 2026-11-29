@@ -158,10 +158,12 @@ async function confirmCancel(): Promise<void> {
 }
 
 // --- Absent ----------------------------------------------------------------------------------------
+const noShowOpen = ref(false)
+
 async function markNoShow(): Promise<void> {
   if (saving.value) return
   error.value = null
-  await afterOutcome(
+  const closed = await afterOutcome(
     await mutation.submit({
       name: 'MarkAppointmentNoShow',
       route: {
@@ -174,6 +176,7 @@ async function markNoShow(): Promise<void> {
     }),
     `Absence de ${name.value} constatée sur le serveur.`,
   )
+  if (closed) noShowOpen.value = false
 }
 
 // --- Déplacer --------------------------------------------------------------------------------------
@@ -364,7 +367,7 @@ async function confirmMove(): Promise<void> {
           :pending="saving"
           pending-label="Enregistrement…"
           :accessible-name="`Constater l’absence de ${name}`"
-          @click="markNoShow"
+          @click="noShowOpen = true"
         >
           <AppIcon name="alert" />
           Absent
@@ -457,6 +460,22 @@ async function confirmMove(): Promise<void> {
         :maxlength="CANCEL_REASON_MAX_LENGTH"
         :rows="3"
       />
+    </ConfirmDialog>
+    <ConfirmDialog
+      :open="noShowOpen"
+      :title="`Constater l’absence de ${name} ?`"
+      confirm-label="Confirmer l’absence"
+      cancel-label="Garder le rendez-vous"
+      tone="danger"
+      :pending="saving"
+      pending-label="Enregistrement…"
+      @confirm="markNoShow"
+      @cancel="noShowOpen = false"
+    >
+      <p>
+        Le rendez-vous de <strong>{{ name }}</strong> ({{ start }} – {{ end }}) sera marqué comme
+        absent sur le serveur. Cette action est définitive.
+      </p>
     </ConfirmDialog>
   </article>
 </template>

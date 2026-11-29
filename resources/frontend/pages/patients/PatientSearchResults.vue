@@ -17,7 +17,7 @@ import { RouterLink } from 'vue-router'
 
 import { clinicTimeZone, clinicToday } from '@/app/clinicTime'
 import { searchPatients } from '@/app/services/patients'
-import { can } from '@/app/session'
+import { can, enabledModules, session } from '@/app/session'
 import FreshnessNote from '@/components/feedback/FreshnessNote.vue'
 import StateMessage from '@/components/feedback/StateMessage.vue'
 import EmptyState from '@/components/layout/EmptyState.vue'
@@ -30,6 +30,7 @@ import PaginationControls from '@/components/ui/PaginationControls.vue'
 import type { PatientPage } from '@/domain/contracts/generated'
 import { formatAge, patientAge, patientDisplayName } from '@/domain/patients/identity'
 
+import { setCreatePatientPrefill } from './createPrefill'
 import ReadStateMessage from './ReadStateMessage.vue'
 import { usePatientRead } from './usePatientRead'
 
@@ -61,6 +62,18 @@ const heading = ref<HTMLElement | null>(null)
 const today = clinicToday()
 const timeZone = clinicTimeZone()
 const canCreate = computed(() => can('patient.create'))
+const canRegisterArrival = computed(
+  () =>
+    session.status !== 'local' && can('visit.register') && enabledModules.value.includes('today'),
+)
+const canCreateInvoice = computed(
+  () =>
+    (can('invoice.create') || can('exam_fee.collect')) && enabledModules.value.includes('sales'),
+)
+
+function rememberQueryForCreation(): void {
+  setCreatePatientPrefill(props.query, null)
+}
 
 const result = computed(() => read.data.value)
 const total = computed(() => result.value?.meta.total ?? 0)
@@ -204,7 +217,12 @@ function age(patient: PatientPage['data'][number]): string {
           <AppButton variant="secondary" @click="emit('resetSearch')">
             Afficher tous les patients
           </AppButton>
-          <LinkButton v-if="canCreate" to="/patients/nouveau" variant="primary">
+          <LinkButton
+            v-if="canCreate"
+            to="/patients/nouveau"
+            variant="primary"
+            @click="rememberQueryForCreation"
+          >
             Créer un patient
           </LinkButton>
         </div>
@@ -230,11 +248,11 @@ function age(patient: PatientPage['data'][number]): string {
         <li
           v-for="patient in result.data"
           :key="patient.id"
-          class="first:rounded-t-xl last:rounded-b-xl hover:bg-canvas"
+          class="flex flex-col gap-2 p-2 first:rounded-t-xl last:rounded-b-xl hover:bg-canvas sm:flex-row sm:items-center sm:justify-between sm:p-2 sm:pr-4"
         >
           <RouterLink
             :to="{ name: 'patient', params: { id: patient.id } }"
-            class="group flex min-h-11 items-center gap-3 rounded-xl p-3 sm:gap-4 sm:px-5 sm:py-4"
+            class="group flex min-h-11 min-w-0 flex-1 items-center gap-3 rounded-xl p-2 sm:gap-4 sm:px-3 sm:py-2"
           >
             <PatientInitials
               :last-name="patient.last_name"
@@ -266,6 +284,33 @@ function age(patient: PatientPage['data'][number]): string {
             </span>
             <AppIcon name="chevron-right" :size="20" class="text-muted group-hover:text-gold-ink" />
           </RouterLink>
+          <div
+            v-if="
+              !patient.archived &&
+              patient.merged_into_patient_id === null &&
+              (canRegisterArrival || canCreateInvoice)
+            "
+            class="flex shrink-0 flex-wrap items-center gap-2 px-2 pb-1 sm:px-0 sm:pb-0"
+          >
+            <RouterLink
+              v-if="canRegisterArrival"
+              :to="{ name: 'arrivee', query: { patient: patient.id } }"
+              title="Enregistrer une arrivée"
+              class="inline-flex min-h-11 items-center gap-1.5 rounded-lg border border-line bg-surface px-3 py-1.5 text-sm font-medium text-primary transition hover:border-gold hover:bg-primary-soft"
+            >
+              <AppIcon name="arrival" :size="16" />
+              <span>Arrivée</span>
+            </RouterLink>
+            <RouterLink
+              v-if="canCreateInvoice"
+              :to="{ name: 'facture-nouvelle', query: { patient: patient.id } }"
+              title="Créer une facture"
+              class="inline-flex min-h-11 items-center gap-1.5 rounded-lg border border-line bg-surface px-3 py-1.5 text-sm font-medium text-primary transition hover:border-gold hover:bg-primary-soft"
+            >
+              <AppIcon name="file-plus" :size="16" />
+              <span>Facture</span>
+            </RouterLink>
+          </div>
         </li>
       </ul>
 
@@ -288,6 +333,7 @@ function age(patient: PatientPage['data'][number]): string {
           <RouterLink
             to="/patients/nouveau"
             class="text-link inline-flex min-h-11 items-center font-semibold"
+            @click="rememberQueryForCreation"
             >Créer un nouveau patient</RouterLink
           >
         </p>

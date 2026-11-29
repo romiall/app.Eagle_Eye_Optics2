@@ -55,6 +55,41 @@ const stocked = computed(
   () => props.showStock && props.line.stockMode === 'STOCKED' && props.line.catalogItemId !== null,
 )
 
+/** Quantité entière courante si la ligne est à unité entière et la quantité lisible. */
+const currentIntegerQty = computed<number | null>(() => {
+  if (!props.line.integerOnly || props.line.quantity === null) return null
+  const match = /^(\d+)(?:\.0+)?$/.exec(props.line.quantity.trim())
+  if (match === null) return null
+  const value = Number(match[1])
+  return Number.isSafeInteger(value) && value >= 1 ? value : null
+})
+
+function stepQuantity(delta: -1 | 1): void {
+  const current = currentIntegerQty.value ?? 1
+  const next = current + delta
+  if (next < 1) return
+  update({ quantity: `${next}.000` })
+}
+
+/** Raccourcis de remise en pourcentage (calcul local vers le champ Remise TTC, jamais envoyés tels quels). */
+const discountPercentPresets = computed<number[]>(() => {
+  if (!computed_.value.ok || computed_.value.amounts.gross <= 0) return []
+  let maxPercent = 0
+  if (props.priceAuthority) {
+    maxPercent = 100
+  } else if (props.discountCap !== null) {
+    const parsed = Number.parseFloat(props.discountCap)
+    maxPercent = Number.isFinite(parsed) ? parsed : 0
+  }
+  return [5, 10, 15].filter((pct) => pct <= maxPercent)
+})
+
+function applyDiscountPercent(pct: number): void {
+  if (!computed_.value.ok || computed_.value.amounts.gross <= 0) return
+  const amount = Math.round((computed_.value.amounts.gross * pct) / 100)
+  update({ discountGross: amount })
+}
+
 function update(patch: Partial<DraftLineForm>): void {
   emit('update:line', { ...props.line, ...patch })
 }
@@ -128,19 +163,47 @@ defineExpose({ commit, fieldId })
     </p>
 
     <div class="grid gap-3 sm:grid-cols-3">
-      <DecimalField
-        ref="quantityField"
-        :model-value="props.line.quantity"
-        kind="quantity"
-        field="quantity"
-        :label="`Quantité (${unitLabel(props.line.unitCode)})`"
-        :hint="props.line.integerOnly ? 'Nombre entier.' : undefined"
-        :control-id="fieldId('quantity')"
-        :error="props.errors.quantity ?? null"
-        :disabled="props.disabled"
-        required
-        @update:model-value="update({ quantity: $event })"
-      />
+      <div class="space-y-1.5">
+        <DecimalField
+          ref="quantityField"
+          :model-value="props.line.quantity"
+          kind="quantity"
+          field="quantity"
+          :label="`Quantité (${unitLabel(props.line.unitCode)})`"
+          :hint="props.line.integerOnly ? 'Nombre entier.' : undefined"
+          :control-id="fieldId('quantity')"
+          :error="props.errors.quantity ?? null"
+          :disabled="props.disabled"
+          required
+          @update:model-value="update({ quantity: $event })"
+        />
+        <div
+          v-if="props.line.integerOnly && !props.disabled"
+          class="flex items-center gap-2"
+          role="group"
+          :aria-label="`Ajuster la quantité de la ligne ${number}`"
+        >
+          <button
+            type="button"
+            :disabled="currentIntegerQty !== null && currentIntegerQty <= 1"
+            :aria-label="`Diminuer la quantité de la ligne ${number}`"
+            class="inline-flex min-h-11 min-w-11 items-center justify-center rounded-lg border border-line bg-canvas text-lg font-semibold text-ink hover:border-gold hover:bg-primary-soft disabled:cursor-not-allowed disabled:opacity-40"
+            @click="stepQuantity(-1)"
+          >
+            <span aria-hidden="true">−</span>
+            <span class="sr-only">Diminuer la quantité</span>
+          </button>
+          <button
+            type="button"
+            :aria-label="`Augmenter la quantité de la ligne ${number}`"
+            class="inline-flex min-h-11 min-w-11 items-center justify-center rounded-lg border border-line bg-canvas text-lg font-semibold text-ink hover:border-gold hover:bg-primary-soft"
+            @click="stepQuantity(1)"
+          >
+            <span aria-hidden="true">+</span>
+            <span class="sr-only">Augmenter la quantité</span>
+          </button>
+        </div>
+      </div>
       <MoneyField
         ref="priceField"
         :model-value="props.line.unitPriceGross"
@@ -155,17 +218,46 @@ defineExpose({ commit, fieldId })
         required
         @update:model-value="update({ unitPriceGross: $event })"
       />
-      <MoneyField
-        ref="discountField"
-        :model-value="props.line.discountGross"
-        label="Remise TTC"
-        field="discount_gross"
-        :hint="discountRule(props.priceAuthority, props.discountCap)"
-        :control-id="fieldId('discountGross')"
-        :error="props.errors.discountGross ?? null"
-        :disabled="props.disabled"
-        @update:model-value="update({ discountGross: $event })"
-      />
+      <div class="space-y-1.5">
+        <MoneyField
+          ref="discountField"
+          :model-value="props.line.discountGross"
+          label="Remise TTC"
+          field="discount_gross"
+          :hint="discountRule(props.priceAuthority, props.discountCap)"
+          :control-id="fieldId('discountGross')"
+          :error="props.errors.discountGross ?? null"
+          :disabled="props.disabled"
+          @update:model-value="update({ discountGross: $event })"
+        />
+        <div
+          v-if="
+            !props.disabled &&
+            (discountPercentPresets.length > 0 || (props.line.discountGross ?? 0) > 0)
+          "
+          class="flex flex-wrap gap-1.5"
+          role="group"
+          :aria-label="`Remises rapides sur la ligne ${number}`"
+        >
+          <button
+            v-for="pct in discountPercentPresets"
+            :key="pct"
+            type="button"
+            class="inline-flex min-h-11 items-center rounded-lg border border-line bg-canvas px-2.5 text-sm font-medium text-ink hover:border-gold hover:bg-primary-soft"
+            @click="applyDiscountPercent(pct)"
+          >
+            −{{ pct }} %
+          </button>
+          <button
+            v-if="(props.line.discountGross ?? 0) > 0"
+            type="button"
+            class="inline-flex min-h-11 items-center rounded-lg border border-line bg-canvas px-2.5 text-sm font-medium text-muted hover:border-gold hover:bg-primary-soft hover:text-ink"
+            @click="update({ discountGross: 0 })"
+          >
+            0 %
+          </button>
+        </div>
+      </div>
     </div>
 
     <p v-if="computed_.ok" class="text-base">

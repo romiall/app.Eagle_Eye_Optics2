@@ -62,6 +62,7 @@ import {
   VISIT_REASONS,
 } from '@/domain/patients/visits'
 import { isUlid } from '@/domain/values/ulid'
+import { setCreatePatientPrefill } from '@/pages/patients/createPrefill'
 import { failureView } from '@/pages/patients/failureView'
 import ReadStateMessage from '@/pages/patients/ReadStateMessage.vue'
 import { usePatientRead } from '@/pages/patients/usePatientRead'
@@ -103,6 +104,7 @@ const saved = ref(false)
 const alreadyRecorded = ref(false)
 const searchForbidden = ref(false)
 const preselectedId = ref<string | null>(null)
+const lastSearchQuery = ref('')
 
 const reason = computed(() =>
   reasonValue.value !== null && isVisitReason(reasonValue.value) ? reasonValue.value : null,
@@ -186,6 +188,7 @@ function optionOf(patient: PatientSummary): ComboboxOption {
 
 /** Recherche serveur du composant de choix : indisponible = dit tel quel, jamais « aucun résultat ». */
 async function searchForPatients(query: string): Promise<ComboboxSearchResult> {
+  lastSearchQuery.value = query
   try {
     const { data } = await searchPatients(query)
     searchForbidden.value = false
@@ -482,6 +485,7 @@ async function retry(): Promise<void> {
             <RouterLink
               to="/patients/nouveau"
               class="inline-flex min-h-11 items-center font-semibold text-primary underline underline-offset-4 hover:decoration-gold hover:decoration-2"
+              @click="setCreatePatientPrefill(lastSearchQuery, 'arrival')"
               >Créer une fiche patient</RouterLink
             >
           </p>

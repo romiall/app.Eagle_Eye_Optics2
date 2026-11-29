@@ -23,12 +23,15 @@ import { useUnsavedChangesGuard } from '@/app/unsavedChanges'
 import ErrorSummary, { type FieldErrorItem } from '@/components/feedback/ErrorSummary.vue'
 import FreshnessNote from '@/components/feedback/FreshnessNote.vue'
 import StateMessage from '@/components/feedback/StateMessage.vue'
+import CheckboxField from '@/components/form/CheckboxField.vue'
 import DateField from '@/components/form/DateField.vue'
 import DecimalField from '@/components/form/DecimalField.vue'
 import MoneyField from '@/components/form/MoneyField.vue'
 import SelectField from '@/components/form/SelectField.vue'
 import TextAreaField from '@/components/form/TextAreaField.vue'
 import TextField from '@/components/form/TextField.vue'
+import PageHeader from '@/components/layout/PageHeader.vue'
+import StatusChip from '@/components/layout/StatusChip.vue'
 import PasswordConfirmDialog from '@/components/session/PasswordConfirmDialog.vue'
 import AppButton from '@/components/ui/AppButton.vue'
 import LinkButton from '@/components/ui/LinkButton.vue'
@@ -108,11 +111,63 @@ function goToPage(next: number): void {
   void read.reload()
 }
 
+const availabilityQuery = ref('')
+const lowOrZeroOnly = ref(false)
+
+/** Convertit une quantité décimale canonique en millièmes entiers (sans flottant) pour l'affichage d'alerte. */
+function decimalUnits(value: string): bigint {
+  const trimmed = value.trim()
+  const negative = trimmed.startsWith('-')
+  const unsigned = negative ? trimmed.slice(1) : trimmed
+  const [whole = '0', frac = ''] = unsigned.split('.')
+  const padded = `${frac}000`.slice(0, 3)
+  try {
+    const units = BigInt(whole || '0') * 1000n + BigInt(padded)
+    return negative ? -units : units
+  } catch {
+    return 0n
+  }
+}
+
+function availabilityBadge(row: StockAvailabilityPage['data'][number]): {
+  tone: 'danger' | 'warning' | 'success'
+  label: string
+} {
+  const available = decimalUnits(row.central_available)
+  if (available <= 0n) return { tone: 'danger', label: 'Rupture' }
+  const threshold = items.value.get(row.item_id)?.low_stock_threshold ?? null
+  if (threshold !== null && available <= decimalUnits(threshold)) {
+    return { tone: 'warning', label: 'Stock bas' }
+  }
+  return { tone: 'success', label: 'Disponible' }
+}
+
+const filteredAvailability = computed(() => {
+  const rows = result.value?.data ?? []
+  const needle = availabilityQuery.value.trim().toLowerCase()
+  return rows.filter((row) => {
+    if (lowOrZeroOnly.value && availabilityBadge(row).tone === 'success') return false
+    if (needle === '') return true
+    const haystack = `${itemName(row.item_id)} ${locationName(row.location_id)}`.toLowerCase()
+    return haystack.includes(needle)
+  })
+})
+
+const hasAvailabilityFilter = computed(
+  () => availabilityQuery.value.trim() !== '' || lowOrZeroOnly.value,
+)
+
+function resetAvailabilityFilter(): void {
+  availabilityQuery.value = ''
+  lowOrZeroOnly.value = false
+}
+
 // --- Stock initial --------------------------------------------------------------------------------
 
 const mutation = useMutation()
 const reason = ref('')
 const lines = ref<OpeningLineForm[]>([])
+const openingItemQuery = ref('')
 const lineErrors = ref<Record<string, Partial<Record<OpeningLineField, string>>>>({})
 const general = ref<string | null>(null)
 const summaryBox = ref<{ focus: () => Promise<void> } | null>(null)
@@ -130,9 +185,18 @@ const failure = computed(() =>
 const dirty = computed(() => lines.value.length > 0 || reason.value.trim() !== '')
 useUnsavedChangesGuard(dirty)
 
-const itemOptions = computed(() =>
-  stockedItems.value.map((item) => ({ value: item.id, label: `${item.name} (${item.reference})` })),
-)
+const itemOptions = computed(() => {
+  const needle = openingItemQuery.value.trim().toLowerCase()
+  const selectedIds = new Set(
+    lines.value.map((line) => line.itemId).filter((value): value is string => value !== null),
+  )
+  return stockedItems.value
+    .filter((item) => {
+      if (needle === '' || selectedIds.has(item.id)) return true
+      return `${item.name} ${item.reference}`.toLowerCase().includes(needle)
+    })
+    .map((item) => ({ value: item.id, label: `${item.name} (${item.reference})` }))
+})
 
 function setRef(key: string, element: unknown): void {
   if (element === null) fieldRefs.delete(key)
@@ -339,7 +403,13 @@ async function onPasswordConfirmed(): Promise<void> {
 
 <template>
   <section aria-labelledby="titre-stock" class="max-w-3xl space-y-6">
-    <h1 id="titre-stock" class="text-2xl font-semibold tracking-tight">Stock</h1>
+    <PageHeader
+      title-id="titre-stock"
+      eyebrow="Stock et achats"
+      title="Stock"
+      subtitle="Disponibilités par article et emplacement, accès aux réceptions, inventaires et saisie du stock initial."
+      icon="stock"
+    />
     <div class="flex flex-wrap gap-3">
       <LinkButton v-if="canReceive" :to="{ name: 'goods-receipts' }" variant="secondary"
         >Réceptions fournisseur</LinkButton
@@ -378,13 +448,47 @@ async function onPasswordConfirmed(): Promise<void> {
         Le serveur n’a aucune position de stock : le stock initial n’a pas encore été saisi.
       </StateMessage>
       <template v-else-if="result !== null">
-        <ul class="space-y-3">
+        <div
+          v-if="result.data.length > 0"
+          class="card grid gap-3 p-4 sm:grid-cols-[1fr_auto] sm:items-end"
+        >
+          <TextField
+            v-model="availabilityQuery"
+            label="Filtrer les disponibilités affichées"
+            type="search"
+            control-id="stock-filtre-disponibilites"
+            placeholder="Nom, référence ou emplacement…"
+          />
+          <CheckboxField
+            v-model="lowOrZeroOnly"
+            label="Stock bas ou nul uniquement"
+            control-id="stock-filtre-bas"
+          />
+        </div>
+        <StateMessage
+          v-if="filteredAvailability.length === 0 && hasAvailabilityFilter"
+          state="empty"
+          title="Aucune position correspondante sur cette page"
+        >
+          Aucune position affichée ne correspond à ce filtre.
+          <template #action>
+            <AppButton variant="secondary" @click="resetAvailabilityFilter"
+              >Réinitialiser le filtre</AppButton
+            >
+          </template>
+        </StateMessage>
+        <ul v-else class="space-y-3">
           <li
-            v-for="row in result.data"
+            v-for="row in filteredAvailability"
             :key="row.stock_position_id"
-            class="space-y-1 rounded-xl border border-line bg-surface shadow-card p-3"
+            class="space-y-1.5 rounded-xl border border-line bg-surface p-4 shadow-card"
           >
-            <p class="font-semibold break-words">{{ itemName(row.item_id) }}</p>
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <p class="font-semibold break-words">{{ itemName(row.item_id) }}</p>
+              <StatusChip :tone="availabilityBadge(row).tone">
+                {{ availabilityBadge(row).label }}
+              </StatusChip>
+            </div>
             <p class="text-sm text-muted break-words">{{ locationName(row.location_id) }}</p>
             <dl class="grid grid-cols-2 gap-x-4 gap-y-1 text-base sm:grid-cols-4">
               <div>
@@ -499,6 +603,16 @@ async function onPasswordConfirmed(): Promise<void> {
             >
           </template>
         </StateMessage>
+
+        <div v-if="lines.length > 0 && stockedItems.length > 1" class="card p-4">
+          <TextField
+            v-model="openingItemQuery"
+            label="Filtrer les articles du catalogue"
+            hint="Réduit les choix dans les listes « Article géré en stock » ci-dessous."
+            type="search"
+            control-id="stock-initial-filtre-articles"
+          />
+        </div>
 
         <ul v-if="lines.length > 0" class="space-y-3">
           <li

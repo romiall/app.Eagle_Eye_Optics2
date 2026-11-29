@@ -29,6 +29,7 @@ import { listVisits } from '@/app/services/visits'
 import { can, canOnScreen, enabledModules, moduleOpenOnScreen } from '@/app/session'
 import FreshnessNote from '@/components/feedback/FreshnessNote.vue'
 import StateMessage from '@/components/feedback/StateMessage.vue'
+import TextField from '@/components/form/TextField.vue'
 import EmptyState from '@/components/layout/EmptyState.vue'
 import StatTile from '@/components/layout/StatTile.vue'
 import StatusChip from '@/components/layout/StatusChip.vue'
@@ -102,6 +103,59 @@ const totalHint = computed(() => {
   const cancelled = counts.value.cancelled
   if (multiPage.value || cancelled === 0) return undefined
   return cancelled === 1 ? 'Dont 1 annulée' : `Dont ${cancelled} annulées`
+})
+
+type QueueFilter = 'all' | 'waiting' | 'active' | 'completed' | 'cancelled'
+const statusFilter = ref<QueueFilter>('all')
+const quickFilter = ref('')
+
+function matchesStatus(visit: Visit, filter: QueueFilter): boolean {
+  switch (filter) {
+    case 'waiting':
+      return WAITING.includes(visit.status)
+    case 'active':
+      return visit.status === 'IN_CONSULTATION'
+    case 'completed':
+      return visit.status === 'COMPLETED'
+    case 'cancelled':
+      return visit.status === 'CANCELLED'
+    default:
+      return true
+  }
+}
+
+const filteredVisits = computed(() => {
+  const visits = result.value?.data ?? []
+  const needle = quickFilter.value
+    .trim()
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/\p{Diacritic}/gu, '')
+  return visits.filter((visit) => {
+    if (!matchesStatus(visit, statusFilter.value)) return false
+    if (needle === '') return true
+    const haystack =
+      `${visit.patient.last_name} ${visit.patient.first_names ?? ''} ${visit.patient.record_number}`
+        .toLowerCase()
+        .normalize('NFD')
+        .replace(/\p{Diacritic}/gu, '')
+    return haystack.includes(needle)
+  })
+})
+
+const hasActiveFilter = computed(
+  () => statusFilter.value !== 'all' || quickFilter.value.trim() !== '',
+)
+
+function resetQueueFilters(): void {
+  statusFilter.value = 'all'
+  quickFilter.value = ''
+}
+
+defineExpose({
+  reload: (): void => {
+    void read.reload()
+  },
 })
 
 /** La fiche s'ouvre pour qui peut lire les patients, quand ce module est ouvert. */
@@ -289,9 +343,69 @@ const LINK_CLASS =
         />
       </dl>
 
-      <ul id="file-cartes" class="grid gap-3 sm:grid-cols-2 sm:gap-4 lg:hidden">
+      <div
+        v-if="result.data.length > 0"
+        class="card flex flex-col gap-3 p-3 sm:flex-row sm:flex-wrap sm:items-end sm:justify-between sm:p-4"
+      >
+        <div role="group" aria-label="Filtrer la file par statut" class="flex flex-wrap gap-2">
+          <AppButton variant="ghost" :pressed="statusFilter === 'all'" @click="statusFilter = 'all'"
+            >Toutes ({{ result.data.length }})</AppButton
+          >
+          <AppButton
+            variant="ghost"
+            :pressed="statusFilter === 'waiting'"
+            @click="statusFilter = 'waiting'"
+            >En attente ({{ counts.waiting }})</AppButton
+          >
+          <AppButton
+            variant="ghost"
+            :pressed="statusFilter === 'active'"
+            @click="statusFilter = 'active'"
+            >En cours ({{ counts.inConsultation }})</AppButton
+          >
+          <AppButton
+            variant="ghost"
+            :pressed="statusFilter === 'completed'"
+            @click="statusFilter = 'completed'"
+            >Terminées ({{ counts.completed }})</AppButton
+          >
+          <AppButton
+            v-if="counts.cancelled > 0"
+            variant="ghost"
+            :pressed="statusFilter === 'cancelled'"
+            @click="statusFilter = 'cancelled'"
+            >Annulées ({{ counts.cancelled }})</AppButton
+          >
+        </div>
+        <div class="w-full min-w-0 sm:max-w-xs sm:flex-1">
+          <TextField
+            v-model="quickFilter"
+            label="Filtrer la file par patient"
+            type="search"
+            inputmode="search"
+            icon="search"
+            control-id="file-filtre-patient"
+            placeholder="Nom, prénom ou n° dossier…"
+          />
+        </div>
+      </div>
+
+      <EmptyState
+        v-if="filteredVisits.length === 0 && hasActiveFilter"
+        title="Aucune visite ne correspond à ce filtre"
+        icon="filter"
+      >
+        Aucune visite chargée sur cette page ne correspond aux critères sélectionnés.
+        <template #action>
+          <AppButton variant="secondary" @click="resetQueueFilters"
+            >Réinitialiser le filtre</AppButton
+          >
+        </template>
+      </EmptyState>
+
+      <ul v-else id="file-cartes" class="grid gap-3 sm:grid-cols-2 sm:gap-4 lg:hidden">
         <li
-          v-for="visit in result.data"
+          v-for="visit in filteredVisits"
           :key="visit.id"
           :class="[
             'card flex min-w-0 flex-col gap-3 border-l-4 p-4',
@@ -368,7 +482,7 @@ const LINK_CLASS =
         </li>
       </ul>
 
-      <div class="data-table-wrap hidden lg:block">
+      <div v-if="filteredVisits.length > 0" class="data-table-wrap hidden lg:block">
         <table id="file-tableau" class="data-table hidden lg:table">
           <caption class="sr-only">
             {{
@@ -387,7 +501,7 @@ const LINK_CLASS =
             </tr>
           </thead>
           <tbody>
-            <tr v-for="visit in result.data" :key="visit.id">
+            <tr v-for="visit in filteredVisits" :key="visit.id">
               <td class="font-semibold whitespace-nowrap tabular-nums">
                 {{ formatTimeFr(visit.occurred_at) }}
               </td>

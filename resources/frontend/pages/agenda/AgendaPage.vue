@@ -326,6 +326,7 @@ const WEEKDAY_SHORT = ['Lun', 'Mar', 'Mer', 'Jeu', 'Ven', 'Sam', 'Dim'] as const
             hint="Professionnel ou salle d’examen."
             :options="resourceOptions"
             control-id="agenda-ressource"
+            @update:model-value="show"
           />
         </div>
         <AppButton type="submit" variant="secondary">Afficher</AppButton>
@@ -396,15 +397,16 @@ const WEEKDAY_SHORT = ['Lun', 'Mar', 'Mer', 'Jeu', 'Ven', 'Sam', 'Dim'] as const
                 v-for="cell in monthWeeks.flat()"
                 :key="cell.day.toString()"
                 :class="[
-                  'flex min-h-32 min-w-0 flex-col justify-between gap-2 rounded-xl border p-2 transition-colors',
+                  'flex min-h-32 min-w-0 cursor-pointer flex-col justify-between gap-2 rounded-xl border p-2 transition-colors',
                   isSelectedCalendarDay(cell.day)
                     ? 'border-primary bg-primary-soft ring-1 ring-primary'
                     : isToday(cell.day)
-                      ? 'border-gold bg-gold-soft/40'
+                      ? 'border-gold bg-gold-soft/40 hover:border-primary'
                       : cell.inMonth
-                        ? 'border-line bg-surface'
-                        : 'border-line/60 bg-canvas opacity-70',
+                        ? 'border-line bg-surface hover:border-primary'
+                        : 'border-line/60 bg-canvas opacity-70 hover:border-primary',
                 ]"
+                @click="selectCalendarDay(cell.day)"
               >
                 <div class="flex items-start justify-between gap-1">
                   <button
@@ -415,7 +417,7 @@ const WEEKDAY_SHORT = ['Lun', 'Mar', 'Mer', 'Jeu', 'Ven', 'Sam', 'Dim'] as const
                       'inline-flex min-h-11 items-center gap-1.5 rounded-lg px-2 text-sm font-semibold tabular-nums hover:bg-canvas',
                       isSelectedCalendarDay(cell.day) ? 'text-primary' : 'text-ink',
                     ]"
-                    @click="selectCalendarDay(cell.day)"
+                    @click.stop="selectCalendarDay(cell.day)"
                   >
                     <span>{{ cell.day.day }}</span>
                     <span
@@ -431,6 +433,7 @@ const WEEKDAY_SHORT = ['Lun', 'Mar', 'Mer', 'Jeu', 'Ven', 'Sam', 'Dim'] as const
                     :aria-label="`Prendre rendez-vous le ${formatDayFr(cell.day)}`"
                     title="Ajouter un rendez-vous ce jour"
                     class="inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-lg border border-line bg-canvas text-primary hover:border-primary hover:bg-primary hover:text-primary-contrast"
+                    @click.stop
                   >
                     <AppIcon name="plus" :size="16" />
                   </RouterLink>

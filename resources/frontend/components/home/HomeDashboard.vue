@@ -6,6 +6,7 @@
  * des statistiques sur la même période. Lecture serveur seule, sans cumul ni statut inventé.
  */
 import { computed, ref, watch } from 'vue'
+import { useRouter } from 'vue-router'
 
 import { clinicToday, formatDayFr } from '@/app/clinicTime'
 import { getFinancialReport } from '@/app/services/billing'
@@ -31,6 +32,8 @@ import Clinical from '@/pages/reports/Clinical.vue'
 import { formatMoney } from '@/pages/sales/format'
 import { useServerRead } from '@/pages/today/useServerRead'
 
+const router = useRouter()
+
 const canReadFinance = computed(
   () => canOnScreen('finance.global.read') && moduleOpenOnScreen('reports'),
 )
@@ -40,9 +43,28 @@ const canReadActivity = computed(
 const canReadClinical = computed(
   () => canOnScreen('statistics.clinical') && moduleOpenOnScreen('reports'),
 )
+const canOpenFinance = computed(
+  () => canOnScreen('finance.global.read') && moduleOpenOnScreen('sales'),
+)
+const canOpenExpenses = computed(
+  () =>
+    (canOnScreen('cash.manage') || canOnScreen('cash.own_session')) && moduleOpenOnScreen('sales'),
+)
+const canOpenToday = computed(
+  () =>
+    (canOnScreen('visit.register') || canOnScreen('agenda.read')) && moduleOpenOnScreen('today'),
+)
+const canOpenConsultations = computed(
+  () => canOnScreen('clinical.read') && moduleOpenOnScreen('consultations'),
+)
 const hasAnySection = computed(
   () => canReadFinance.value || canReadActivity.value || canReadClinical.value,
 )
+
+function openRoute(name: string): void {
+  if (!router.hasRoute(name)) return
+  void router.push({ name })
+}
 
 const preset = ref<PeriodPreset | 'custom'>('day')
 const initial = presetPeriod('day', clinicToday())
@@ -242,7 +264,9 @@ const anyKpiUnavailable = computed(
     <dl class="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
       <template v-if="canReadFinance">
         <div class="card card-accent flex min-w-0 flex-col gap-1 p-4">
-          <dt class="text-sm font-medium text-muted">Chiffre d’affaires net</dt>
+          <dt class="flex items-center justify-between gap-2 text-sm font-medium text-muted">
+            <span>Chiffre d’affaires net</span>
+          </dt>
           <dd class="text-2xl font-bold tabular-nums">
             {{ financial ? formatMoney(financial.revenue.net) : '—' }}
           </dd>
@@ -253,6 +277,16 @@ const anyKpiUnavailable = computed(
               · avoirs −{{ formatMoney(financial.revenue.credited.amount_gross) }}
             </template>
           </dd>
+          <dd v-if="canOpenFinance" class="mt-auto pt-2">
+            <button
+              type="button"
+              class="inline-flex min-h-11 items-center gap-1 rounded-lg px-2 text-sm font-medium text-primary hover:bg-primary-soft"
+              @click="openRoute('finance')"
+            >
+              <span>Détail financier</span>
+              <AppIcon name="chevron-right" :size="16" />
+            </button>
+          </dd>
         </div>
 
         <div class="card card-accent flex min-w-0 flex-col gap-1 p-4">
@@ -262,6 +296,16 @@ const anyKpiUnavailable = computed(
           </dd>
           <dd v-if="financial" class="text-xs text-muted">
             Reste à encaisser : {{ formatMoney(financial.receivables.amount_due) }}
+          </dd>
+          <dd v-if="canOpenFinance" class="mt-auto pt-2">
+            <button
+              type="button"
+              class="inline-flex min-h-11 items-center gap-1 rounded-lg px-2 text-sm font-medium text-primary hover:bg-primary-soft"
+              @click="openRoute('finance')"
+            >
+              <span>Encaissements et créances</span>
+              <AppIcon name="chevron-right" :size="16" />
+            </button>
           </dd>
         </div>
 
@@ -274,6 +318,16 @@ const anyKpiUnavailable = computed(
             Tiroir {{ formatMoney(financial.expenses.cash_drawer) }} · hors tiroir
             {{ formatMoney(financial.expenses.other_methods) }}
           </dd>
+          <dd v-if="canOpenExpenses" class="mt-auto pt-2">
+            <button
+              type="button"
+              class="inline-flex min-h-11 items-center gap-1 rounded-lg px-2 text-sm font-medium text-primary hover:bg-primary-soft"
+              @click="openRoute('depenses')"
+            >
+              <span>Journal des dépenses</span>
+              <AppIcon name="chevron-right" :size="16" />
+            </button>
+          </dd>
         </div>
 
         <div class="card card-accent flex min-w-0 flex-col gap-1 p-4">
@@ -283,6 +337,16 @@ const anyKpiUnavailable = computed(
           </dd>
           <dd v-if="financial" class="text-xs text-muted">
             {{ financial.expenses.count }} dépense(s) enregistrée(s)
+          </dd>
+          <dd v-if="canOpenFinance" class="mt-auto pt-2">
+            <button
+              type="button"
+              class="inline-flex min-h-11 items-center gap-1 rounded-lg px-2 text-sm font-medium text-primary hover:bg-primary-soft"
+              @click="openRoute('finance')"
+            >
+              <span>Synthèse financière</span>
+              <AppIcon name="chevron-right" :size="16" />
+            </button>
           </dd>
         </div>
       </template>
@@ -295,6 +359,16 @@ const anyKpiUnavailable = computed(
         <dd v-if="activity" class="text-xs text-muted">
           {{ activity.patients }} patient(s) · {{ activity.new_patients }} nouveau(x)
         </dd>
+        <dd v-if="canOpenToday" class="mt-auto pt-2">
+          <button
+            type="button"
+            class="inline-flex min-h-11 items-center gap-1 rounded-lg px-2 text-sm font-medium text-primary hover:bg-primary-soft"
+            @click="openRoute('aujourdhui')"
+          >
+            <span>File du jour</span>
+            <AppIcon name="chevron-right" :size="16" />
+          </button>
+        </dd>
       </div>
 
       <div v-if="canReadClinical" class="card card-accent flex min-w-0 flex-col gap-1 p-4">
@@ -306,10 +380,40 @@ const anyKpiUnavailable = computed(
           {{ clinical.consultations_completed }} terminée(s) ·
           {{ clinical.prescriptions_validated }} ordonnance(s) optique
         </dd>
+        <dd v-if="canOpenConsultations" class="mt-auto pt-2">
+          <button
+            type="button"
+            class="inline-flex min-h-11 items-center gap-1 rounded-lg px-2 text-sm font-medium text-primary hover:bg-primary-soft"
+            @click="openRoute('consultations')"
+          >
+            <span>Liste des consultations</span>
+            <AppIcon name="chevron-right" :size="16" />
+          </button>
+        </dd>
       </div>
     </dl>
 
-    <ActivityStatistics v-if="canReadActivity" :from="shown.from" :to="shown.to" />
-    <Clinical v-if="canReadClinical" :from="shown.from" :to="shown.to" />
+    <details v-if="canReadActivity || canReadClinical" class="card p-4 sm:p-5">
+      <summary
+        class="flex min-h-11 cursor-pointer list-none items-center justify-between gap-2 text-base font-semibold text-primary"
+      >
+        <span class="flex items-center gap-2">
+          <AppIcon name="chart" :size="18" class="text-gold" />
+          <span
+            >Détail statistique de la période
+            <span class="font-normal text-muted">
+              (<template v-if="canReadActivity">Activité de l’accueil</template
+              ><template v-if="canReadActivity && canReadClinical"> · </template
+              ><template v-if="canReadClinical">Examens</template>)
+            </span></span
+          >
+        </span>
+        <AppIcon name="chevron-down" :size="18" class="text-muted" />
+      </summary>
+      <div class="mt-4 space-y-6 border-t border-line pt-4">
+        <ActivityStatistics v-if="canReadActivity" :from="shown.from" :to="shown.to" />
+        <Clinical v-if="canReadClinical" :from="shown.from" :to="shown.to" />
+      </div>
+    </details>
   </section>
 </template>

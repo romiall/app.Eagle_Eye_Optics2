@@ -536,7 +536,7 @@ function stepBadge(step: DeliveredStep): string {
             <p role="status" aria-live="polite" class="sr-only">{{ announcement }}</p>
 
             <form
-              class="card space-y-6 p-4 lg:p-6 max-md:[&_:is(input,select,textarea)]:scroll-mb-48"
+              class="card space-y-6 p-4 lg:p-6 max-md:[&_:is(input,select,textarea)]:scroll-mb-48 lg:[&_:is(input,select,textarea,legend)]:scroll-mt-36"
               novalidate
               @submit.prevent="onSubmit"
             >
@@ -551,7 +551,7 @@ function stepBadge(step: DeliveredStep): string {
                   :id="CONTROL_IDS.step"
                   ref="heading"
                   tabindex="-1"
-                  class="min-w-0 focus:outline-none"
+                  class="min-w-0 focus:outline-none lg:scroll-mt-36"
                 >
                   <span class="block text-sm font-semibold text-gold-ink"
                     >Étape {{ stepIndex + 1 }} sur {{ DELIVERED_STEPS.length
@@ -741,7 +741,20 @@ function stepBadge(step: DeliveredStep): string {
               <p v-if="finishBlocked" class="mt-3 text-sm font-medium text-warning">
                 <span aria-hidden="true">● </span>{{ finishBlocked }}
               </p>
-              <div class="mt-4">
+              <div class="mt-4 flex flex-wrap items-center gap-3">
+                <AppButton
+                  v-if="dirtySteps.length > 0 && !amending && !needsReload"
+                  variant="secondary"
+                  :pending="savingStep"
+                  pending-label="Enregistrement…"
+                  :disabled="busy"
+                  @click="editor.saveAllDirty"
+                >
+                  Enregistrer les {{ dirtySteps.length }} étape{{
+                    dirtySteps.length > 1 ? 's' : ''
+                  }}
+                  modifiée{{ dirtySteps.length > 1 ? 's' : '' }}
+                </AppButton>
                 <AppButton variant="primary" :disabled="finishDisabled" @click="editor.openFinish"
                   >Terminer l’examen</AppButton
                 >

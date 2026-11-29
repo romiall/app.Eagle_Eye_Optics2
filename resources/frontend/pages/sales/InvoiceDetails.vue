@@ -15,8 +15,8 @@ import { computed, onMounted, ref, shallowRef, watch } from 'vue'
 import { RouterLink } from 'vue-router'
 
 import { formatInstantFr } from '@/app/clinicTime'
-import { getCurrentCashSession } from '@/app/services/billing'
-import type { RenderedDocument } from '@/app/services/documents'
+import { getCurrentCashSession, getReceipt } from '@/app/services/billing'
+import { printRendered, type RenderedDocument } from '@/app/services/documents'
 import {
   collectionBlockedByReview,
   countedLocal,
@@ -27,7 +27,7 @@ import {
   localReceiptOf,
   notYetOnServer,
 } from '@/app/services/localPayments'
-import { invoiceDocument } from '@/app/services/salesDocuments'
+import { invoiceDocument, receiptDocument } from '@/app/services/salesDocuments'
 import { vaultView } from '@/app/services/vault'
 import { canOnScreen, moduleOpenOnScreen, session as appSession } from '@/app/session'
 import BalanceSummary from '@/components/billing/BalanceSummary.vue'
@@ -35,6 +35,7 @@ import DocumentPreview from '@/components/documents/DocumentPreview.vue'
 import StateMessage from '@/components/feedback/StateMessage.vue'
 import SyncBadge from '@/components/feedback/SyncBadge.vue'
 import AppButton from '@/components/ui/AppButton.vue'
+import AppIcon from '@/components/ui/AppIcon.vue'
 import LinkButton from '@/components/ui/LinkButton.vue'
 import { heldByDevice } from '@/domain/billing/issueInvoice'
 import type { CashSession, Invoice, Receipt } from '@/domain/contracts/generated'
@@ -207,6 +208,36 @@ function toggleReceipt(receiptId: string): void {
 const rendered = shallowRef<RenderedDocument | null>(null)
 const generating = ref(false)
 const documentProblem = ref<string | null>(null)
+const quickPrinting = ref<'invoice' | 'receipt' | null>(null)
+const quickPrintAnnouncement = ref<string | null>(null)
+const quickPrintProblem = ref<string | null>(null)
+
+/** Dernier reçu imprimable (en ligne ou enregistré sur ce poste) pour impression en 1 clic. */
+const latestPrintableReceipt = computed<
+  | { kind: 'server'; receiptId: string; receiptNumber: string | null }
+  | { kind: 'local'; receipt: Receipt; receiptNumber: string | null }
+  | null
+>(() => {
+  for (let i = pendingLocal.value.length - 1; i >= 0; i -= 1) {
+    const payment = pendingLocal.value[i]
+    if (payment === undefined) continue
+    const local = localReceipts.value.get(payment.paymentId)
+    if (local !== undefined) {
+      return { kind: 'local', receipt: local, receiptNumber: payment.receiptNumber }
+    }
+  }
+  for (let i = confirmedPayments.value.length - 1; i >= 0; i -= 1) {
+    const payment = confirmedPayments.value[i]
+    if (payment !== undefined && payment.receipt_id !== null) {
+      return {
+        kind: 'server',
+        receiptId: payment.receipt_id,
+        receiptNumber: payment.receipt_number,
+      }
+    }
+  }
+  return null
+})
 
 async function previewInvoice(): Promise<void> {
   if (generating.value) return
@@ -221,6 +252,52 @@ async function previewInvoice(): Promise<void> {
         : 'Le PDF de la facture n’a pas pu être généré.'
   } finally {
     generating.value = false
+  }
+}
+
+async function printInvoiceDirect(): Promise<void> {
+  if (quickPrinting.value !== null) return
+  quickPrinting.value = 'invoice'
+  quickPrintProblem.value = null
+  quickPrintAnnouncement.value = null
+  try {
+    const doc = rendered.value ?? (await invoiceDocument(props.invoice))
+    rendered.value = doc
+    quickPrintAnnouncement.value =
+      printRendered(doc) === 'opened'
+        ? 'Facture ouverte dans la visionneuse du navigateur pour impression (Ctrl+P).'
+        : 'Le navigateur a bloqué l’ouverture : la facture PDF a été téléchargée.'
+  } catch (error) {
+    quickPrintProblem.value =
+      error instanceof Error
+        ? `Le PDF de la facture n’a pas pu être généré : ${error.message}`
+        : 'Le PDF de la facture n’a pas pu être généré.'
+  } finally {
+    quickPrinting.value = null
+  }
+}
+
+async function printLatestReceiptDirect(): Promise<void> {
+  const target = latestPrintableReceipt.value
+  if (target === null || quickPrinting.value !== null) return
+  quickPrinting.value = 'receipt'
+  quickPrintProblem.value = null
+  quickPrintAnnouncement.value = null
+  try {
+    const receipt =
+      target.kind === 'local' ? target.receipt : (await getReceipt(target.receiptId)).data
+    const doc = await receiptDocument(receipt)
+    quickPrintAnnouncement.value =
+      printRendered(doc) === 'opened'
+        ? `Reçu ${receipt.number} ouvert dans la visionneuse pour impression (Ctrl+P).`
+        : `Le navigateur a bloqué l’ouverture : le reçu ${receipt.number} a été téléchargé.`
+  } catch (error) {
+    quickPrintProblem.value =
+      error instanceof Error
+        ? `Le PDF du reçu n’a pas pu être généré : ${error.message}`
+        : 'Le PDF du reçu n’a pas pu être généré.'
+  } finally {
+    quickPrinting.value = null
   }
 }
 </script>
@@ -257,6 +334,47 @@ async function previewInvoice(): Promise<void> {
       Dont {{ formatMoney(countedPendingTotal) }} enregistrés sur ce poste, en attente de
       synchronisation avec le serveur.
     </p>
+
+    <div
+      class="flex flex-wrap items-center gap-2 rounded-xl border border-line bg-canvas p-3"
+      role="group"
+      aria-label="Impressions rapides de la facture"
+    >
+      <AppButton
+        variant="secondary"
+        :pending="quickPrinting === 'invoice'"
+        pending-label="Préparation…"
+        :disabled="quickPrinting !== null"
+        @click="printInvoiceDirect"
+      >
+        <AppIcon name="printer" :size="18" />
+        Imprimer la facture
+      </AppButton>
+      <AppButton
+        v-if="latestPrintableReceipt"
+        variant="secondary"
+        :pending="quickPrinting === 'receipt'"
+        pending-label="Préparation…"
+        :disabled="quickPrinting !== null"
+        @click="printLatestReceiptDirect"
+      >
+        <AppIcon name="receipt" :size="18" />
+        Imprimer le dernier reçu{{
+          latestPrintableReceipt.receiptNumber ? ` (${latestPrintableReceipt.receiptNumber})` : ''
+        }}
+      </AppButton>
+      <p
+        v-if="quickPrintAnnouncement"
+        role="status"
+        aria-live="polite"
+        class="w-full text-sm font-medium text-ink"
+      >
+        {{ quickPrintAnnouncement }}
+      </p>
+      <p v-if="quickPrintProblem" role="alert" class="w-full text-sm font-medium text-danger">
+        <span aria-hidden="true">⚠ </span>{{ quickPrintProblem }}
+      </p>
+    </div>
 
     <section aria-labelledby="titre-lignes-figees" class="space-y-3">
       <h2 id="titre-lignes-figees" class="text-lg font-semibold">Lignes (figées à l’émission)</h2>

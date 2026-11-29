@@ -119,7 +119,6 @@ const workGroups = computed<{ group: WorkGroup; label: string; shortcuts: WorkSh
     </div>
 
     <TodaySummary v-if="session.status === 'authenticated'" />
-    <HomeDashboard v-if="session.status === 'authenticated'" />
 
     <StateMessage v-if="localMode" state="offline" title="Poste hors serveur : profil local">
       Vous travaillez avec le profil de ce poste : le serveur n’est pas joint (ou n’a pas de session
@@ -211,6 +210,8 @@ const workGroups = computed<{ group: WorkGroup; label: string; shortcuts: WorkSh
           </li>
         </ul>
       </section>
+
+      <HomeDashboard />
 
       <div class="flex flex-wrap gap-x-6 gap-y-1 border-t border-line pt-4">
         <p>

@@ -10,11 +10,12 @@ import { computed, ref, shallowRef } from 'vue'
 
 import { formatInstantFr } from '@/app/clinicTime'
 import { getReceipt } from '@/app/services/billing'
-import type { RenderedDocument } from '@/app/services/documents'
+import { printRendered, type RenderedDocument } from '@/app/services/documents'
 import { receiptDocument } from '@/app/services/salesDocuments'
 import DocumentPreview from '@/components/documents/DocumentPreview.vue'
 import StateMessage from '@/components/feedback/StateMessage.vue'
 import AppButton from '@/components/ui/AppButton.vue'
+import AppIcon from '@/components/ui/AppIcon.vue'
 import { receiptKindLabel } from '@/domain/billing/payment'
 import type { Receipt } from '@/domain/contracts/generated'
 import { useServerRead } from '@/pages/today/useServerRead'
@@ -44,6 +45,8 @@ const receipt = computed(() => (read.data.value?.id === props.receiptId ? read.d
 
 const rendered = shallowRef<RenderedDocument | null>(null)
 const generating = ref(false)
+const printingDirect = ref(false)
+const printAnnouncement = ref<string | null>(null)
 const documentProblem = ref<string | null>(null)
 
 const documentStatus = computed(() => {
@@ -62,7 +65,7 @@ const documentStatus = computed(() => {
 
 async function preview(): Promise<void> {
   const current = receipt.value
-  if (current === null || generating.value) return
+  if (current === null || generating.value || printingDirect.value) return
   generating.value = true
   documentProblem.value = null
   try {
@@ -74,6 +77,29 @@ async function preview(): Promise<void> {
         : 'Le PDF du reçu n’a pas pu être généré. Le reçu existe : ne recommencez pas l’encaissement.'
   } finally {
     generating.value = false
+  }
+}
+
+async function printDirect(): Promise<void> {
+  const current = receipt.value
+  if (current === null || generating.value || printingDirect.value) return
+  printingDirect.value = true
+  documentProblem.value = null
+  printAnnouncement.value = null
+  try {
+    const doc = rendered.value ?? (await receiptDocument(current))
+    rendered.value = doc
+    printAnnouncement.value =
+      printRendered(doc) === 'opened'
+        ? `Reçu ${current.number} ouvert dans la visionneuse pour impression (Ctrl+P).`
+        : `Le navigateur a bloqué l’ouverture : le reçu ${current.number} a été téléchargé.`
+  } catch (error) {
+    documentProblem.value =
+      error instanceof Error
+        ? `Le PDF du reçu n’a pas pu être généré : ${error.message} Le reçu existe : ne recommencez pas l’encaissement.`
+        : 'Le PDF du reçu n’a pas pu être généré. Le reçu existe : ne recommencez pas l’encaissement.'
+  } finally {
+    printingDirect.value = false
   }
 }
 </script>
@@ -156,12 +182,27 @@ async function preview(): Promise<void> {
         <AppButton
           variant="secondary"
           :pending="generating"
+          :disabled="printingDirect"
           pending-label="Génération du PDF…"
           :accessible-name="`${rendered ? 'Réimprimer le reçu' : 'Aperçu du reçu (PDF)'} ${receipt.number}`"
           @click="preview"
           >{{ rendered ? 'Réimprimer le reçu' : 'Aperçu du reçu (PDF)' }}</AppButton
         >
+        <AppButton
+          variant="ghost"
+          :pending="printingDirect"
+          :disabled="generating"
+          pending-label="Préparation…"
+          :accessible-name="`Impression directe du reçu ${receipt.number}`"
+          @click="printDirect"
+        >
+          <AppIcon name="printer" :size="18" />
+          Impression directe
+        </AppButton>
       </div>
+      <p v-if="printAnnouncement" role="status" aria-live="polite" class="text-sm text-ink">
+        {{ printAnnouncement }}
+      </p>
       <StateMessage v-if="documentProblem" state="error" title="PDF non généré">
         {{ documentProblem }}
       </StateMessage>

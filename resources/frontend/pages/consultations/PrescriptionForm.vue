@@ -83,6 +83,30 @@ const indexOptions = [
 
 const external = computed(() => model.value.origin === 'EXTERNAL')
 const reasonOpen = ref(false)
+const copiedOdNotice = ref<string | null>(null)
+
+const hasOdCorrection = computed(() => {
+  const od = model.value.eyes.OD
+  return (
+    od.noCorrection ||
+    [od.sphere, od.cylinder, od.axis, od.addition, od.fittingHeight].some((v) => v.trim() !== '')
+  )
+})
+
+/** Copie explicite (sur clic uniquement) de la correction OD vers OG. */
+function copyOdToOg(): void {
+  const od = model.value.eyes.OD
+  patchEye('OG', {
+    sphere: od.sphere,
+    cylinder: od.cylinder,
+    axis: od.axis,
+    addition: od.addition,
+    fittingHeight: od.fittingHeight,
+    noCorrection: od.noCorrection,
+  })
+  copiedOdNotice.value =
+    'Correction OD copiée vers OG : vérifiez et ajustez OG avant d’enregistrer.'
+}
 
 function error(id: string): string | null {
   return props.errors[id] ?? null
@@ -185,13 +209,30 @@ function chooseIndex(value: string | null): void {
         <h3 class="flex items-center gap-2 text-lg font-semibold">
           <AppIcon name="glasses" class="text-gold" />Correction
         </h3>
-        <AppButton
-          v-if="props.canCopyRefraction && !props.disabled"
-          variant="secondary"
-          @click="emit('copy-refraction')"
-          ><AppIcon name="clipboard" :size="18" />Copier une mesure de réfraction…</AppButton
-        >
+        <div class="flex flex-wrap items-center gap-2">
+          <AppButton
+            v-if="!props.disabled && hasOdCorrection"
+            variant="ghost"
+            accessible-name="Copier la correction OD vers OG"
+            @click="copyOdToOg"
+            >Copier OD → OG</AppButton
+          >
+          <AppButton
+            v-if="props.canCopyRefraction && !props.disabled"
+            variant="secondary"
+            @click="emit('copy-refraction')"
+            ><AppIcon name="clipboard" :size="18" />Copier une mesure de réfraction…</AppButton
+          >
+        </div>
       </div>
+      <p
+        v-if="copiedOdNotice"
+        role="status"
+        aria-live="polite"
+        class="text-sm font-medium text-primary"
+      >
+        <span aria-hidden="true">✓ </span>{{ copiedOdNotice }}
+      </p>
       <OpticalTable
         caption="Correction par œil"
         :columns="COLUMNS"

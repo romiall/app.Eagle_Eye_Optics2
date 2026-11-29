@@ -14,6 +14,8 @@
  */
 import { computed, nextTick, onBeforeUnmount, ref, useId, watch } from 'vue'
 
+import AppIcon from '@/components/ui/AppIcon.vue'
+
 import { controlClasses } from './classes'
 import FieldShell from './FieldShell.vue'
 
@@ -51,10 +53,14 @@ const props = withDefaults(
     placeholder?: string | undefined
     controlId?: string | undefined
     unavailableText?: string
+    /** Message précis quand la recherche ne renvoie aucun résultat (remplace « Aucun résultat pour … »). */
+    emptyText?: string | undefined
     /** Ouvre la liste et lance `search('')` dès l’entrée dans le champ vide. */
     browseOnEmpty?: boolean
     /** Hauteur maximale du `<ul role="listbox">` (classe Tailwind). */
     listMaxHeightClass?: string
+    /** Pré-sélectionne le premier résultat pour validation rapide à Entrée (désactivé par défaut). */
+    highlightFirst?: boolean
   }>(),
   {
     selectedLabel: null,
@@ -67,8 +73,10 @@ const props = withDefaults(
     placeholder: undefined,
     controlId: undefined,
     unavailableText: 'Recherche indisponible : rien n’est conclu sur l’existence d’un résultat.',
+    emptyText: undefined,
     browseOnEmpty: false,
     listMaxHeightClass: 'max-h-72',
+    highlightFirst: false,
   },
 )
 
@@ -115,7 +123,8 @@ const message = computed(() => {
     const count = options.value.length
     if (count === 0) {
       if (notice.value !== null) return `${notice.value} Aucun résultat sur ce poste.`
-      return query === '' ? 'Aucun élément disponible.' : `Aucun résultat pour « ${query} ».`
+      if (query === '') return 'Aucun élément disponible.'
+      return props.emptyText ?? `Aucun résultat pour « ${query} ».`
     }
     const filterHint = query === '' ? ` (saisissez ${props.minLength} caractères pour filtrer)` : ''
     const found = `${count} résultat${count > 1 ? 's' : ''}${filterHint} : flèches haut et bas pour parcourir, Entrée pour choisir.`
@@ -150,6 +159,7 @@ async function runSearch(query: string): Promise<void> {
       options.value = results
       notice.value = null
     }
+    activeIndex.value = props.highlightFirst && options.value.length > 0 ? 0 : -1
     status.value = 'ready'
   } catch {
     if (number !== requestNumber) return
@@ -190,7 +200,24 @@ function reset(opts: { focus?: boolean } = {}): void {
   }
 }
 
-defineExpose({ reset })
+function focus(): void {
+  inputRef.value?.focus()
+}
+
+const showClear = computed(
+  () => !props.disabled && (text.value.length > 0 || props.modelValue !== null),
+)
+
+function clearSelection(): void {
+  const hadValue = props.modelValue !== null
+  reset({ focus: true })
+  if (hadValue) {
+    emit('update:modelValue', null)
+    emit('select', null)
+  }
+}
+
+defineExpose({ reset, focus })
 
 function scheduleSearch(): void {
   clearTimer()
@@ -336,13 +363,30 @@ onBeforeUnmount(() => {
         :placeholder="props.placeholder"
         :required="props.required"
         :disabled="props.disabled"
-        :class="controlClasses(invalid)"
+        :class="controlClasses(invalid, showClear ? 'peer pl-10 pr-12' : 'peer pl-10')"
         @focus="onFocus"
         @click="onClick"
         @input="onInput"
         @keydown="onKeydown"
         @blur="close"
       />
+      <AppIcon
+        name="search"
+        :size="18"
+        class="pointer-events-none absolute top-1/2 left-3.5 -translate-y-1/2 text-muted peer-disabled:text-disabled-ink"
+      />
+      <button
+        v-if="showClear"
+        type="button"
+        aria-label="Vider la sélection"
+        title="Vider la sélection"
+        class="absolute inset-y-0 right-0 flex min-h-11 min-w-11 items-center justify-center rounded-r-lg text-muted transition-colors hover:text-primary"
+        @mousedown.prevent
+        @click="clearSelection"
+      >
+        <AppIcon name="x" :size="18" />
+        <span class="sr-only">Vider la sélection</span>
+      </button>
       <div
         v-show="open"
         class="absolute inset-x-0 top-full z-30 mt-1 overflow-hidden rounded-xl border border-line bg-surface shadow-raised"
