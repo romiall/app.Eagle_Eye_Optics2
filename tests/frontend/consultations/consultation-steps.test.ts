@@ -352,7 +352,7 @@ describe('navigation et enregistrement groupé sur fiche unique', () => {
       [...root.querySelectorAll('[role="status"].sr-only')].map((element) =>
         element.textContent?.trim(),
       ),
-    ).toContain('Étape 2 sur 7 : Antécédents')
+    ).toContain('Étape 2 sur 6 : Antécédents')
     const current = root.querySelector(
       'nav[aria-label="Étapes de la consultation"] [aria-current="step"]',
     )
@@ -384,7 +384,7 @@ describe('navigation et enregistrement groupé sur fiche unique', () => {
     const stepper = root.querySelector('nav[aria-label="Étapes de la consultation"]') as HTMLElement
     expect(textOf(stepper)).toContain('1.Motif et lunettes● non enregistrée')
     expect(textOf(stepper)).toContain('2.Antécédents● non enregistrée')
-    expect(textOf(stepper)).toContain('7.Conclusion et orientation● non enregistrée')
+    expect(textOf(stepper)).toContain('6.Conclusion et orientation● non enregistrée')
     expect(textOf(root)).toContain('3 rubriques modifiées non enregistrées.')
 
     await click(buttonByName(root, 'Enregistrer'))
@@ -682,9 +682,9 @@ describe('étape 2 : antécédents', () => {
   })
 })
 
-describe('étape 7 : conclusion et orientation', () => {
+describe('étape 6 : conclusion et orientation', () => {
   async function toStepThree(root: HTMLElement): Promise<void> {
-    await goToStep(root, 7)
+    await goToStep(root, 6)
   }
 
   it('dernière rubrique sur la fiche unique : Enregistrer sans « Suivant » ; un brouillon vierge ne propose pas « Terminer »', async () => {
@@ -694,7 +694,7 @@ describe('étape 7 : conclusion et orientation', () => {
 
     expect(
       root.querySelector('#titre-etape-CONCLUSION')?.textContent?.replace(/\s+/g, ' ').trim(),
-    ).toBe('Étape 7 sur 7 : Conclusion et orientation')
+    ).toBe('Étape 6 sur 6 : Conclusion et orientation')
     expect(buttonByName(root, 'Enregistrer')).not.toBeNull()
     expect(buttonByName(root, 'Suivant')).toBeNull()
     expect(buttonByName(root, 'Précédent')).toBeNull()

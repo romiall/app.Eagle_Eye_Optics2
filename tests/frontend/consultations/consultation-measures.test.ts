@@ -223,54 +223,37 @@ describe('étape 4 : réfraction', () => {
   })
 })
 
-describe('étape 5 : centrage', () => {
-  it('la somme OD + OG est proposée, jamais écrite d’office ; un écart avec le total exige une justification', async () => {
-    const api = stubConsultationApi()
-    const { root, unmount } = await openConsultation()
-    await goToStep(root, 5)
-
-    await type(root, 'Écart pupillaire total (mm)', '62')
-    await type(root, 'Écart pupillaire OD (mm)', '31')
-    await type(root, 'Écart pupillaire OG (mm)', '30')
-
-    expect(textOf(root)).toContain('Somme OD + OG : 61,00 mm')
-    expect(textOf(root)).toContain('diffère de l’écart total saisi')
-    expect(field(root, 'Écart pupillaire total (mm)').value).toBe('62')
-    await click(buttonByName(root, 'Enregistrer'))
-    expect(patchCalls(api)).toHaveLength(0)
-
-    await type(root, 'Justification de l’écart', 'Mesures reprises (fictif)')
-    await click(buttonByName(root, 'Enregistrer'))
-
-    const data = sentData(api)
-    expect(data).toMatchObject({
-      pd_total: '62.00',
-      pd_od: '31.00',
-      pd_og: '30.00',
-      inconsistency_reason: 'Mesures reprises (fictif)',
+describe('centrage retiré de la fiche de consultation', () => {
+  it('aucune section ni champ Centrage n’est affiché, même si un dossier existant contient des valeurs serveur', async () => {
+    stubConsultationApi({
+      consultation: consultation({
+        status: 'IN_PROGRESS',
+        version: 2,
+        steps: {
+          CENTERING: {
+            centering_id: '01J9ZXK4M2Q8R7S6T5V4W30C01',
+            pd_total: '62.00',
+            pd_od: '31.00',
+            pd_og: '31.00',
+            inconsistency_reason: null,
+          },
+        },
+      }),
     })
-    expect(String(data['centering_id'])).toMatch(/^[0-9A-Z]{26}$/)
-    unmount()
-  })
-
-  it('un écart total seul n’est jamais réparti entre OD et OG', async () => {
-    const api = stubConsultationApi()
     const { root, unmount } = await openConsultation()
-    await goToStep(root, 5)
 
-    await type(root, 'Écart pupillaire total (mm)', '62')
-    await click(buttonByName(root, 'Enregistrer'))
-
-    expect(sentData(api)).toMatchObject({ pd_total: '62.00', pd_od: null, pd_og: null })
+    expect(root.querySelector('#section-CENTERING')).toBeNull()
+    expect(root.querySelector('#dp-totale')).toBeNull()
+    expect(textOf(root)).not.toContain('Centrage')
     unmount()
   })
 })
 
-describe('étape 6 : médicaments', () => {
+describe('étape 5 : médicaments', () => {
   it('ajoute un médicament en saisie libre, sans posologie déduite, et l’enregistre', async () => {
     const api = stubConsultationApi()
     const { root, unmount } = await openConsultation()
-    await goToStep(root, 6)
+    await goToStep(root, 5)
     expect(textOf(root)).toContain('Aucun médicament prescrit à cette consultation.')
 
     await click(buttonByName(root, 'Ajouter un médicament'))
@@ -295,7 +278,7 @@ describe('étape 6 : médicaments', () => {
   it('un médicament sans nom n’est pas envoyé', async () => {
     const api = stubConsultationApi()
     const { root, unmount } = await openConsultation()
-    await goToStep(root, 6)
+    await goToStep(root, 5)
 
     await click(buttonByName(root, 'Ajouter un médicament'))
     await choose(root, 'Forme', 'TABLET')
@@ -334,7 +317,7 @@ describe('étape 6 : médicaments', () => {
       }),
     })
     const { root, unmount } = await openConsultation()
-    await goToStep(root, 6)
+    await goToStep(root, 5)
 
     expect(field(root, 'Nom du médicament').value).toBe('Pommade fictive')
     expect(field(root, 'Posologie').value).toBe('1 application')
@@ -459,64 +442,42 @@ describe('étape 3 : valeurs usuelles de l’acuité', () => {
   })
 })
 
-describe('étape 4 et 5 : réfraction et centrage enregistrés d’un seul geste sur la fiche unique', () => {
+describe('étape 4 et 5 : réfraction et médicaments enregistrés d’un seul geste sur la fiche unique', () => {
   const stepOf = (call: { path: string } | undefined): string | undefined =>
     call?.path.split('/steps/')[1]
 
-  it('saisis à la suite sur la fiche unique, réfraction puis centrage partent en un seul clic sur Enregistrer', async () => {
+  it('saisis à la suite sur la fiche unique, réfraction puis médicaments partent en un seul clic sur Enregistrer', async () => {
     const api = stubConsultationApi()
     const { root, unmount } = await openConsultation()
 
     expect(textOf(root)).toContain('Réfraction objective (OD puis OG).')
-    // Un seul champ dp-totale dans tout le DOM (aucun doublon d'identifiant).
-    expect(root.querySelectorAll('#dp-totale')).toHaveLength(1)
     await typeInto(root, 'mesure-OBJECTIVE-OD-sphere', '-1,25')
-    await type(root, 'Écart pupillaire total (mm)', '72')
+    await click(buttonByName(root, 'Ajouter un médicament'))
+    await type(root, 'Nom du médicament', 'Collyre fictif')
+    await choose(root, 'Forme', 'DROPS')
     await click(buttonByName(root, 'Enregistrer'))
 
     const calls = patchCalls(api)
-    expect(calls.map((call) => stepOf(call))).toEqual(['REFRACTION', 'CENTERING'])
-    const centering = (calls[1]?.body?.['step'] as { data: Record<string, unknown> }).data
-    expect(centering).toMatchObject({ pd_total: '72.00', pd_od: null, pd_og: null })
+    expect(calls.map((call) => stepOf(call))).toEqual(['REFRACTION', 'MEDICATIONS'])
+    expect(calls.map((call) => call.body?.['expected_version'])).toEqual([1, 2])
+    const orders = (calls[1]?.body?.['step'] as { data: { orders: Record<string, unknown>[] } })
+      .data.orders
+    expect(orders[0]).toMatchObject({ name: 'Collyre fictif', form: 'DROPS' })
     expect(textOf(root)).toContain('Enregistré sur le serveur')
-    expect(field(root, 'Écart pupillaire total (mm)').value).toBe('72,00')
     unmount()
   })
 
-  it('l’écart seul (réfraction inchangée) : seul le centrage est envoyé', async () => {
-    const api = stubConsultationApi()
-    const { root, unmount } = await openConsultation()
-
-    await type(root, 'Écart pupillaire total (mm)', '65')
-    await click(buttonByName(root, 'Enregistrer'))
-
-    expect(patchCalls(api).map((call) => stepOf(call))).toEqual(['CENTERING'])
-    unmount()
-  })
-
-  it('un écart illisible est refusé avant tout envoi, sous son champ, sans envoyer la réfraction', async () => {
+  it('un médicament invalide (sans nom) est refusé avant tout envoi, sans envoyer la réfraction', async () => {
     const api = stubConsultationApi()
     const { root, unmount } = await openConsultation()
 
     await typeInto(root, 'mesure-OBJECTIVE-OD-sphere', '-1,00')
-    await type(root, 'Écart pupillaire total (mm)', 'abc')
+    await click(buttonByName(root, 'Ajouter un médicament'))
+    await choose(root, 'Forme', 'DROPS')
     await click(buttonByName(root, 'Enregistrer'))
 
     expect(patchCalls(api)).toHaveLength(0)
-    expect(root.querySelector('[id="dp-totale"]')?.getAttribute('aria-invalid')).toBe('true')
-    unmount()
-  })
-
-  it('une saisie combinée réfraction + écart OD enregistre les deux rubriques modifiées en séquence', async () => {
-    const api = stubConsultationApi()
-    const { root, unmount } = await openConsultation()
-    await type(root, 'Écart pupillaire OD (mm)', '31')
-    await typeInto(root, 'mesure-OBJECTIVE-OD-sphere', '-0,75')
-    await click(buttonByName(root, 'Enregistrer'))
-
-    const calls = patchCalls(api)
-    expect(calls.map((call) => stepOf(call))).toEqual(['REFRACTION', 'CENTERING'])
-    expect(calls.map((call) => call.body?.['expected_version'])).toEqual([1, 2])
+    expect(textOf(root)).toContain('le nom du médicament est obligatoire')
     unmount()
   })
 })

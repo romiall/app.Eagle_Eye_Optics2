@@ -264,12 +264,12 @@ export const TOPICS_PARCOURS_CLINIQUE: readonly HandbookTopic[] = [
     id: 'parcours-examen',
     title: 'Examen de vue : démarrer, saisir, terminer, corriger, comparer',
     summary:
-      'Démarrer l’examen (« Nouvelle consultation » ou file du jour), remplir les sept étapes, le terminer, le corriger par une révision et comparer des révisions.',
+      'Démarrer l’examen (« Nouvelle consultation » ou file du jour), remplir les six étapes, le terminer, le corriger par une révision et comparer des révisions.',
     module: 'consultations',
     anyPermission: ['clinical.read'],
     audience: ['CLINICIAN', 'MANAGER'],
     intro:
-      'L’examen rassemble ses sept rubriques sur une seule fiche continue, enregistrée sur le serveur en un clic ; un examen terminé ne s’efface plus : il se corrige par une nouvelle révision.',
+      'L’examen rassemble ses six rubriques sur une seule fiche continue, enregistrée sur le serveur en un clic ; un examen terminé ne s’efface plus : il se corrige par une nouvelle révision.',
     blocks: [
       {
         kind: 'flow',
@@ -281,7 +281,7 @@ export const TOPICS_PARCOURS_CLINIQUE: readonly HandbookTopic[] = [
           },
           {
             label: '2. Saisir',
-            text: 'Sept rubriques sur une page ; « Enregistrer » synchronise tout.',
+            text: 'Six rubriques sur une page ; « Enregistrer » synchronise tout.',
           },
           {
             label: '3. Terminer',
@@ -304,7 +304,7 @@ export const TOPICS_PARCOURS_CLINIQUE: readonly HandbookTopic[] = [
       },
       {
         kind: 'table',
-        title: 'Les sept rubriques de la fiche',
+        title: 'Les six rubriques de la fiche',
         head: ['Rubrique', 'Ce que vous notez, ce qu’il faut savoir'],
         rows: [
           [
@@ -322,10 +322,6 @@ export const TOPICS_PARCOURS_CLINIQUE: readonly HandbookTopic[] = [
           [
             '« Réfraction »',
             '« Réfraction objective » et « Réfraction subjective » : mesures séparées, reprise explicite de l’objective et réglages rapides ±0,25.',
-          ],
-          [
-            '« Centrage »',
-            'Écarts pupillaires en millimètres juste sous la réfraction. La somme OD + OG est proposée, vous la reportez vous-même.',
           ],
           [
             '« Médicaments »',

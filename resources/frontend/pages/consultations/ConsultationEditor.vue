@@ -37,7 +37,6 @@ import { missingDataText } from '@/domain/clinical/completion'
 import { CONTROL_IDS } from '@/domain/clinical/controls'
 import { canDeleteDraftExam } from '@/domain/clinical/draftDeletion'
 import {
-  DELIVERED_STEPS,
   type DeliveredStep,
   REFERRAL_BADGE,
   STEP_TITLES,
@@ -46,7 +45,6 @@ import {
 import { patientDisplayName } from '@/domain/patients/identity'
 
 import AnamnesisStep from './AnamnesisStep.vue'
-import CenteringStep from './CenteringStep.vue'
 import ConclusionStep from './ConclusionStep.vue'
 import ConsultationDocuments from './ConsultationDocuments.vue'
 import ConsultationReadMessage from './ConsultationReadMessage.vue'
@@ -56,7 +54,12 @@ import HistoriesStep from './HistoriesStep.vue'
 import MedicationsStep from './MedicationsStep.vue'
 import PatientBanner from './PatientBanner.vue'
 import RefractionStep from './RefractionStep.vue'
-import { AMEND_REASON_ID, FINISH_REASON_ID, useConsultationEditor } from './useConsultationEditor'
+import {
+  AMEND_REASON_ID,
+  EDITOR_STEPS,
+  FINISH_REASON_ID,
+  useConsultationEditor,
+} from './useConsultationEditor'
 import VisualAcuityStep from './VisualAcuityStep.vue'
 
 const props = defineProps<{ consultationId: string }>()
@@ -276,7 +279,10 @@ const completedAt = computed(() => {
   return at === null || at === undefined ? null : formatInstantFr(at)
 })
 const revisionCount = computed(() => baseline.value?.revisions.length ?? 0)
-const filledCount = computed(() => DELIVERED_STEPS.filter((step) => stepFilled(step)).length)
+const filledCount = computed(() => EDITOR_STEPS.filter((step) => stepFilled(step)).length)
+const visibleEmptySteps = computed(() =>
+  (completionRecap.value?.emptySteps ?? []).filter((step) => step !== 'CENTERING'),
+)
 
 /** Icône décorative de chaque rubrique. */
 const STEP_ICONS: Readonly<Record<DeliveredStep, string>> = {
@@ -504,7 +510,7 @@ function stepBadge(step: DeliveredStep): string {
             class="space-y-2.5 xl:sticky xl:top-28 xl:z-10"
           >
             <ol class="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-1">
-              <li v-for="(step, index) in DELIVERED_STEPS" :key="step" class="min-w-0">
+              <li v-for="(step, index) in EDITOR_STEPS" :key="step" class="min-w-0">
                 <button
                   type="button"
                   :aria-current="step === current ? 'step' : undefined"
@@ -545,7 +551,7 @@ function stepBadge(step: DeliveredStep): string {
               class="hidden rounded-xl border border-line bg-surface px-3 py-2.5 text-sm xl:block"
             >
               <p class="font-medium text-ink">
-                {{ filledCount }} sur {{ DELIVERED_STEPS.length }} rubriques enregistrées
+                {{ filledCount }} sur {{ EDITOR_STEPS.length }} rubriques enregistrées
               </p>
               <p v-if="!readOnly" class="mt-0.5 text-xs text-muted">
                 Astuce : Ctrl+S enregistre toutes vos saisies d’un coup.
@@ -586,8 +592,7 @@ function stepBadge(step: DeliveredStep): string {
                       class="min-w-0 focus:outline-none"
                     >
                       <span class="block text-xs font-semibold text-gold-ink"
-                        >Étape 1 sur {{ DELIVERED_STEPS.length
-                        }}<span class="sr-only"> : </span></span
+                        >Étape 1 sur {{ EDITOR_STEPS.length }}<span class="sr-only"> : </span></span
                       ><span class="block text-lg font-semibold break-words">{{
                         STEP_TITLES.ANAMNESIS
                       }}</span>
@@ -634,8 +639,7 @@ function stepBadge(step: DeliveredStep): string {
                       class="min-w-0 focus:outline-none"
                     >
                       <span class="block text-xs font-semibold text-gold-ink"
-                        >Étape 2 sur {{ DELIVERED_STEPS.length
-                        }}<span class="sr-only"> : </span></span
+                        >Étape 2 sur {{ EDITOR_STEPS.length }}<span class="sr-only"> : </span></span
                       ><span class="block text-lg font-semibold break-words">{{
                         STEP_TITLES.HISTORIES
                       }}</span>
@@ -682,8 +686,7 @@ function stepBadge(step: DeliveredStep): string {
                       class="min-w-0 focus:outline-none"
                     >
                       <span class="block text-xs font-semibold text-gold-ink"
-                        >Étape 3 sur {{ DELIVERED_STEPS.length
-                        }}<span class="sr-only"> : </span></span
+                        >Étape 3 sur {{ EDITOR_STEPS.length }}<span class="sr-only"> : </span></span
                       ><span class="block text-lg font-semibold break-words">{{
                         STEP_TITLES.VISUAL_ACUITY
                       }}</span>
@@ -709,7 +712,7 @@ function stepBadge(step: DeliveredStep): string {
                 />
               </section>
 
-              <!-- 4. Réfraction (sans :pd en double : le centrage suit immédiatement ci-dessous) -->
+              <!-- 4. Réfraction -->
               <section
                 id="section-REFRACTION"
                 :aria-labelledby="sectionHeadingId('REFRACTION')"
@@ -732,8 +735,7 @@ function stepBadge(step: DeliveredStep): string {
                       class="min-w-0 focus:outline-none"
                     >
                       <span class="block text-xs font-semibold text-gold-ink"
-                        >Étape 4 sur {{ DELIVERED_STEPS.length
-                        }}<span class="sr-only"> : </span></span
+                        >Étape 4 sur {{ EDITOR_STEPS.length }}<span class="sr-only"> : </span></span
                       ><span class="block text-lg font-semibold break-words">{{
                         STEP_TITLES.REFRACTION
                       }}</span>
@@ -757,55 +759,7 @@ function stepBadge(step: DeliveredStep): string {
                 />
               </section>
 
-              <!-- 5. Centrage -->
-              <section
-                id="section-CENTERING"
-                :aria-labelledby="sectionHeadingId('CENTERING')"
-                class="card scroll-mt-24 space-y-5 p-4 lg:scroll-mt-36 lg:p-5"
-                @focusin="editor.setActiveSection('CENTERING')"
-              >
-                <div
-                  class="flex flex-wrap items-center justify-between gap-2 border-b border-line pb-3"
-                >
-                  <div class="flex items-center gap-3">
-                    <div
-                      aria-hidden="true"
-                      class="flex size-9 shrink-0 items-center justify-center rounded-xl bg-gold-soft text-gold-ink"
-                    >
-                      <AppIcon :name="STEP_ICONS.CENTERING" :size="18" />
-                    </div>
-                    <h2
-                      :id="sectionHeadingId('CENTERING')"
-                      tabindex="-1"
-                      class="min-w-0 focus:outline-none"
-                    >
-                      <span class="block text-xs font-semibold text-gold-ink"
-                        >Étape 5 sur {{ DELIVERED_STEPS.length
-                        }}<span class="sr-only"> : </span></span
-                      ><span class="block text-lg font-semibold break-words">{{
-                        STEP_TITLES.CENTERING
-                      }}</span>
-                    </h2>
-                  </div>
-                  <span
-                    v-if="dirtySteps.includes('CENTERING')"
-                    class="rounded-full bg-warning-soft px-2.5 py-1 text-xs font-semibold text-warning"
-                    >● Modifiée</span
-                  >
-                  <span
-                    v-else-if="stepFilled('CENTERING')"
-                    class="rounded-full bg-accent-soft px-2.5 py-1 text-xs font-semibold text-accent"
-                    >Enregistrée</span
-                  >
-                </div>
-                <CenteringStep
-                  v-model="drafts.CENTERING"
-                  :errors="errorMap"
-                  :disabled="readOnly || busy"
-                />
-              </section>
-
-              <!-- 6. Médicaments -->
+              <!-- 5. Médicaments -->
               <section
                 id="section-MEDICATIONS"
                 :aria-labelledby="sectionHeadingId('MEDICATIONS')"
@@ -828,8 +782,7 @@ function stepBadge(step: DeliveredStep): string {
                       class="min-w-0 focus:outline-none"
                     >
                       <span class="block text-xs font-semibold text-gold-ink"
-                        >Étape 6 sur {{ DELIVERED_STEPS.length
-                        }}<span class="sr-only"> : </span></span
+                        >Étape 5 sur {{ EDITOR_STEPS.length }}<span class="sr-only"> : </span></span
                       ><span class="block text-lg font-semibold break-words">{{
                         STEP_TITLES.MEDICATIONS
                       }}</span>
@@ -853,7 +806,7 @@ function stepBadge(step: DeliveredStep): string {
                 />
               </section>
 
-              <!-- 7. Conclusion et orientation -->
+              <!-- 6. Conclusion et orientation -->
               <section
                 id="section-CONCLUSION"
                 :aria-labelledby="sectionHeadingId('CONCLUSION')"
@@ -876,8 +829,7 @@ function stepBadge(step: DeliveredStep): string {
                       class="min-w-0 focus:outline-none"
                     >
                       <span class="block text-xs font-semibold text-gold-ink"
-                        >Étape 7 sur {{ DELIVERED_STEPS.length
-                        }}<span class="sr-only"> : </span></span
+                        >Étape 6 sur {{ EDITOR_STEPS.length }}<span class="sr-only"> : </span></span
                       ><span class="block text-lg font-semibold break-words">{{
                         STEP_TITLES.CONCLUSION
                       }}</span>
@@ -1061,8 +1013,8 @@ function stepBadge(step: DeliveredStep): string {
             </p>
             <div>
               <p class="font-semibold">Rubriques non renseignées</p>
-              <ul v-if="completionRecap.emptySteps.length > 0" class="list-disc pl-5">
-                <li v-for="step in completionRecap.emptySteps" :key="step">
+              <ul v-if="visibleEmptySteps.length > 0" class="list-disc pl-5">
+                <li v-for="step in visibleEmptySteps" :key="step">
                   {{ STEP_TITLES[step] }} : non renseigné
                 </li>
               </ul>

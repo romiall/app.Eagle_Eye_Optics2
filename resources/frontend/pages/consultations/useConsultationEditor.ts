@@ -54,6 +54,11 @@ export interface SaveProgress {
   step: DeliveredStep
 }
 
+/** Rubriques affichées sur la fiche de consultation (sans « Centrage », retiré à la demande du cabinet). */
+export const EDITOR_STEPS: readonly DeliveredStep[] = DELIVERED_STEPS.filter(
+  (step) => step !== 'CENTERING',
+)
+
 /** Identifiant du champ « motif de la correction » et de celui de la justification d'absence. */
 export const AMEND_REASON_ID = 'correction-motif'
 export const FINISH_REASON_ID = 'terminer-justification'
@@ -171,9 +176,9 @@ export function useConsultationEditor(consultationId: string) {
   const currentDirty = computed(() => !readOnly.value && dirtyOf(current.value))
   const anyDirty = computed(() => !readOnly.value && dirtySteps.value.length > 0)
 
-  const stepIndex = computed(() => DELIVERED_STEPS.indexOf(current.value))
+  const stepIndex = computed(() => EDITOR_STEPS.indexOf(current.value))
   const isFirst = computed(() => stepIndex.value === 0)
-  const isLast = computed(() => stepIndex.value === DELIVERED_STEPS.length - 1)
+  const isLast = computed(() => stepIndex.value === EDITOR_STEPS.length - 1)
 
   // --- Finalisation : récapitulatif -----------------------------------------------------------------
 
@@ -262,7 +267,11 @@ export function useConsultationEditor(consultationId: string) {
     if (busy.value) return
     current.value = step
     notice.value = null
-    announcement.value = `Étape ${DELIVERED_STEPS.indexOf(step) + 1} sur ${DELIVERED_STEPS.length} : ${STEP_TITLES[step]}`
+    const position = EDITOR_STEPS.indexOf(step)
+    announcement.value =
+      position === -1
+        ? STEP_TITLES[step]
+        : `Étape ${position + 1} sur ${EDITOR_STEPS.length} : ${STEP_TITLES[step]}`
   }
 
   // --- Enregistrement -----------------------------------------------------------------------------

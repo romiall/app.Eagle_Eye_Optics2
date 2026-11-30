@@ -42,14 +42,15 @@ async function typeInto(root: HTMLElement, id: string, value: string): Promise<v
 }
 
 describe('fiche unique et saisie rapide', () => {
-  it('aucun identifiant DOM dupliqué sur la fiche unique (y compris dp-totale)', async () => {
+  it('aucun identifiant DOM dupliqué sur la fiche unique (et section Centrage absente)', async () => {
     stubConsultationApi()
     const { root, unmount } = await openConsultation()
 
     const ids = [...root.querySelectorAll('[id]')].map((el) => el.id).filter(Boolean)
     const duplicates = ids.filter((id, idx) => ids.indexOf(id) !== idx)
     expect(duplicates).toEqual([])
-    expect(root.querySelectorAll('#dp-totale')).toHaveLength(1)
+    expect(root.querySelector('#section-CENTERING')).toBeNull()
+    expect(root.querySelector('#dp-totale')).toBeNull()
     unmount()
   })
 
@@ -243,7 +244,7 @@ describe('fiche unique et saisie rapide', () => {
     unmount()
   })
 
-  it('aucun champ retiré (commentaires, plaintes, symptômes courants, autoréfracteur, addition rapide, OD/OG après correction) sur une nouvelle consultation', async () => {
+  it('aucun champ retiré (commentaires, plaintes, symptômes courants, autoréfracteur, addition rapide, OD/OG après correction, centrage) sur une nouvelle consultation', async () => {
     stubConsultationApi()
     const { root, unmount } = await openConsultation()
 
@@ -259,13 +260,15 @@ describe('fiche unique et saisie rapide', () => {
     expect(textOf(root)).not.toContain('Addition rapide')
     expect(textOf(root)).not.toContain('Choix du professionnel : aucun n’est déduit des chiffres.')
     expect(hasField(root, 'Observations')).toBe(false)
+    expect(root.querySelector('#section-CENTERING')).toBeNull()
+    expect(textOf(root)).not.toContain('Centrage')
 
     await click(buttonByName(root, 'Ajouter un médicament'))
     expect(hasField(root, 'Instructions')).toBe(false)
     unmount()
   })
 
-  it('raccourcis express : 10/10 OD & OG, 10/10 après correction (OU en dixièmes) et puces DP total', async () => {
+  it('raccourcis express : 10/10 OD & OG et 10/10 après correction (OU en dixièmes)', async () => {
     stubConsultationApi()
     const { root, unmount } = await openConsultation()
 
@@ -284,10 +287,6 @@ describe('fiche unique et saisie rapide', () => {
     await click(buttonByName(root, '10/10 OD & OG'))
     expect(field(root, 'Acuité de loin, sans correction, OD').value).toBe('10/10')
     expect(field(root, 'Acuité de loin, sans correction, OG').value).toBe('10/10')
-
-    // Centrage : 1 clic sur puce DP 62 mm.
-    await click(buttonByName(root, '62'))
-    expect(field(root, 'Écart pupillaire total (mm)').value).toBe('62')
     unmount()
   })
 })

@@ -94,9 +94,9 @@ test.describe('consultation (C01) sur la vraie application', () => {
     const consultationUrl = page.url()
     await expect(page.getByRole('heading', { level: 1, name: 'Consultation' })).toBeVisible()
     await expect(page.getByRole('main')).toContainText('Consultation Parcours')
-    // Fiche unique : les sept rubriques sont visibles sur la même page, sans boutons Suivant/Précédent.
-    await expect(page.getByRole('heading', { level: 2, name: /Étape 1 sur 7/ })).toBeVisible()
-    await expect(page.getByRole('heading', { level: 2, name: /Étape 7 sur 7/ })).toBeVisible()
+    // Fiche unique : les six rubriques sont visibles sur la même page, sans boutons Suivant/Précédent.
+    await expect(page.getByRole('heading', { level: 2, name: /Étape 1 sur 6/ })).toBeVisible()
+    await expect(page.getByRole('heading', { level: 2, name: /Étape 6 sur 6/ })).toBeVisible()
 
     // Rubrique 1 : motif et lunettes.
     await page.getByLabel('Baisse de vision').check()
@@ -128,15 +128,12 @@ test.describe('consultation (C01) sur la vraie application', () => {
     await page.locator('[id="mesure-SUBJECTIVE-OD-cylinder"]').fill('+0,50')
     await page.locator('[id="mesure-SUBJECTIVE-OD-axis"]').fill('90')
 
-    // Rubrique 5 : centrage (écart total seul : aucune valeur monoculaire n'est fabriquée).
-    await page.getByLabel('Écart pupillaire total (mm)').fill('62')
-
-    // Rubrique 6 : médicaments en saisie libre.
+    // Rubrique 5 : médicaments en saisie libre.
     await page.getByRole('button', { name: 'Ajouter un médicament' }).click()
     await page.getByLabel('Nom du médicament').fill('Collyre fictif')
     await page.getByLabel(/^Forme/).selectOption({ label: 'Collyre' })
 
-    // Rubrique 7 : conclusion et orientation (le niveau d'urgence est obligatoire avec une orientation).
+    // Rubrique 6 : conclusion et orientation (le niveau d'urgence est obligatoire avec une orientation).
     await page.getByLabel('Conclusion', { exact: true }).fill('Examen de contrôle à poursuivre')
     await page
       .getByRole('group', { name: 'Orientation vers un ophtalmologiste' })
@@ -159,7 +156,7 @@ test.describe('consultation (C01) sur la vraie application', () => {
 
     // Après rechargement complet : tout vient du serveur, visible sur la même fiche.
     await page.goto(consultationUrl)
-    await expect(page.getByRole('heading', { level: 2, name: /Étape 1 sur 7/ })).toBeVisible()
+    await expect(page.getByRole('heading', { level: 2, name: /Étape 1 sur 6/ })).toBeVisible()
     await expect(page.getByLabel('Baisse de vision')).toBeChecked()
     await expect(page.getByLabel('Vision floue')).toBeChecked()
     await expect(page.getByLabel('Depuis combien de temps')).toHaveValue('Deux ans')
@@ -235,7 +232,7 @@ test.describe('consultation (C01) sur la vraie application', () => {
     const consultationUrl = page.url()
 
     // Fiche unique : saisie directe des rubriques voulues (motif, médicament, conclusion) puis un seul clic sur Enregistrer.
-    await expect(page.getByRole('heading', { level: 2, name: /Étape 1 sur 7/ })).toBeVisible()
+    await expect(page.getByRole('heading', { level: 2, name: /Étape 1 sur 6/ })).toBeVisible()
     await page.getByLabel('Vision floue').check()
     await page.getByRole('button', { name: 'Ajouter un médicament' }).click()
     await page.getByLabel('Nom du médicament').fill('Collyre parcours fictif')
@@ -326,14 +323,14 @@ test.describe('consultation (C01) sur la vraie application', () => {
       .getByRole('button', { name: /Démarrer l’examen de .*Mobile Parcours/ })
       .click()
     await expect(page).toHaveURL(/\/consultations\//)
-    await expect(page.getByRole('heading', { level: 2, name: /Étape 1 sur 7/ })).toBeVisible()
+    await expect(page.getByRole('heading', { level: 2, name: /Étape 1 sur 6/ })).toBeVisible()
     expect(await horizontalOverflow(page)).toBeLessThanOrEqual(0)
 
     await page
       .getByRole('button', { name: /Acuité visuelle/ })
       .first()
       .click()
-    await expect(page.getByRole('heading', { level: 2, name: /Étape 3 sur 7/ })).toBeVisible()
+    await expect(page.getByRole('heading', { level: 2, name: /Étape 3 sur 6/ })).toBeVisible()
     expect(await horizontalOverflow(page)).toBeLessThanOrEqual(0)
     await page
       .getByRole('button', { name: /Réfraction/ })
@@ -344,7 +341,7 @@ test.describe('consultation (C01) sur la vraie application', () => {
       .getByRole('button', { name: /Conclusion et orientation/ })
       .first()
       .click()
-    await expect(page.getByRole('heading', { level: 2, name: /Étape 7 sur 7/ })).toBeVisible()
+    await expect(page.getByRole('heading', { level: 2, name: /Étape 6 sur 6/ })).toBeVisible()
     expect(await horizontalOverflow(page)).toBeLessThanOrEqual(0)
   })
 })

@@ -142,7 +142,7 @@ test.describe('suppression d’un examen resté brouillon (C01) sur la vraie app
     const draftId = await startFromQueue(page, lastName)
 
     // L'éditeur d'un brouillon propose « Supprimer le brouillon » (l'examen se remplit dans la même page).
-    await expect(page.getByRole('heading', { level: 2, name: /Étape 1 sur 7/ })).toBeVisible()
+    await expect(page.getByRole('heading', { level: 2, name: /Étape 1 sur 6/ })).toBeVisible()
     await expect(page.getByRole('button', { name: 'Supprimer le brouillon' })).toBeVisible()
 
     // Dans la liste, la carte du brouillon porte « Modifier » et « Supprimer ».
@@ -192,10 +192,10 @@ test.describe('suppression d’un examen resté brouillon (C01) sur la vraie app
     // La visite est revenue dans la file du jour : l'examen se redémarre pour le même patient.
     const secondId = await startFromQueue(page, lastName)
     expect(secondId).not.toBe(draftId)
-    await expect(page.getByRole('heading', { level: 2, name: /Étape 1 sur 7/ })).toBeVisible()
+    await expect(page.getByRole('heading', { level: 2, name: /Étape 1 sur 6/ })).toBeVisible()
 
     // Un examen EN COURS (une rubrique enregistrée) ne propose plus « Supprimer le brouillon » et le serveur refuse.
-    await page.getByLabel('Plaintes et symptômes').fill('Gêne le soir (fictif)')
+    await page.getByLabel('Baisse de vision').check()
     await page.getByRole('button', { name: 'Enregistrer', exact: true }).click()
     await expect(page.getByText('Enregistré sur le serveur').first()).toBeVisible()
     await expect(page.getByRole('button', { name: 'Supprimer le brouillon' })).toHaveCount(0)

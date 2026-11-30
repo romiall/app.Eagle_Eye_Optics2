@@ -64,7 +64,7 @@ export const TOPICS_GLOSSAIRE_DEPANNAGE: readonly HandbookTopic[] = [
           {
             term: 'Écart pupillaire',
             definition:
-              'Distance entre les deux pupilles, en millimètres. À l’étape « Centrage », le total, l’OD et l’OG se saisissent séparément ; une « Justification de l’écart » est obligatoire si la somme OD et OG diffère du total.',
+              'Distance entre les deux pupilles, en millimètres. Sur la prescription optique, le total, l’OD et l’OG se saisissent séparément : aucun n’est calculé à votre place.',
           },
           {
             term: 'Monture',

@@ -259,7 +259,6 @@ export const TOPICS_NOTIONS_BASE: readonly HandbookTopic[] = [
           'Chaque groupe d’acuité (« Acuité de loin », « Acuité de près », « Acuité après correction ») a son « échelle utilisée ». Notez la valeur telle qu’elle est lue, sans conversion : deux échelles dans un même groupe sont signalées, leurs valeurs ne sont pas comparables. Des boutons proposent les valeurs usuelles ; si le cabinet n’a qu’une échelle, elle est retenue d’office.',
           'Tant que le cabinet n’a pas validé son échelle, l’écran peut afficher « Échelles de démonstration » : elles ne sont pas validées cliniquement.',
           'La réfraction garde des mesures distinctes : « Réfraction objective » et « Réfraction subjective » (l’« Autoréfracteur » reste affiché s’il existe déjà dans le dossier). Virgule ou point, deux décimales au plus ; une troisième est refusée, jamais arrondie. Un cylindre positif n’est jamais transposé.',
-          'Au « Centrage », l’« Écart pupillaire total (mm) », OD et OG se saisissent séparément : aucun n’est calculé à votre place. Si la somme OD + OG diffère du total, une « Justification de l’écart » est obligatoire.',
           'L’application ne pose aucun diagnostic : les amétropies, la conclusion et l’orientation sont vos choix. Une orientation vers un ophtalmologiste exige un « Niveau d’urgence ».',
         ],
       },

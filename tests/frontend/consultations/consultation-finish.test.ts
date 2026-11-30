@@ -117,15 +117,10 @@ describe('terminer l’examen', () => {
 
     const box = dialog(root)
     expect(textOf(box)).toContain('Rubriques non renseignées')
-    for (const title of [
-      'Antécédents',
-      'Acuité visuelle',
-      'Réfraction',
-      'Centrage',
-      'Médicaments',
-    ]) {
+    for (const title of ['Antécédents', 'Acuité visuelle', 'Réfraction', 'Médicaments']) {
       expect(textOf(box)).toContain(`${title} : non renseigné`)
     }
+    expect(textOf(box)).not.toContain('Centrage')
     expect(textOf(box)).not.toContain('Il manque')
     expect(callsTo(api, 'POST', PATHS.complete)).toHaveLength(0)
 
@@ -254,7 +249,7 @@ describe('corriger un examen terminé', () => {
 
     await click(buttonByName(root, 'Corriger l’examen'))
     expect(textOf(root)).toContain('Correction en cours')
-    await goToStep(root, 7)
+    await goToStep(root, 6)
     await type(root, 'Conclusion', 'Conclusion corrigée (fictif)')
     await type(
       root,
@@ -286,7 +281,7 @@ describe('corriger un examen terminé', () => {
     const api = stubConsultationApi({ consultation: completedExam() })
     const { root, unmount } = await openConsultation()
     await click(buttonByName(root, 'Corriger l’examen'))
-    await goToStep(root, 7)
+    await goToStep(root, 6)
     await type(root, 'Conclusion', 'Conclusion corrigée (fictif)')
 
     await submitForm(root)

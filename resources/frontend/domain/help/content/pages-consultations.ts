@@ -168,7 +168,7 @@ export const PAGES_CONSULTATIONS: readonly PageHelp[] = [
     module: 'consultations',
     anyPermission: ['clinical.read'],
     purpose:
-      'Vous remplissez l’examen de vue sur une seule fiche regroupant les sept rubriques, du motif à la conclusion. Le sommaire saute à chaque rubrique ; vous enregistrez d’un clic (ou Ctrl+S), terminez l’examen, puis le corrigez au besoin par une révision.',
+      'Vous remplissez l’examen de vue sur une seule fiche regroupant les six rubriques, du motif à la conclusion. Le sommaire saute à chaque rubrique ; vous enregistrez d’un clic (ou Ctrl+S), terminez l’examen, puis le corrigez au besoin par une révision.',
     actions: [
       {
         label: 'Enregistrer',
@@ -235,9 +235,8 @@ export const PAGES_CONSULTATIONS: readonly PageHelp[] = [
           'Rubrique 2, « Antécédents » : cochez les valeurs, ou cliquez « Tout marquer : Aucun connu (RAS) » pour les groupes encore vides.',
           'Rubrique 3, « Acuité visuelle » : choisissez l’échelle, puis touchez une valeur usuelle ou « Copier OD → OG » (après correction : dixièmes, les deux yeux).',
           'Rubrique 4, « Réfraction » : saisissez « Réfraction objective » et « Réfraction subjective » (« Reprendre l’objective », « Copier OD → OG », pas ±0,25 et touche Entrée).',
-          'Rubrique 5, « Centrage » : saisissez l’écart pupillaire total (mm) du ticket et/ou les écarts OD et OG juste sous la réfraction. Rien n’est calculé à votre place.',
-          'Rubrique 6, « Médicaments » : cliquez « Ajouter un médicament », puis saisissez « Nom du médicament » et « Forme ».',
-          'Rubrique 7, « Conclusion et orientation » : rédigez la conclusion (formules fréquentes en un clic) et répondez à « Orientation vers un ophtalmologiste ».',
+          'Rubrique 5, « Médicaments » : cliquez « Ajouter un médicament », puis saisissez « Nom du médicament » et « Forme ».',
+          'Rubrique 6, « Conclusion et orientation » : rédigez la conclusion (formules fréquentes en un clic) et répondez à « Orientation vers un ophtalmologiste ».',
         ],
         result:
           'Chaque rubrique renseignée porte une coche dans le sommaire. « Enregistré sur le serveur » confirme l’enregistrement, et une orientation « Oui » ajoute « Orienté vers ophtalmologiste » en haut de l’écran.',
@@ -302,7 +301,6 @@ export const PAGES_CONSULTATIONS: readonly PageHelp[] = [
       },
     ],
     tips: [
-      'Au centrage, le total et l’écart de chaque œil se saisissent séparément. L’écran propose la somme OD + OG, à reporter avec « Reporter la somme dans l’écart total » ; si elle diffère du total saisi, « Justification de l’écart » est obligatoire.',
       'Les médicaments se saisissent librement : « Nom du médicament » et « Forme ». « Monter » et « Descendre » règlent l’ordre de l’ordonnance dès deux médicaments. Prescrire ne crée ni vente ni mouvement de stock.',
       'Sous l’examen, le bloc « Contrôle recommandé » permet de « Programmer un contrôle » ou d’« Annuler le contrôle » encore actif. Il n’apparaît que si l’agenda est ouvert pour votre compte.',
       'Quitter l’écran avec une saisie en attente demande confirmation : « Des saisies ne sont pas encore enregistrées. Quitter cet écran sans les enregistrer ? »',

@@ -62,16 +62,15 @@ describe('ouverture de la consultation', () => {
       '2.Antécédents',
       '3.Acuité visuelle',
       '4.Réfraction',
-      '5.Centrage',
-      '6.Médicaments',
-      '7.Conclusion et orientation',
+      '5.Médicaments',
+      '6.Conclusion et orientation',
     ])
     expect(stepper.querySelector('[aria-current="step"]')?.textContent).toContain(
       'Motif et lunettes',
     )
     expect(
       root.querySelector('h2#consultation-etape')?.textContent?.replace(/\s+/g, ' ').trim(),
-    ).toBe('Étape 1 sur 7 : Motif et lunettes')
+    ).toBe('Étape 1 sur 6 : Motif et lunettes')
     expect(router.currentRoute.value.fullPath).toBe(CONSULTATION_URL)
     unmount()
   })
@@ -426,7 +425,7 @@ describe('droits et module', () => {
       ...root.querySelectorAll('nav[aria-label="Étapes de la consultation"] button'),
     ]
     await click(navButtons[1] ?? null)
-    expect(root.querySelector('#section-HISTORIES h2')?.textContent).toContain('Étape 2 sur 7')
+    expect(root.querySelector('#section-HISTORIES h2')?.textContent).toContain('Étape 2 sur 6')
     expect(patchCalls(api)).toHaveLength(0)
     unmount()
   })
@@ -591,11 +590,12 @@ describe('droits et module', () => {
     unknown.unmount()
   })
 
-  it('le professionnel (CLINICIAN) voit les sept rubriques sur une page et le bouton Enregistrer, sans Suivant ni Précédent', async () => {
+  it('le professionnel (CLINICIAN) voit les six rubriques sur une page et le bouton Enregistrer, sans Suivant ni Précédent', async () => {
     stubConsultationApi({ permissions: CLINICIAN })
     const { root, unmount } = await openConsultation()
 
-    expect(root.querySelectorAll('main form > section[id^="section-"]')).toHaveLength(7)
+    expect(root.querySelectorAll('main form > section[id^="section-"]')).toHaveLength(6)
+    expect(root.querySelector('#section-CENTERING')).toBeNull()
     expect(buttonByName(root, 'Enregistrer')).not.toBeNull()
     expect(buttonByName(root, 'Précédent')).toBeNull()
     expect(buttonByName(root, 'Suivant')).toBeNull()
