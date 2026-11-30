@@ -52,21 +52,21 @@ const profession = computed(() => {
   <div
     role="group"
     aria-label="Patient et consultation"
-    class="clinical-sticky-banner rounded-xl border border-l-4 border-line border-l-gold bg-surface p-3 shadow-card sm:p-4 lg:sticky lg:top-0 lg:z-30"
+    class="clinical-sticky-banner rounded-xl border border-l-4 border-line border-l-gold bg-surface px-3 py-2.5 shadow-card sm:px-4 lg:sticky lg:top-0 lg:z-30"
   >
-    <div class="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between sm:gap-4">
-      <div class="flex min-w-0 items-start gap-4">
+    <div class="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
+      <div class="flex min-w-0 items-center gap-3">
         <div
           aria-hidden="true"
-          class="hidden size-12 shrink-0 items-center justify-center rounded-full bg-gold-soft text-gold-ink sm:flex"
+          class="hidden size-9 shrink-0 items-center justify-center rounded-full bg-gold-soft text-gold-ink sm:flex"
         >
-          <AppIcon name="user" :size="24" />
+          <AppIcon name="user" :size="18" />
         </div>
-        <div class="min-w-0 space-y-2">
+        <div class="min-w-0 space-y-0.5">
           <PatientIdentityHeader :patient="patient" />
-          <p class="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-muted">
-            <span class="inline-flex items-center gap-1.5">
-              <AppIcon name="calendar" :size="16" class="text-gold" />
+          <p class="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-xs text-muted sm:text-sm">
+            <span class="inline-flex items-center gap-1">
+              <AppIcon name="calendar" :size="14" class="text-gold" />
               <span
                 >Consultation du
                 <strong class="font-semibold text-ink">{{
@@ -74,15 +74,15 @@ const profession = computed(() => {
                 }}</strong></span
               >
             </span>
-            <span v-if="profession" class="inline-flex min-w-0 items-center gap-1.5">
-              <AppIcon name="building" :size="16" class="text-gold" />
+            <span v-if="profession" class="inline-flex min-w-0 items-center gap-1">
+              <AppIcon name="building" :size="14" class="text-gold" />
               <span class="min-w-0 break-words"
                 ><span class="sr-only">, </span>Profession :
                 <strong class="font-semibold text-ink">{{ profession }}</strong></span
               >
             </span>
-            <span v-if="clinician" class="inline-flex items-center gap-1.5">
-              <AppIcon name="stethoscope" :size="16" class="text-gold" />
+            <span v-if="clinician" class="inline-flex items-center gap-1">
+              <AppIcon name="stethoscope" :size="14" class="text-gold" />
               <span
                 ><span class="sr-only">, </span>Professionnel :
                 <strong class="font-semibold text-ink">{{ clinician }}</strong></span

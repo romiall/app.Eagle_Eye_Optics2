@@ -498,8 +498,11 @@ function stepBadge(step: DeliveredStep): string {
           </template>
         </StateMessage>
 
-        <div class="grid gap-6 xl:grid-cols-[15rem_minmax(0,1fr)] xl:items-start">
-          <nav aria-label="Étapes de la consultation" class="space-y-3 xl:sticky xl:top-24">
+        <div class="grid gap-5 xl:grid-cols-[14.5rem_minmax(0,1fr)] xl:items-start">
+          <nav
+            aria-label="Étapes de la consultation"
+            class="space-y-2.5 xl:sticky xl:top-28 xl:z-10"
+          >
             <ol class="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-1">
               <li v-for="(step, index) in DELIVERED_STEPS" :key="step" class="min-w-0">
                 <button

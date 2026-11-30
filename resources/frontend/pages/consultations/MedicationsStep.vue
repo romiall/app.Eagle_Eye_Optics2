@@ -1,19 +1,14 @@
 <script setup lang="ts">
 /**
  * Étape « Médicaments » (C04 ; DP §9 ; fichier 02, « Médicaments et orientation ») : plusieurs lignes de
- * médicaments en SAISIE LIBRE CONTRÔLÉE — aucune base de médicaments n'est utilisée. Nom et forme (collyre,
- * pommade, comprimé, autre) obligatoires ; dosage ou concentration, posologie, fréquence, durée et instructions
- * facultatifs et conservés tels que saisis. AUCUNE posologie n'est déduite ou complétée : l'écran signale
- * seulement une ligne sans aucune indication. La durée structurée (nombre et unité) sert au calcul d'un
- * contrôle choisi par le professionnel. Prescrire ne crée ni vente ni mouvement de stock.
- *
- * L'ordre des lignes est celui de l'ordonnance : on monte et descend une ligne. Le formulaire est tenu par
- * l'écran ; ce composant affiche les erreurs reçues par identifiant de contrôle.
+ * médicaments en SAISIE LIBRE CONTRÔLÉE — aucune base de médicaments n'est utilisée. Seuls le nom et la
+ * forme galénique (collyre, pommade, comprimé, autre) sont affichés pour une nouvelle ligne, avec le
+ * bouton « Ajouter un médicament ». Les champs facultatifs d'un ancien dossier (dosage, posologie,
+ * fréquence, durée, instructions) restent affichés s'ils portent déjà une valeur ou une erreur serveur,
+ * afin de ne jamais masquer ni perdre de données existantes. Prescrire ne crée ni vente ni mouvement de stock.
  */
 import { computed, nextTick } from 'vue'
 
-import ClinicalHint from '@/components/clinical/ClinicalHint.vue'
-import QuickChoices from '@/components/clinical/QuickChoices.vue'
 import SelectField from '@/components/form/SelectField.vue'
 import TextAreaField from '@/components/form/TextAreaField.vue'
 import TextField from '@/components/form/TextField.vue'
@@ -24,15 +19,14 @@ import { TEXT_MAX_LENGTH } from '@/domain/clinical/fields'
 import { DURATION_UNIT_LABELS, MEDICATION_FORM_LABELS } from '@/domain/clinical/labels'
 import {
   blankOrder,
-  DURATION_UNITS,
   DURATION_TEXT_MAX,
+  DURATION_UNITS,
   type DurationUnit,
   FORM_OTHER_MAX,
   FREQUENCY_MAX,
   type MedicationForm,
   MEDICATION_FORMS,
   type MedicationsDraft,
-  missingPosology,
   moveOrder,
   NAME_MAX,
   ORDERS_MAX,
@@ -48,26 +42,6 @@ const props = withDefaults(
   { disabled: false },
 )
 
-/** Suggestions explicites (jamais pré-remplies automatiquement : AT20). */
-const QUICK_POSOLOGIES = [
-  '1 goutte OD',
-  '1 goutte OG',
-  '1 goutte dans chaque œil',
-  '1 application le soir',
-  '1 comprimé',
-] as const
-
-const QUICK_FREQUENCIES = ['1×/jour', '2×/jour', '3×/jour', 'Matin et soir', 'Au coucher'] as const
-
-const QUICK_DURATIONS: readonly { label: string; value: string; unit: DurationUnit }[] = [
-  { label: '5 jours', value: '5', unit: 'DAY' },
-  { label: '7 jours', value: '7', unit: 'DAY' },
-  { label: '10 jours', value: '10', unit: 'DAY' },
-  { label: '15 jours', value: '15', unit: 'DAY' },
-  { label: '1 mois', value: '1', unit: 'MONTH' },
-]
-const QUICK_DURATION_LABELS = QUICK_DURATIONS.map((entry) => entry.label)
-
 const formOptions = MEDICATION_FORMS.map((form) => ({
   value: form,
   label: MEDICATION_FORM_LABELS[form],
@@ -76,7 +50,6 @@ const unitOptions = DURATION_UNITS.map((unit) => ({
   value: unit,
   label: DURATION_UNIT_LABELS[unit],
 }))
-const withoutPosology = computed(() => new Set(missingPosology(model.value)))
 const canAdd = computed(() => model.value.orders.length < ORDERS_MAX)
 
 function error(index: number, field: string): string | null {
@@ -120,24 +93,18 @@ function chooseUnit(index: number, value: string | null): void {
   patch(index, { durationUnit: unit as DurationUnit | null })
 }
 
-function applyQuickDuration(index: number, label: string): void {
-  const preset = QUICK_DURATIONS.find((entry) => entry.label === label)
-  if (preset === undefined) return
-  patch(index, {
-    durationText: preset.label,
-    durationValue: preset.value,
-    durationUnit: preset.unit,
-  })
+function hasSavedStructuredDuration(order: OrderDraft, index: number): boolean {
+  return (
+    order.durationValue.trim() !== '' ||
+    order.durationUnit !== null ||
+    error(index, 'duree-nombre') !== null ||
+    error(index, 'duree-unite') !== null
+  )
 }
 </script>
 
 <template>
-  <div class="space-y-4">
-    <ClinicalHint>
-      Saisie libre : aucune base de médicaments n’est utilisée et aucune posologie n’est complétée à
-      votre place. Prescrire ne crée ni vente ni mouvement de stock.
-    </ClinicalHint>
-
+  <div class="space-y-3">
     <p
       v-if="props.errors[CONTROL_IDS.orders]"
       :id="CONTROL_IDS.orders"
@@ -156,19 +123,47 @@ function applyQuickDuration(index: number, label: string): void {
       >
     </div>
 
-    <ol v-else class="space-y-4">
+    <ol v-else class="space-y-3">
       <li
         v-for="(order, index) in model.orders"
         :key="order.id"
-        class="rounded-xl border border-line bg-canvas p-4 sm:p-5"
+        class="rounded-xl border border-line bg-canvas p-3.5 sm:p-4"
       >
-        <fieldset class="m-0 min-w-0 space-y-4 border-0 p-0">
-          <legend class="mb-1 p-0 text-lg font-semibold break-words">
-            Médicament {{ index + 1
-            }}<template v-if="order.name.trim() !== ''"> : {{ order.name.trim() }}</template>
-          </legend>
+        <fieldset class="m-0 min-w-0 space-y-3 border-0 p-0">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <legend class="p-0 text-base font-semibold break-words">
+              Médicament {{ index + 1
+              }}<template v-if="order.name.trim() !== ''"> : {{ order.name.trim() }}</template>
+            </legend>
+            <div v-if="!props.disabled" class="flex flex-wrap items-center gap-1.5">
+              <template v-if="model.orders.length > 1">
+                <AppButton
+                  :id="`${CONTROL_IDS.order(index, 'deplacer')}--1`"
+                  variant="ghost"
+                  :disabled="index === 0"
+                  :accessible-name="`Monter ${orderTitle(order, index)}`"
+                  @click="move(index, -1)"
+                  ><AppIcon name="chevron-up" :size="16" />Monter</AppButton
+                >
+                <AppButton
+                  :id="`${CONTROL_IDS.order(index, 'deplacer')}-1`"
+                  variant="ghost"
+                  :disabled="index === model.orders.length - 1"
+                  :accessible-name="`Descendre ${orderTitle(order, index)}`"
+                  @click="move(index, 1)"
+                  ><AppIcon name="chevron-down" :size="16" />Descendre</AppButton
+                >
+              </template>
+              <AppButton
+                variant="ghost"
+                :accessible-name="`Retirer ${orderTitle(order, index)}`"
+                @click="remove(index)"
+                ><AppIcon name="trash" :size="16" />Retirer</AppButton
+              >
+            </div>
+          </div>
 
-          <div class="form-grid">
+          <div class="grid grid-cols-1 gap-3 sm:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
             <TextField
               :model-value="order.name"
               label="Nom du médicament"
@@ -177,7 +172,6 @@ function applyQuickDuration(index: number, label: string): void {
               :error="error(index, 'nom')"
               :disabled="props.disabled"
               required
-              class="col-span-full"
               @update:model-value="patch(index, { name: $event })"
             />
             <SelectField
@@ -200,12 +194,15 @@ function applyQuickDuration(index: number, label: string): void {
               :error="error(index, 'forme-precision')"
               :disabled="props.disabled"
               required
+              class="col-span-full"
               @update:model-value="patch(index, { formOther: $event })"
             />
+
+            <!-- Champs d'anciens dossiers : affichés uniquement s'ils contiennent déjà une donnée ou une erreur serveur. -->
             <TextField
+              v-if="order.strength.trim() !== '' || error(index, 'dosage') !== null"
               :model-value="order.strength"
               label="Dosage ou concentration"
-              hint="Texte libre, par exemple la concentration inscrite sur le produit."
               :control-id="CONTROL_IDS.order(index, 'dosage')"
               :maxlength="STRENGTH_MAX"
               :error="error(index, 'dosage')"
@@ -213,83 +210,62 @@ function applyQuickDuration(index: number, label: string): void {
               class="col-span-full"
               @update:model-value="patch(index, { strength: $event })"
             />
-            <div class="col-span-full space-y-2">
-              <TextAreaField
-                :model-value="order.dosage"
-                label="Posologie"
-                :control-id="CONTROL_IDS.order(index, 'posologie')"
-                :rows="2"
-                :maxlength="TEXT_MAX_LENGTH"
-                :error="error(index, 'posologie')"
-                :disabled="props.disabled"
-                @update:model-value="patch(index, { dosage: $event })"
-              />
-              <QuickChoices
-                v-if="!props.disabled"
-                legend="Posologies usuelles : touchez pour remplir"
-                :values="QUICK_POSOLOGIES"
-                :disabled="props.disabled"
-                @pick="patch(index, { dosage: $event })"
-              />
-            </div>
-            <div class="space-y-2">
-              <TextField
-                :model-value="order.frequency"
-                label="Fréquence"
-                :control-id="CONTROL_IDS.order(index, 'frequence')"
-                :maxlength="FREQUENCY_MAX"
-                :error="error(index, 'frequence')"
-                :disabled="props.disabled"
-                @update:model-value="patch(index, { frequency: $event })"
-              />
-              <QuickChoices
-                v-if="!props.disabled"
-                legend="Fréquences usuelles : touchez pour remplir"
-                :values="QUICK_FREQUENCIES"
-                :disabled="props.disabled"
-                @pick="patch(index, { frequency: $event })"
-              />
-            </div>
-            <div class="space-y-2">
-              <TextField
-                :model-value="order.durationText"
-                label="Durée (texte)"
-                :control-id="CONTROL_IDS.order(index, 'duree')"
-                :maxlength="DURATION_TEXT_MAX"
-                :error="error(index, 'duree')"
-                :disabled="props.disabled"
-                @update:model-value="patch(index, { durationText: $event })"
-              />
-              <QuickChoices
-                v-if="!props.disabled"
-                legend="Durées usuelles : remplit texte et durée structurée"
-                :values="QUICK_DURATION_LABELS"
-                :disabled="props.disabled"
-                @pick="applyQuickDuration(index, $event)"
-              />
-            </div>
-            <TextField
-              :model-value="order.durationValue"
-              label="Durée structurée : nombre"
-              hint="Facultatif ; sert à calculer un contrôle choisi par le professionnel."
-              inputmode="numeric"
-              :control-id="CONTROL_IDS.order(index, 'duree-nombre')"
-              :maxlength="10"
-              :error="error(index, 'duree-nombre')"
-              :disabled="props.disabled"
-              @update:model-value="patch(index, { durationValue: $event })"
-            />
-            <SelectField
-              :model-value="order.durationUnit"
-              label="Durée structurée : unité"
-              placeholder="Choisir l’unité…"
-              :options="unitOptions"
-              :control-id="CONTROL_IDS.order(index, 'duree-unite')"
-              :error="error(index, 'duree-unite')"
-              :disabled="props.disabled"
-              @update:model-value="chooseUnit(index, $event)"
-            />
             <TextAreaField
+              v-if="order.dosage.trim() !== '' || error(index, 'posologie') !== null"
+              :model-value="order.dosage"
+              label="Posologie"
+              :control-id="CONTROL_IDS.order(index, 'posologie')"
+              :rows="1"
+              :maxlength="TEXT_MAX_LENGTH"
+              :error="error(index, 'posologie')"
+              :disabled="props.disabled"
+              class="col-span-full"
+              @update:model-value="patch(index, { dosage: $event })"
+            />
+            <TextField
+              v-if="order.frequency.trim() !== '' || error(index, 'frequence') !== null"
+              :model-value="order.frequency"
+              label="Fréquence"
+              :control-id="CONTROL_IDS.order(index, 'frequence')"
+              :maxlength="FREQUENCY_MAX"
+              :error="error(index, 'frequence')"
+              :disabled="props.disabled"
+              @update:model-value="patch(index, { frequency: $event })"
+            />
+            <TextField
+              v-if="order.durationText.trim() !== '' || error(index, 'duree') !== null"
+              :model-value="order.durationText"
+              label="Durée (texte)"
+              :control-id="CONTROL_IDS.order(index, 'duree')"
+              :maxlength="DURATION_TEXT_MAX"
+              :error="error(index, 'duree')"
+              :disabled="props.disabled"
+              @update:model-value="patch(index, { durationText: $event })"
+            />
+            <template v-if="hasSavedStructuredDuration(order, index)">
+              <TextField
+                :model-value="order.durationValue"
+                label="Durée structurée : nombre"
+                inputmode="numeric"
+                :control-id="CONTROL_IDS.order(index, 'duree-nombre')"
+                :maxlength="10"
+                :error="error(index, 'duree-nombre')"
+                :disabled="props.disabled"
+                @update:model-value="patch(index, { durationValue: $event })"
+              />
+              <SelectField
+                :model-value="order.durationUnit"
+                label="Durée structurée : unité"
+                placeholder="Choisir l’unité…"
+                :options="unitOptions"
+                :control-id="CONTROL_IDS.order(index, 'duree-unite')"
+                :error="error(index, 'duree-unite')"
+                :disabled="props.disabled"
+                @update:model-value="chooseUnit(index, $event)"
+              />
+            </template>
+            <TextAreaField
+              v-if="order.instructions.trim() !== '' || error(index, 'instructions') !== null"
               :model-value="order.instructions"
               label="Instructions"
               :control-id="CONTROL_IDS.order(index, 'instructions')"
@@ -300,36 +276,6 @@ function applyQuickDuration(index: number, label: string): void {
               class="col-span-full"
               @update:model-value="patch(index, { instructions: $event })"
             />
-          </div>
-
-          <p v-if="withoutPosology.has(index)" class="text-sm font-medium text-warning">
-            <span aria-hidden="true">⚠ </span>Aucune posologie, fréquence, durée ni instruction
-            saisie pour ce médicament. Rien n’est complété à votre place.
-          </p>
-
-          <div v-if="!props.disabled" class="flex flex-wrap gap-3 border-t border-line pt-4">
-            <AppButton
-              :id="`${CONTROL_IDS.order(index, 'deplacer')}--1`"
-              variant="secondary"
-              :disabled="index === 0"
-              :accessible-name="`Monter ${orderTitle(order, index)}`"
-              @click="move(index, -1)"
-              ><AppIcon name="chevron-up" :size="18" />Monter</AppButton
-            >
-            <AppButton
-              :id="`${CONTROL_IDS.order(index, 'deplacer')}-1`"
-              variant="secondary"
-              :disabled="index === model.orders.length - 1"
-              :accessible-name="`Descendre ${orderTitle(order, index)}`"
-              @click="move(index, 1)"
-              ><AppIcon name="chevron-down" :size="18" />Descendre</AppButton
-            >
-            <AppButton
-              variant="ghost"
-              :accessible-name="`Retirer ${orderTitle(order, index)}`"
-              @click="remove(index)"
-              ><AppIcon name="trash" :size="18" />Retirer</AppButton
-            >
           </div>
         </fieldset>
       </li>

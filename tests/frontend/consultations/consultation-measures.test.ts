@@ -132,14 +132,15 @@ describe('étape 3 : acuité visuelle', () => {
 })
 
 describe('étape 4 : réfraction', () => {
-  it('chaque stade et chaque œil ont leur ligne ; la virgule est admise, rien n’est arrondi ni transposé', async () => {
+  it('chaque stade affiché et chaque œil ont leur ligne ; la virgule est admise, rien n’est arrondi ni transposé', async () => {
     const api = stubConsultationApi()
     const { root, unmount } = await openConsultation()
     await goToStep(root, 4)
 
-    await typeInto(root, 'mesure-AUTOREFRACTOR-OD-sphere', '-1,25')
-    await typeInto(root, 'mesure-AUTOREFRACTOR-OD-cylinder', '+0,50')
-    await typeInto(root, 'mesure-AUTOREFRACTOR-OD-axis', '90')
+    expect(root.querySelector('#mesure-AUTOREFRACTOR-OD-sphere')).toBeNull()
+    await typeInto(root, 'mesure-OBJECTIVE-OD-sphere', '-1,25')
+    await typeInto(root, 'mesure-OBJECTIVE-OD-cylinder', '+0,50')
+    await typeInto(root, 'mesure-OBJECTIVE-OD-axis', '90')
     await typeInto(root, 'mesure-SUBJECTIVE-OG-sphere', '0')
     await typeInto(root, 'mesure-SUBJECTIVE-OG-addition', '2,25')
     await click(buttonByName(root, 'Enregistrer'))
@@ -155,9 +156,40 @@ describe('étape 4 : réfraction', () => {
         row['addition'],
       ]),
     ).toEqual([
-      ['AUTOREFRACTOR', 'OD', '-1.25', '0.50', 90, null],
+      ['OBJECTIVE', 'OD', '-1.25', '0.50', 90, null],
       ['SUBJECTIVE', 'OG', '0.00', null, null, '2.25'],
     ])
+    unmount()
+  })
+
+  it('un dossier déjà enregistré avec un autoréfracteur continue d’afficher ses mesures sans perte', async () => {
+    stubConsultationApi({
+      consultation: consultation({
+        status: 'IN_PROGRESS',
+        version: 2,
+        steps: {
+          REFRACTION: {
+            measurements: [
+              {
+                id: '01J9ZXK4M2Q8R7S6T5V4W30A01',
+                stage: 'AUTOREFRACTOR',
+                eye: 'OD',
+                sphere: '-1.50',
+                cylinder: null,
+                axis: null,
+                addition: null,
+              },
+            ],
+            ametropias: [],
+            observations: null,
+          },
+        },
+      }),
+    })
+    const { root, unmount } = await openConsultation()
+    expect((root.querySelector('#mesure-AUTOREFRACTOR-OD-sphere') as HTMLInputElement).value).toBe(
+      '-1,50',
+    )
     unmount()
   })
 
@@ -311,21 +343,30 @@ describe('étape 6 : médicaments', () => {
   })
 })
 
-describe('étape 1 : symptômes courants', () => {
-  it('un clic complète le texte libre, sans l’écraser ni répéter un symptôme déjà écrit', async () => {
-    const api = stubConsultationApi()
+describe('étape 1 : plaintes et symptômes masqués par défaut', () => {
+  it('absents d’une nouvelle consultation, mais relus et éditables si un dossier existant les contient', async () => {
+    const api = stubConsultationApi({
+      consultation: consultation({
+        status: 'IN_PROGRESS',
+        version: 2,
+        steps: {
+          ANAMNESIS: {
+            symptoms: 'Gêne au réveil',
+            wears_glasses: null,
+            glasses_duration: null,
+            previous_correction_available: null,
+            complaints: [],
+          },
+        },
+      }),
+    })
     const { root, unmount } = await openConsultation()
 
-    await type(root, 'Plaintes et symptômes', 'Gêne au réveil')
-    await click(buttonByName(root, 'Maux de tête'))
-    await click(buttonByName(root, 'Vision floue'))
-    await click(buttonByName(root, 'Maux de tête'))
-
-    expect(field(root, 'Plaintes et symptômes').value).toBe(
-      'Gêne au réveil, Maux de tête, Vision floue',
-    )
+    expect(field(root, 'Plaintes et symptômes').value).toBe('Gêne au réveil')
+    expect(textOf(root)).not.toContain('Symptômes courants')
+    await type(root, 'Plaintes et symptômes', 'Gêne au réveil, Vision floue')
     await click(buttonByName(root, 'Enregistrer'))
-    expect(sentData(api)['symptoms']).toBe('Gêne au réveil, Maux de tête, Vision floue')
+    expect(sentData(api)['symptoms']).toBe('Gêne au réveil, Vision floue')
     unmount()
   })
 })
@@ -336,23 +377,24 @@ describe('étape 3 : valeurs usuelles de l’acuité', () => {
     const { root, unmount } = await openConsultation()
     await goToStep(root, 3)
 
-    // Tant qu'aucune échelle n'est choisie, aucune valeur n'est proposée (rien n'est deviné).
-    expect(buttonByName(root, '10/10')).toBeNull()
+    const farSection = root.querySelector('#section-VISUAL_ACUITY section') as HTMLElement
+    // Tant qu'aucune échelle n'est choisie pour Acuité de loin, aucune valeur n'est proposée dans ce groupe.
+    expect(buttonByName(farSection, '10/10')).toBeNull()
     await choice(root, 'Acuité de loin : échelle utilisée', 'Dixièmes (X/10)')
-    expect(textOf(root)).toContain('touchez une valeur pour remplir sans correction, OD')
+    expect(textOf(farSection)).toContain('touchez une valeur pour remplir sans correction, OD')
 
-    await click(buttonByName(root, '10/10'))
-    await click(buttonByName(root, '9/10'))
+    await click(buttonByName(farSection, '10/10'))
+    await click(buttonByName(farSection, '9/10'))
     expect(field(root, 'Acuité de loin, sans correction, OD').value).toBe('10/10')
     expect(field(root, 'Acuité de loin, sans correction, OG').value).toBe('9/10')
-    expect(textOf(root)).toContain('touchez une valeur pour remplir avec correction, OD')
+    expect(textOf(farSection)).toContain('touchez une valeur pour remplir avec correction, OD')
 
     // Une case touchée devient la cible : le bouton y écrit, puis passe à la case vide suivante.
     field(root, 'Acuité de loin, avec correction, OG').dispatchEvent(
       new FocusEvent('focusin', { bubbles: true }),
     )
     await flushPromises()
-    await click(buttonByName(root, 'CLD'))
+    await click(buttonByName(farSection, 'CLD'))
     expect(field(root, 'Acuité de loin, avec correction, OG').value).toBe('CLD')
 
     await click(buttonByName(root, 'Enregistrer'))
@@ -364,6 +406,35 @@ describe('étape 3 : valeurs usuelles de l’acuité', () => {
       ['WITHOUT', 'OG', '9/10', SCALE_TENTHS],
       ['WITH', 'OG', 'CLD', SCALE_TENTHS],
     ])
+    unmount()
+  })
+
+  it('acuité après correction : laisse Dixièmes et les deux yeux (OU) uniquement', async () => {
+    const api = stubConsultationApi()
+    const { root, unmount } = await openConsultation()
+    await goToStep(root, 3)
+
+    const postSection = [...root.querySelectorAll('#section-VISUAL_ACUITY section')].find(
+      (el) =>
+        el.querySelector('section') !== null && textOf(el).includes('Acuité après correction'),
+    ) as HTMLElement
+    expect(textOf(postSection)).not.toContain('Parinaud')
+    expect(textOf(postSection)).not.toContain('Œil droit')
+    expect(textOf(postSection)).not.toContain('Œil gauche')
+    expect(textOf(postSection)).toContain('Les deux yeux')
+    await click(buttonByName(postSection, '10/10'))
+    await click(buttonByName(root, 'Enregistrer'))
+
+    const acuities = sentData(api)['acuities'] as Record<string, unknown>[]
+    expect(
+      acuities.map((row) => [
+        row['context'],
+        row['distance'],
+        row['eye'],
+        row['raw_value'],
+        row['scale_id'],
+      ]),
+    ).toEqual([['POST_REFRACTION', 'UNSPECIFIED', 'OU', '10/10', SCALE_TENTHS]])
     unmount()
   })
 
@@ -396,10 +467,10 @@ describe('étape 4 et 5 : réfraction et centrage enregistrés d’un seul geste
     const api = stubConsultationApi()
     const { root, unmount } = await openConsultation()
 
-    expect(textOf(root)).toContain('reportez les valeurs moyennes (AVG)')
+    expect(textOf(root)).toContain('Réfraction objective (OD puis OG).')
     // Un seul champ dp-totale dans tout le DOM (aucun doublon d'identifiant).
     expect(root.querySelectorAll('#dp-totale')).toHaveLength(1)
-    await typeInto(root, 'mesure-AUTOREFRACTOR-OD-sphere', '-1,25')
+    await typeInto(root, 'mesure-OBJECTIVE-OD-sphere', '-1,25')
     await type(root, 'Écart pupillaire total (mm)', '72')
     await click(buttonByName(root, 'Enregistrer'))
 
@@ -427,7 +498,7 @@ describe('étape 4 et 5 : réfraction et centrage enregistrés d’un seul geste
     const api = stubConsultationApi()
     const { root, unmount } = await openConsultation()
 
-    await typeInto(root, 'mesure-AUTOREFRACTOR-OD-sphere', '-1,00')
+    await typeInto(root, 'mesure-OBJECTIVE-OD-sphere', '-1,00')
     await type(root, 'Écart pupillaire total (mm)', 'abc')
     await click(buttonByName(root, 'Enregistrer'))
 
@@ -440,7 +511,7 @@ describe('étape 4 et 5 : réfraction et centrage enregistrés d’un seul geste
     const api = stubConsultationApi()
     const { root, unmount } = await openConsultation()
     await type(root, 'Écart pupillaire OD (mm)', '31')
-    await typeInto(root, 'mesure-AUTOREFRACTOR-OD-sphere', '-0,75')
+    await typeInto(root, 'mesure-OBJECTIVE-OD-sphere', '-0,75')
     await click(buttonByName(root, 'Enregistrer'))
 
     const calls = patchCalls(api)

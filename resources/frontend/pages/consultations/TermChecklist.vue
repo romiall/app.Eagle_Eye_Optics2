@@ -93,9 +93,9 @@ const exclusivityHint = computed(() => {
     return '« Aucun connu » est coché : les autres valeurs sont désactivées. Décochez-le pour en choisir une.'
   }
   if (props.rows.length > 0) {
-    return '« Aucun connu » est désactivé tant qu’une valeur est cochée. Un groupe sans case cochée reste « non renseigné ».'
+    return '« Aucun connu » est désactivé tant qu’une valeur est cochée.'
   }
-  return 'Un groupe sans case cochée reste « non renseigné » : ce n’est pas « Aucun connu ».'
+  return undefined
 })
 
 const shownHint = computed(

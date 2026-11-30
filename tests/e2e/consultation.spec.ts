@@ -101,7 +101,6 @@ test.describe('consultation (C01) sur la vraie application', () => {
     // Rubrique 1 : motif et lunettes.
     await page.getByLabel('Baisse de vision').check()
     await page.getByLabel('Vision floue').check()
-    await page.getByLabel('Plaintes et symptômes').fill('Gêne en lecture depuis un mois')
     await page
       .getByRole('group', { name: 'Porte actuellement des lunettes' })
       .getByLabel('Oui')
@@ -163,9 +162,6 @@ test.describe('consultation (C01) sur la vraie application', () => {
     await expect(page.getByRole('heading', { level: 2, name: /Étape 1 sur 7/ })).toBeVisible()
     await expect(page.getByLabel('Baisse de vision')).toBeChecked()
     await expect(page.getByLabel('Vision floue')).toBeChecked()
-    await expect(page.getByLabel('Plaintes et symptômes')).toHaveValue(
-      'Gêne en lecture depuis un mois',
-    )
     await expect(page.getByLabel('Depuis combien de temps')).toHaveValue('Deux ans')
     await expect(
       page.getByRole('group', { name: 'Antécédents oculaires' }).getByLabel('Glaucome'),
@@ -209,7 +205,7 @@ test.describe('consultation (C01) sur la vraie application', () => {
     await switchTo(page, context, 'RECEPTION')
     await page.goto(consultationUrl)
     await expect(page.getByText('Accès refusé').first()).toBeVisible()
-    await expect(page.getByLabel('Plaintes et symptômes')).toHaveCount(0)
+    await expect(page.getByLabel('Baisse de vision')).toHaveCount(0)
     await page.goto('/aujourdhui')
     await expect(
       page

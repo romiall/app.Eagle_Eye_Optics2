@@ -66,12 +66,12 @@ function toggle(option: CheckboxOption, checked: boolean): void {
       <li v-for="option in props.options" :key="option.value">
         <label
           :for="boxId(option)"
-          class="flex min-h-11 items-center gap-3 rounded-lg border border-line bg-surface px-3 py-1 text-base text-ink hover:border-primary has-checked:border-gold has-checked:bg-primary-soft has-checked:font-medium has-disabled:cursor-not-allowed has-disabled:bg-disabled"
+          class="flex min-h-11 items-center gap-2.5 rounded-lg border border-line bg-surface px-2.5 py-1 text-sm text-ink hover:border-primary has-checked:border-gold has-checked:bg-primary-soft has-checked:font-medium has-disabled:cursor-not-allowed has-disabled:bg-disabled sm:text-base"
         >
           <input
             :id="boxId(option)"
             type="checkbox"
-            class="size-6 shrink-0 accent-primary"
+            class="size-5 shrink-0 accent-primary"
             :checked="props.modelValue.includes(option.value)"
             :disabled="props.disabled || option.disabled === true"
             @change="toggle(option, ($event.target as HTMLInputElement).checked)"

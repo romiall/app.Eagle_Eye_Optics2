@@ -10,6 +10,7 @@ import {
   click,
   field,
   group,
+  hasField,
   openConsultation,
   patchCalls,
   PATHS,
@@ -71,19 +72,22 @@ describe('fiche unique et saisie rapide', () => {
     unmount()
   })
 
-  it('acuité : « Appliquer aux 3 tableaux » et « Copier OD → OG » fonctionnent sur clic explicite', async () => {
+  it('acuité : « Appliquer aux autres tableaux » et « Copier OD → OG » fonctionnent sur clic explicite ; après correction laisse Dixièmes et OU', async () => {
     const api = stubConsultationApi()
     const { root, unmount } = await openConsultation()
 
+    // Acuité après correction : ni Parinaud, ni OD, ni OG — uniquement Dixièmes et OU (Les deux yeux).
+    expect(hasField(root, 'Acuité après correction, avec correction, OD')).toBe(false)
+    expect(hasField(root, 'Acuité après correction, avec correction, OG')).toBe(false)
+    expect(hasField(root, 'Acuité après correction, avec correction, OU')).toBe(true)
+    expect(() => group(root, 'Acuité après correction : échelle utilisée')).toThrow()
+
     await choice(root, 'Acuité de loin : échelle utilisée', 'Dixièmes (X/10)')
-    await click(buttonByName(root, 'Appliquer aux 3 tableaux'))
+    await click(buttonByName(root, 'Appliquer aux autres tableaux'))
 
     expect(box(group(root, 'Acuité de près : échelle utilisée'), 'Dixièmes (X/10)').checked).toBe(
       true,
     )
-    expect(
-      box(group(root, 'Acuité après correction : échelle utilisée'), 'Dixièmes (X/10)').checked,
-    ).toBe(true)
 
     await type(root, 'Acuité de loin, sans correction, OD', '10/10')
     await type(root, 'Acuité de loin, avec correction, OD', '10/10')
@@ -101,19 +105,24 @@ describe('fiche unique et saisie rapide', () => {
     unmount()
   })
 
-  it('réfraction : reprise explicite de l’autoréfracteur, pas exacts ±0,25 en centièmes, puces d’addition et touche Entrée', async () => {
+  it('réfraction : objective ouverte sans autoréfracteur, reprise explicite de l’objective, pas exacts ±0,25 et touche Entrée (sans addition rapide)', async () => {
     stubConsultationApi()
     const { root, unmount } = await openConsultation()
 
-    await typeInto(root, 'mesure-AUTOREFRACTOR-OD-sphere', '-1,25')
-    await typeInto(root, 'mesure-AUTOREFRACTOR-OD-cylinder', '+0,50')
-    await typeInto(root, 'mesure-AUTOREFRACTOR-OD-axis', '90')
-    await typeInto(root, 'mesure-AUTOREFRACTOR-OG-sphere', '-1,00')
+    // Autoréfracteur et Addition rapide ne sont plus proposés sur une nouvelle consultation.
+    expect(root.querySelector('#mesure-AUTOREFRACTOR-OD-sphere')).toBeNull()
+    expect(textOf(root)).not.toContain('Addition rapide')
+    expect(buttonByName(root, '+2,00')).toBeNull()
+
+    await typeInto(root, 'mesure-OBJECTIVE-OD-sphere', '-1,25')
+    await typeInto(root, 'mesure-OBJECTIVE-OD-cylinder', '+0,50')
+    await typeInto(root, 'mesure-OBJECTIVE-OD-axis', '90')
+    await typeInto(root, 'mesure-OBJECTIVE-OG-sphere', '-1,00')
 
     // Aucune copie automatique avant le clic explicite.
     expect((root.querySelector('#mesure-SUBJECTIVE-OD-sphere') as HTMLInputElement).value).toBe('')
 
-    await click(buttonByName(root, 'Reprendre l’autoréfracteur'))
+    await click(buttonByName(root, 'Reprendre l’objective'))
     expect((root.querySelector('#mesure-SUBJECTIVE-OD-sphere') as HTMLInputElement).value).toBe(
       '-1,25',
     )
@@ -141,19 +150,10 @@ describe('fiche unique et saisie rapide', () => {
     )
     await flushPromises()
     expect(document.activeElement?.id).toBe('mesure-SUBJECTIVE-OD-cylinder')
-
-    // Puce d'addition rapide : remplit OD et OG en un clic si aucune case addition n'est ciblée.
-    await click(buttonByName(root, '+2,00'))
-    expect((root.querySelector('#mesure-SUBJECTIVE-OD-addition') as HTMLInputElement).value).toBe(
-      '+2,00',
-    )
-    expect((root.querySelector('#mesure-SUBJECTIVE-OG-addition') as HTMLInputElement).value).toBe(
-      '+2,00',
-    )
     unmount()
   })
 
-  it('médicaments : choix rapide de posologie, fréquence et durée structurée (jamais pré-remplis d’office)', async () => {
+  it('médicaments : uniquement nom, forme et ajout d’un autre médicament (aucun dosage, posologie, fréquence, durée ni instructions)', async () => {
     const api = stubConsultationApi()
     const { root, unmount } = await openConsultation()
 
@@ -161,30 +161,43 @@ describe('fiche unique et saisie rapide', () => {
     await type(root, 'Nom du médicament', 'Larmes artificielles')
     await choose(root, 'Forme', 'DROPS')
 
-    // Rien n'est pré-rempli automatiquement (AT20).
-    expect(field(root, 'Posologie').value).toBe('')
-    expect(field(root, 'Durée structurée : nombre').value).toBe('')
+    expect(hasField(root, 'Dosage ou concentration')).toBe(false)
+    expect(hasField(root, 'Posologie')).toBe(false)
+    expect(hasField(root, 'Fréquence')).toBe(false)
+    expect(hasField(root, 'Durée (texte)')).toBe(false)
+    expect(hasField(root, 'Durée structurée : nombre')).toBe(false)
+    expect(hasField(root, 'Instructions')).toBe(false)
+    expect(textOf(root)).not.toContain('Aucune posologie')
 
-    await click(buttonByName(root, '1 goutte dans chaque œil'))
-    await click(buttonByName(root, '3×/jour'))
-    await click(buttonByName(root, '15 jours'))
-
-    expect(field(root, 'Posologie').value).toBe('1 goutte dans chaque œil')
-    expect(field(root, 'Fréquence').value).toBe('3×/jour')
-    expect(field(root, 'Durée (texte)').value).toBe('15 jours')
-    expect(field(root, 'Durée structurée : nombre').value).toBe('15')
-    expect((field(root, 'Durée structurée : unité') as HTMLSelectElement).value).toBe('DAY')
+    await click(buttonByName(root, 'Ajouter un médicament'))
+    const secondName = root.querySelector('#medicament-2-nom') as HTMLInputElement
+    secondName.value = 'Collyre antiseptique'
+    secondName.dispatchEvent(new Event('input', { bubbles: true }))
+    await flushPromises()
+    const secondForm = root.querySelector('#medicament-2-forme') as HTMLSelectElement
+    secondForm.value = 'OINTMENT'
+    secondForm.dispatchEvent(new Event('change', { bubbles: true }))
+    await flushPromises()
 
     await click(buttonByName(root, 'Enregistrer'))
     const orders = (
       patchCalls(api)[0]?.body as { step: { data: { orders: Record<string, unknown>[] } } }
     ).step.data.orders
+    expect(orders).toHaveLength(2)
     expect(orders[0]).toMatchObject({
-      dosage: '1 goutte dans chaque œil',
-      frequency: '3×/jour',
-      duration_text: '15 jours',
-      duration_value: 15,
-      duration_unit: 'DAY',
+      name: 'Larmes artificielles',
+      form: 'DROPS',
+      strength: null,
+      dosage: null,
+      frequency: null,
+      duration_text: null,
+      duration_value: null,
+      duration_unit: null,
+      instructions: null,
+    })
+    expect(orders[1]).toMatchObject({
+      name: 'Collyre antiseptique',
+      form: 'OINTMENT',
     })
     unmount()
   })
@@ -227,6 +240,54 @@ describe('fiche unique et saisie rapide', () => {
 
     expect(patchCalls(api)).toHaveLength(1)
     expect(textOf(root)).toContain('Enregistré sur le serveur')
+    unmount()
+  })
+
+  it('aucun champ retiré (commentaires, plaintes, symptômes courants, autoréfracteur, addition rapide, OD/OG après correction) sur une nouvelle consultation', async () => {
+    stubConsultationApi()
+    const { root, unmount } = await openConsultation()
+
+    expect(hasField(root, 'Plaintes et symptômes')).toBe(false)
+    expect(textOf(root)).not.toContain('Symptômes courants')
+    expect(hasField(root, 'Commentaires sur les antécédents oculaires')).toBe(false)
+    expect(hasField(root, 'Commentaires sur les antécédents médicaux')).toBe(false)
+    expect(hasField(root, 'Commentaires sur les antécédents familiaux oculaires')).toBe(false)
+    expect(hasField(root, 'Acuité après correction, avec correction, OD')).toBe(false)
+    expect(hasField(root, 'Acuité après correction, avec correction, OG')).toBe(false)
+    expect(hasField(root, 'Acuité après correction, avec correction, OU')).toBe(true)
+    expect(root.querySelector('#mesure-AUTOREFRACTOR-OD-sphere')).toBeNull()
+    expect(textOf(root)).not.toContain('Addition rapide')
+    expect(textOf(root)).not.toContain('Choix du professionnel : aucun n’est déduit des chiffres.')
+    expect(hasField(root, 'Observations')).toBe(false)
+
+    await click(buttonByName(root, 'Ajouter un médicament'))
+    expect(hasField(root, 'Instructions')).toBe(false)
+    unmount()
+  })
+
+  it('raccourcis express : 10/10 OD & OG, 10/10 après correction (OU en dixièmes) et puces DP total', async () => {
+    stubConsultationApi()
+    const { root, unmount } = await openConsultation()
+
+    // Acuité après correction : Dixièmes imposé, 1 clic remplit OU (Les deux yeux).
+    const postSection = [...root.querySelectorAll('#section-VISUAL_ACUITY section')].find(
+      (el) =>
+        el.querySelector('section') !== null && textOf(el).includes('Acuité après correction'),
+    ) as HTMLElement
+    expect(textOf(postSection)).toContain('Échelle utilisée : Dixièmes (X/10)')
+    expect(textOf(postSection)).not.toContain('Parinaud')
+    await click(buttonByName(postSection, '10/10'))
+    expect(field(root, 'Acuité après correction, avec correction, OU').value).toBe('10/10')
+
+    // Acuité de loin : 1 clic sur 10/10 OD & OG après choix de l'échelle dixièmes.
+    await choice(root, 'Acuité de loin : échelle utilisée', 'Dixièmes (X/10)')
+    await click(buttonByName(root, '10/10 OD & OG'))
+    expect(field(root, 'Acuité de loin, sans correction, OD').value).toBe('10/10')
+    expect(field(root, 'Acuité de loin, sans correction, OG').value).toBe('10/10')
+
+    // Centrage : 1 clic sur puce DP 62 mm.
+    await click(buttonByName(root, '62'))
+    expect(field(root, 'Écart pupillaire total (mm)').value).toBe('62')
     unmount()
   })
 })

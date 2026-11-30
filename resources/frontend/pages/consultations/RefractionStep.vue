@@ -14,15 +14,13 @@
  *   l'écran enregistre avec la réfraction ; aucune valeur monoculaire n'en est déduite.
  * Le formulaire est tenu par l'écran ; ce composant affiche les erreurs reçues par identifiant de contrôle.
  */
-import { computed, ref, watch } from 'vue'
+import { computed, ref } from 'vue'
 
-import ClinicalHint from '@/components/clinical/ClinicalHint.vue'
 import MeasureField from '@/components/clinical/MeasureField.vue'
 import OpticalTable, {
   type OpticalColumn,
   type OpticalMeasures,
 } from '@/components/clinical/OpticalTable.vue'
-import QuickChoices from '@/components/clinical/QuickChoices.vue'
 import TextAreaField from '@/components/form/TextAreaField.vue'
 import SectionCard from '@/components/layout/SectionCard.vue'
 import AppButton from '@/components/ui/AppButton.vue'
@@ -76,22 +74,10 @@ const FIELD_LABELS: Readonly<Record<Field, string>> = {
 }
 
 const AXIS_CHIPS = ['0', '45', '90', '135', '180'] as const
-const ADDITION_CHIPS = [
-  '+1,00',
-  '+1,25',
-  '+1,50',
-  '+1,75',
-  '+2,00',
-  '+2,25',
-  '+2,50',
-  '+2,75',
-  '+3,00',
-] as const
 
 const HINTS: Record<RefractionStage, string> = {
-  AUTOREFRACTOR:
-    'Ticket de l’autoréfracteur : reportez les valeurs moyennes (AVG) de R (OD) puis L (OG).',
-  OBJECTIVE: 'Réfraction objective (skiascopie / sans l’avis du patient).',
+  AUTOREFRACTOR: 'Ticket de l’autoréfracteur : valeurs moyennes (AVG) de R (OD) puis L (OG).',
+  OBJECTIVE: 'Réfraction objective (OD puis OG).',
   SUBJECTIVE: 'Réfraction subjective, avec addition.',
 }
 
@@ -173,13 +159,18 @@ function hasStageErrors(stage: RefractionStage): boolean {
   return Object.keys(errorsOf(stage)).length > 0
 }
 
-/** La réfraction objective reste repliée tant qu'elle est vide (toujours présente dans le DOM). */
-const objectiveOpen = ref(hasStageValues('OBJECTIVE') || hasStageErrors('OBJECTIVE'))
-watch(
-  () => hasStageValues('OBJECTIVE') || hasStageErrors('OBJECTIVE'),
-  (needed) => {
-    if (needed) objectiveOpen.value = true
-  },
+/**
+ * L'autoréfracteur n'est plus proposé par défaut (la saisie part directement de la réfraction
+ * objective puis subjective) ; il reste affiché si un dossier déjà enregistré porte des valeurs
+ * ou une erreur serveur sur ce stade pour ne jamais masquer de données.
+ */
+const visibleStages = computed(() =>
+  REFRACTION_STAGES.filter(
+    (stage) =>
+      stage !== 'AUTOREFRACTOR' ||
+      hasStageValues('AUTOREFRACTOR') ||
+      hasStageErrors('AUTOREFRACTOR'),
+  ),
 )
 
 const copiedNotice = ref<{ stage: RefractionStage; message: string } | null>(null)
@@ -217,7 +208,7 @@ function copyOdToOg(stage: RefractionStage): void {
   }
 }
 
-/** Copie explicite (uniquement sur clic) de l'autoréfracteur ou de l'objective vers la subjective. */
+/** Copie explicite (uniquement sur clic) de l'objective ou de l'autoréfracteur vers la subjective. */
 function copyStageToSubjective(source: 'AUTOREFRACTOR' | 'OBJECTIVE'): void {
   const nextCells = { ...model.value.cells }
   for (const eye of REFRACTION_EYES) {
@@ -296,29 +287,6 @@ function setFocusedValue(value: string): void {
   setValue(cell.stage, cell.eye, cell.field, value)
 }
 
-function pickAddition(value: string): void {
-  const cell = focusedCell.value
-  if (cell !== null && cell.stage === 'SUBJECTIVE' && cell.field === 'addition') {
-    setValue('SUBJECTIVE', cell.eye, 'addition', value)
-    return
-  }
-  const nextCells = { ...model.value.cells }
-  for (const eye of REFRACTION_EYES) {
-    const key = measurementKey('SUBJECTIVE', eye)
-    const entry = nextCells[key]
-    if (entry !== undefined) nextCells[key] = { ...entry, addition: value }
-  }
-  model.value = { ...model.value, cells: nextCells }
-}
-
-const additionLegend = computed(() => {
-  const cell = focusedCell.value
-  if (cell !== null && cell.stage === 'SUBJECTIVE' && cell.field === 'addition') {
-    return `Addition rapide : touchez pour remplir ${EYE_SHORT_LABELS[cell.eye]}`
-  }
-  return 'Addition rapide : touchez pour remplir OD et OG (ou touchez une case d’addition pour un seul œil)'
-})
-
 /** Entrée dans une case du tableau passe à la case suivante au lieu de soumettre le formulaire. */
 function onTableKeydown(stage: RefractionStage, event: KeyboardEvent): void {
   if (event.key !== 'Enter') return
@@ -343,411 +311,209 @@ function error(id: string): string | null {
 </script>
 
 <template>
-  <div class="space-y-5">
-    <ClinicalHint>
-      Trois mesures distinctes, jamais fusionnées. Une case vide est « non mesuré » ; « 0,00 » est
-      une valeur. Touche Entrée dans un tableau : passe à la case suivante.
-    </ClinicalHint>
+  <div class="space-y-4">
+    <p class="text-sm text-muted">
+      Mesures distinctes, jamais fusionnées · case vide = non mesuré · touche Entrée = case
+      suivante.
+    </p>
 
-    <template v-for="stage in REFRACTION_STAGES" :key="stage">
-      <details
-        v-if="stage === 'OBJECTIVE'"
-        :open="objectiveOpen"
-        class="group rounded-xl border border-line bg-canvas p-3 sm:p-4"
-        @toggle="objectiveOpen = ($event.target as HTMLDetailsElement).open"
+    <section
+      v-for="stage in visibleStages"
+      :key="stage"
+      class="space-y-2.5"
+      @focusin="trackCellFocus(stage, $event)"
+      @keydown="onTableKeydown(stage, $event)"
+    >
+      <OpticalTable
+        :caption="STAGE_LABELS[stage]"
+        :columns="columns(stage)"
+        :eyes="REFRACTION_EYES"
+        :model-value="measures(stage)"
+        :errors="errorsOf(stage)"
       >
-        <summary
-          class="flex min-h-11 cursor-pointer list-none items-center justify-between gap-3 text-base font-semibold text-ink hover:text-primary"
-        >
-          <span class="flex flex-wrap items-center gap-2">
-            <span>{{ STAGE_LABELS.OBJECTIVE }}</span>
-            <span
-              v-if="hasStageValues('OBJECTIVE')"
-              class="rounded-full bg-accent-soft px-2 py-0.5 text-xs font-semibold text-accent"
-              >Renseignée</span
-            >
-            <span v-else class="text-sm font-normal text-muted"
-              >(facultative — ouvrir pour saisir)</span
-            >
-          </span>
-          <AppIcon name="chevron-down" :size="18" class="shrink-0 group-open:rotate-180" />
-        </summary>
-        <section
-          class="mt-3 space-y-3"
-          @focusin="trackCellFocus('OBJECTIVE', $event)"
-          @keydown="onTableKeydown('OBJECTIVE', $event)"
-        >
-          <OpticalTable
-            :caption="STAGE_LABELS.OBJECTIVE"
-            :columns="columns('OBJECTIVE')"
-            :eyes="REFRACTION_EYES"
-            :model-value="measures('OBJECTIVE')"
-            :errors="errorsOf('OBJECTIVE')"
-          >
-            <template #intro>
-              <div class="flex flex-wrap items-center justify-between gap-2">
-                <p class="max-w-prose text-sm text-muted">{{ HINTS.OBJECTIVE }}</p>
-                <AppButton
-                  v-if="!props.disabled && hasOdValues('OBJECTIVE')"
-                  variant="ghost"
-                  :accessible-name="`Copier les valeurs OD vers OG pour ${STAGE_LABELS.OBJECTIVE}`"
-                  @click="copyOdToOg('OBJECTIVE')"
-                >
-                  Copier OD → OG
-                </AppButton>
-              </div>
-              <p
-                v-if="copiedNotice?.stage === 'OBJECTIVE'"
-                role="status"
-                aria-live="polite"
-                class="text-sm font-medium text-primary"
+        <template #intro>
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <p class="max-w-prose text-sm text-muted">{{ HINTS[stage] }}</p>
+            <div v-if="!props.disabled" class="flex flex-wrap items-center gap-2">
+              <AppButton
+                v-if="stage === 'SUBJECTIVE' && hasStageValues('OBJECTIVE')"
+                variant="secondary"
+                @click="copyStageToSubjective('OBJECTIVE')"
               >
-                <span aria-hidden="true">✓ </span>{{ copiedNotice.message }}
-              </p>
-            </template>
-            <template #cellule-sphere="cell">
-              <MeasureField
-                :label="cell.label"
-                :model-value="valueOf('OBJECTIVE', cell.eye as RefractionEye, 'sphere')"
-                :control-id="controlId('OBJECTIVE', cell.eye as RefractionEye, 'sphere')"
-                :error="cell.error"
-                :disabled="props.disabled"
-                hide-label-wide
-                @update:model-value="
-                  setValue('OBJECTIVE', cell.eye as RefractionEye, 'sphere', $event)
-                "
-              />
-            </template>
-            <template #cellule-cylinder="cell">
-              <MeasureField
-                :label="cell.label"
-                :model-value="valueOf('OBJECTIVE', cell.eye as RefractionEye, 'cylinder')"
-                :control-id="controlId('OBJECTIVE', cell.eye as RefractionEye, 'cylinder')"
-                :error="cell.error"
-                :disabled="props.disabled"
-                hide-label-wide
-                @update:model-value="
-                  setValue('OBJECTIVE', cell.eye as RefractionEye, 'cylinder', $event)
-                "
-              />
-            </template>
-            <template #cellule-axis="cell">
-              <MeasureField
-                :label="cell.label"
-                :model-value="valueOf('OBJECTIVE', cell.eye as RefractionEye, 'axis')"
-                :control-id="controlId('OBJECTIVE', cell.eye as RefractionEye, 'axis')"
-                :error="cell.error"
-                :disabled="props.disabled"
-                inputmode="numeric"
-                :maxlength="3"
-                hide-label-wide
-                @update:model-value="
-                  setValue('OBJECTIVE', cell.eye as RefractionEye, 'axis', $event)
-                "
-              />
-            </template>
-          </OpticalTable>
-
-          <div
-            v-if="!props.disabled && focusedCell?.stage === 'OBJECTIVE'"
-            role="group"
-            :aria-label="`Réglage rapide ${EYE_SHORT_LABELS[focusedCell.eye]} ${FIELD_LABELS[focusedCell.field]}`"
-            class="flex flex-wrap items-center gap-2 rounded-lg border border-line bg-surface px-3 py-2"
-          >
-            <span class="text-sm font-medium text-muted">
-              {{ EYE_SHORT_LABELS[focusedCell.eye] }} · {{ FIELD_LABELS[focusedCell.field] }} :
-            </span>
-            <template v-if="focusedCell.field === 'axis'">
-              <button
-                v-for="angle in AXIS_CHIPS"
-                :key="angle"
-                type="button"
-                class="inline-flex min-h-11 items-center rounded-full border border-line bg-canvas px-3 text-sm font-semibold tabular-nums text-ink hover:border-gold hover:bg-primary-soft"
-                @mousedown.prevent
-                @click="setFocusedValue(angle)"
+                Reprendre l’objective
+              </AppButton>
+              <AppButton
+                v-if="stage === 'SUBJECTIVE' && hasStageValues('AUTOREFRACTOR')"
+                variant="ghost"
+                @click="copyStageToSubjective('AUTOREFRACTOR')"
               >
-                {{ angle }}°
-              </button>
-            </template>
-            <template v-else>
-              <button
-                type="button"
-                class="inline-flex min-h-11 items-center rounded-full border border-line bg-canvas px-3 text-sm font-semibold tabular-nums text-ink hover:border-gold hover:bg-primary-soft"
-                @mousedown.prevent
-                @click="stepFocusedDiopter(-50)"
+                Reprendre l’autoréfracteur
+              </AppButton>
+              <AppButton
+                v-if="hasOdValues(stage)"
+                variant="ghost"
+                :accessible-name="`Copier les valeurs OD vers OG pour ${STAGE_LABELS[stage]}`"
+                @click="copyOdToOg(stage)"
               >
-                −0,50
-              </button>
-              <button
-                type="button"
-                class="inline-flex min-h-11 items-center rounded-full border border-line bg-canvas px-3 text-sm font-semibold tabular-nums text-ink hover:border-gold hover:bg-primary-soft"
-                @mousedown.prevent
-                @click="stepFocusedDiopter(-25)"
-              >
-                −0,25
-              </button>
-              <button
-                type="button"
-                class="inline-flex min-h-11 items-center rounded-full border border-line bg-canvas px-3 text-sm font-semibold tabular-nums text-ink hover:border-gold hover:bg-primary-soft"
-                @mousedown.prevent
-                @click="setFocusedValue('0,00')"
-              >
-                0,00
-              </button>
-              <button
-                type="button"
-                class="inline-flex min-h-11 items-center rounded-full border border-line bg-canvas px-3 text-sm font-semibold tabular-nums text-ink hover:border-gold hover:bg-primary-soft"
-                @mousedown.prevent
-                @click="stepFocusedDiopter(25)"
-              >
-                +0,25
-              </button>
-              <button
-                type="button"
-                class="inline-flex min-h-11 items-center rounded-full border border-line bg-canvas px-3 text-sm font-semibold tabular-nums text-ink hover:border-gold hover:bg-primary-soft"
-                @mousedown.prevent
-                @click="stepFocusedDiopter(50)"
-              >
-                +0,50
-              </button>
-            </template>
-          </div>
-
-          <ul
-            v-if="notices('OBJECTIVE').length > 0"
-            class="space-y-1.5 rounded-lg border border-warning bg-warning-soft px-3 py-2.5 text-sm text-ink"
-          >
-            <li
-              v-for="notice in notices('OBJECTIVE')"
-              :key="`${notice.eye}-${notice.text}`"
-              class="flex items-start gap-2"
-            >
-              <AppIcon name="alert" :size="16" class="mt-0.5 text-warning" />
-              <span class="min-w-0">
-                {{ STAGE_LABELS.OBJECTIVE }}, {{ EYE_SHORT_LABELS[notice.eye] }} · {{ notice.text }}
-              </span>
-            </li>
-          </ul>
-        </section>
-      </details>
-
-      <section
-        v-else
-        class="space-y-3"
-        @focusin="trackCellFocus(stage, $event)"
-        @keydown="onTableKeydown(stage, $event)"
-      >
-        <OpticalTable
-          :caption="STAGE_LABELS[stage]"
-          :columns="columns(stage)"
-          :eyes="REFRACTION_EYES"
-          :model-value="measures(stage)"
-          :errors="errorsOf(stage)"
-        >
-          <template #intro>
-            <div class="flex flex-wrap items-center justify-between gap-2">
-              <p class="max-w-prose text-sm text-muted">{{ HINTS[stage] }}</p>
-              <div v-if="!props.disabled" class="flex flex-wrap items-center gap-2">
-                <AppButton
-                  v-if="stage === 'SUBJECTIVE' && hasStageValues('AUTOREFRACTOR')"
-                  variant="secondary"
-                  @click="copyStageToSubjective('AUTOREFRACTOR')"
-                >
-                  Reprendre l’autoréfracteur
-                </AppButton>
-                <AppButton
-                  v-if="stage === 'SUBJECTIVE' && hasStageValues('OBJECTIVE')"
-                  variant="ghost"
-                  @click="copyStageToSubjective('OBJECTIVE')"
-                >
-                  Reprendre l’objective
-                </AppButton>
-                <AppButton
-                  v-if="hasOdValues(stage)"
-                  variant="ghost"
-                  :accessible-name="`Copier les valeurs OD vers OG pour ${STAGE_LABELS[stage]}`"
-                  @click="copyOdToOg(stage)"
-                >
-                  Copier OD → OG
-                </AppButton>
-              </div>
+                Copier OD → OG
+              </AppButton>
             </div>
-            <p
-              v-if="copiedNotice?.stage === stage"
-              role="status"
-              aria-live="polite"
-              class="text-sm font-medium text-primary"
-            >
-              <span aria-hidden="true">✓ </span>{{ copiedNotice.message }}
-            </p>
-          </template>
-          <template #cellule-sphere="cell">
-            <MeasureField
-              :label="cell.label"
-              :model-value="valueOf(stage, cell.eye as RefractionEye, 'sphere')"
-              :control-id="controlId(stage, cell.eye as RefractionEye, 'sphere')"
-              :error="cell.error"
-              :disabled="props.disabled"
-              hide-label-wide
-              @update:model-value="setValue(stage, cell.eye as RefractionEye, 'sphere', $event)"
-            />
-          </template>
-          <template #cellule-cylinder="cell">
-            <MeasureField
-              :label="cell.label"
-              :model-value="valueOf(stage, cell.eye as RefractionEye, 'cylinder')"
-              :control-id="controlId(stage, cell.eye as RefractionEye, 'cylinder')"
-              :error="cell.error"
-              :disabled="props.disabled"
-              hide-label-wide
-              @update:model-value="setValue(stage, cell.eye as RefractionEye, 'cylinder', $event)"
-            />
-          </template>
-          <template #cellule-axis="cell">
-            <MeasureField
-              :label="cell.label"
-              :model-value="valueOf(stage, cell.eye as RefractionEye, 'axis')"
-              :control-id="controlId(stage, cell.eye as RefractionEye, 'axis')"
-              :error="cell.error"
-              :disabled="props.disabled"
-              inputmode="numeric"
-              :maxlength="3"
-              hide-label-wide
-              @update:model-value="setValue(stage, cell.eye as RefractionEye, 'axis', $event)"
-            />
-          </template>
-          <template #cellule-addition="cell">
-            <MeasureField
-              :label="cell.label"
-              :model-value="valueOf(stage, cell.eye as RefractionEye, 'addition')"
-              :control-id="controlId(stage, cell.eye as RefractionEye, 'addition')"
-              :error="cell.error"
-              :disabled="props.disabled"
-              hide-label-wide
-              @update:model-value="setValue(stage, cell.eye as RefractionEye, 'addition', $event)"
-            />
-          </template>
-        </OpticalTable>
-
-        <div
-          v-if="!props.disabled && focusedCell?.stage === stage"
-          role="group"
-          :aria-label="`Réglage rapide ${EYE_SHORT_LABELS[focusedCell.eye]} ${FIELD_LABELS[focusedCell.field]}`"
-          class="flex flex-wrap items-center gap-2 rounded-lg border border-line bg-canvas px-3 py-2"
-        >
-          <span class="text-sm font-medium text-muted">
-            {{ EYE_SHORT_LABELS[focusedCell.eye] }} · {{ FIELD_LABELS[focusedCell.field] }} :
-          </span>
-          <template v-if="focusedCell.field === 'axis'">
-            <button
-              v-for="angle in AXIS_CHIPS"
-              :key="angle"
-              type="button"
-              class="inline-flex min-h-11 items-center rounded-full border border-line bg-surface px-3 text-sm font-semibold tabular-nums text-ink hover:border-gold hover:bg-primary-soft"
-              @mousedown.prevent
-              @click="setFocusedValue(angle)"
-            >
-              {{ angle }}°
-            </button>
-          </template>
-          <template v-else>
-            <button
-              type="button"
-              class="inline-flex min-h-11 items-center rounded-full border border-line bg-surface px-3 text-sm font-semibold tabular-nums text-ink hover:border-gold hover:bg-primary-soft"
-              @mousedown.prevent
-              @click="stepFocusedDiopter(-50)"
-            >
-              −0,50
-            </button>
-            <button
-              type="button"
-              class="inline-flex min-h-11 items-center rounded-full border border-line bg-surface px-3 text-sm font-semibold tabular-nums text-ink hover:border-gold hover:bg-primary-soft"
-              @mousedown.prevent
-              @click="stepFocusedDiopter(-25)"
-            >
-              −0,25
-            </button>
-            <button
-              type="button"
-              class="inline-flex min-h-11 items-center rounded-full border border-line bg-surface px-3 text-sm font-semibold tabular-nums text-ink hover:border-gold hover:bg-primary-soft"
-              @mousedown.prevent
-              @click="setFocusedValue('0,00')"
-            >
-              0,00
-            </button>
-            <button
-              type="button"
-              class="inline-flex min-h-11 items-center rounded-full border border-line bg-surface px-3 text-sm font-semibold tabular-nums text-ink hover:border-gold hover:bg-primary-soft"
-              @mousedown.prevent
-              @click="stepFocusedDiopter(25)"
-            >
-              +0,25
-            </button>
-            <button
-              type="button"
-              class="inline-flex min-h-11 items-center rounded-full border border-line bg-surface px-3 text-sm font-semibold tabular-nums text-ink hover:border-gold hover:bg-primary-soft"
-              @mousedown.prevent
-              @click="stepFocusedDiopter(50)"
-            >
-              +0,50
-            </button>
-          </template>
-        </div>
-
-        <QuickChoices
-          v-if="stage === 'SUBJECTIVE' && !props.disabled"
-          :legend="additionLegend"
-          :values="ADDITION_CHIPS"
-          :disabled="props.disabled"
-          @pick="pickAddition"
-        />
-
-        <div
-          v-if="stage === 'AUTOREFRACTOR' && props.pd !== undefined"
-          class="max-w-sm space-y-1.5"
-        >
-          <MeasureField
-            :model-value="props.pd"
-            label="Écart pupillaire total (mm)"
-            :control-id="CONTROL_IDS.pdTotal"
-            :error="error(CONTROL_IDS.pdTotal)"
-            :disabled="props.disabled"
-            @update:model-value="emit('update:pd', $event)"
-          />
-          <p class="text-sm text-muted">
-            Écart pupillaire (PD) du ticket. Il est enregistré avec le centrage : inutile de
-            repasser par cette étape.
-          </p>
-        </div>
-        <p v-else-if="stage === 'AUTOREFRACTOR'" class="text-sm text-muted">
-          L’écart pupillaire (PD) du ticket se saisit juste en dessous, dans la rubrique « Centrage
-          ».
-        </p>
-
-        <ul
-          v-if="notices(stage).length > 0"
-          class="space-y-1.5 rounded-lg border border-warning bg-warning-soft px-3 py-2.5 text-sm text-ink"
-        >
-          <li
-            v-for="notice in notices(stage)"
-            :key="`${notice.eye}-${notice.text}`"
-            class="flex items-start gap-2"
+          </div>
+          <p
+            v-if="copiedNotice?.stage === stage"
+            role="status"
+            aria-live="polite"
+            class="text-sm font-medium text-primary"
           >
-            <AppIcon name="alert" :size="16" class="mt-0.5 text-warning" />
-            <span class="min-w-0">
-              {{ STAGE_LABELS[stage] }}, {{ EYE_SHORT_LABELS[notice.eye] }} · {{ notice.text }}
-            </span>
-          </li>
-        </ul>
-      </section>
-    </template>
+            <span aria-hidden="true">✓ </span>{{ copiedNotice.message }}
+          </p>
+        </template>
+        <template #cellule-sphere="cell">
+          <MeasureField
+            :label="cell.label"
+            :model-value="valueOf(stage, cell.eye as RefractionEye, 'sphere')"
+            :control-id="controlId(stage, cell.eye as RefractionEye, 'sphere')"
+            :error="cell.error"
+            :disabled="props.disabled"
+            hide-label-wide
+            @update:model-value="setValue(stage, cell.eye as RefractionEye, 'sphere', $event)"
+          />
+        </template>
+        <template #cellule-cylinder="cell">
+          <MeasureField
+            :label="cell.label"
+            :model-value="valueOf(stage, cell.eye as RefractionEye, 'cylinder')"
+            :control-id="controlId(stage, cell.eye as RefractionEye, 'cylinder')"
+            :error="cell.error"
+            :disabled="props.disabled"
+            hide-label-wide
+            @update:model-value="setValue(stage, cell.eye as RefractionEye, 'cylinder', $event)"
+          />
+        </template>
+        <template #cellule-axis="cell">
+          <MeasureField
+            :label="cell.label"
+            :model-value="valueOf(stage, cell.eye as RefractionEye, 'axis')"
+            :control-id="controlId(stage, cell.eye as RefractionEye, 'axis')"
+            :error="cell.error"
+            :disabled="props.disabled"
+            inputmode="numeric"
+            :maxlength="3"
+            hide-label-wide
+            @update:model-value="setValue(stage, cell.eye as RefractionEye, 'axis', $event)"
+          />
+        </template>
+        <template #cellule-addition="cell">
+          <MeasureField
+            :label="cell.label"
+            :model-value="valueOf(stage, cell.eye as RefractionEye, 'addition')"
+            :control-id="controlId(stage, cell.eye as RefractionEye, 'addition')"
+            :error="cell.error"
+            :disabled="props.disabled"
+            hide-label-wide
+            @update:model-value="setValue(stage, cell.eye as RefractionEye, 'addition', $event)"
+          />
+        </template>
+      </OpticalTable>
+
+      <div
+        v-if="!props.disabled && focusedCell?.stage === stage"
+        role="group"
+        :aria-label="`Réglage rapide ${EYE_SHORT_LABELS[focusedCell.eye]} ${FIELD_LABELS[focusedCell.field]}`"
+        class="flex flex-wrap items-center gap-2 rounded-lg border border-line bg-canvas px-3 py-2"
+      >
+        <span class="text-sm font-medium text-muted">
+          {{ EYE_SHORT_LABELS[focusedCell.eye] }} · {{ FIELD_LABELS[focusedCell.field] }} :
+        </span>
+        <template v-if="focusedCell.field === 'axis'">
+          <button
+            v-for="angle in AXIS_CHIPS"
+            :key="angle"
+            type="button"
+            class="inline-flex min-h-11 items-center rounded-full border border-line bg-surface px-3 text-sm font-semibold tabular-nums text-ink hover:border-gold hover:bg-primary-soft"
+            @mousedown.prevent
+            @click="setFocusedValue(angle)"
+          >
+            {{ angle }}°
+          </button>
+        </template>
+        <template v-else>
+          <button
+            type="button"
+            class="inline-flex min-h-11 items-center rounded-full border border-line bg-surface px-3 text-sm font-semibold tabular-nums text-ink hover:border-gold hover:bg-primary-soft"
+            @mousedown.prevent
+            @click="stepFocusedDiopter(-50)"
+          >
+            −0,50
+          </button>
+          <button
+            type="button"
+            class="inline-flex min-h-11 items-center rounded-full border border-line bg-surface px-3 text-sm font-semibold tabular-nums text-ink hover:border-gold hover:bg-primary-soft"
+            @mousedown.prevent
+            @click="stepFocusedDiopter(-25)"
+          >
+            −0,25
+          </button>
+          <button
+            type="button"
+            class="inline-flex min-h-11 items-center rounded-full border border-line bg-surface px-3 text-sm font-semibold tabular-nums text-ink hover:border-gold hover:bg-primary-soft"
+            @mousedown.prevent
+            @click="setFocusedValue('0,00')"
+          >
+            0,00
+          </button>
+          <button
+            type="button"
+            class="inline-flex min-h-11 items-center rounded-full border border-line bg-surface px-3 text-sm font-semibold tabular-nums text-ink hover:border-gold hover:bg-primary-soft"
+            @mousedown.prevent
+            @click="stepFocusedDiopter(25)"
+          >
+            +0,25
+          </button>
+          <button
+            type="button"
+            class="inline-flex min-h-11 items-center rounded-full border border-line bg-surface px-3 text-sm font-semibold tabular-nums text-ink hover:border-gold hover:bg-primary-soft"
+            @mousedown.prevent
+            @click="stepFocusedDiopter(50)"
+          >
+            +0,50
+          </button>
+        </template>
+      </div>
+
+      <div v-if="stage === 'AUTOREFRACTOR' && props.pd !== undefined" class="max-w-sm space-y-1.5">
+        <MeasureField
+          :model-value="props.pd"
+          label="Écart pupillaire total (mm)"
+          :control-id="CONTROL_IDS.pdTotal"
+          :error="error(CONTROL_IDS.pdTotal)"
+          :disabled="props.disabled"
+          @update:model-value="emit('update:pd', $event)"
+        />
+      </div>
+
+      <ul
+        v-if="notices(stage).length > 0"
+        class="space-y-1.5 rounded-lg border border-warning bg-warning-soft px-3 py-2.5 text-sm text-ink"
+      >
+        <li
+          v-for="notice in notices(stage)"
+          :key="`${notice.eye}-${notice.text}`"
+          class="flex items-start gap-2"
+        >
+          <AppIcon name="alert" :size="16" class="mt-0.5 text-warning" />
+          <span class="min-w-0">
+            {{ STAGE_LABELS[stage] }}, {{ EYE_SHORT_LABELS[notice.eye] }} · {{ notice.text }}
+          </span>
+        </li>
+      </ul>
+    </section>
 
     <SectionCard flat>
-      <div class="space-y-5">
+      <div class="space-y-4">
         <TermChecklist
           group="AMETROPIA"
           legend="Type d’amétropie"
-          hint="Choix du professionnel : aucun n’est déduit des chiffres. Plusieurs choix possibles."
           :columns="3"
           :id-base="CONTROL_IDS.ametropias"
           :rows="model.ametropias"
@@ -758,6 +524,9 @@ function error(id: string): string | null {
         />
 
         <TextAreaField
+          v-if="
+            model.observations.trim() !== '' || error(CONTROL_IDS.refractionObservations) !== null
+          "
           :model-value="model.observations"
           label="Observations"
           :control-id="CONTROL_IDS.refractionObservations"

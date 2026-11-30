@@ -71,12 +71,12 @@ function error(controlId: string): string | null {
 </script>
 
 <template>
-  <div class="space-y-5">
+  <div class="space-y-4">
     <TextAreaField
       :model-value="model.conclusion"
       label="Conclusion"
       :control-id="CONTROL_IDS.conclusion"
-      :rows="3"
+      :rows="2"
       :maxlength="TEXT_MAX_LENGTH"
       :error="error(CONTROL_IDS.conclusion)"
       :disabled="props.disabled"
@@ -91,7 +91,7 @@ function error(controlId: string): string | null {
     />
 
     <SectionCard flat>
-      <div class="space-y-5">
+      <div class="space-y-4">
         <YesNoField
           :model-value="model.referral"
           legend="Orientation vers un ophtalmologiste"

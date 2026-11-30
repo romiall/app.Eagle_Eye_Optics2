@@ -309,7 +309,7 @@ export const TOPICS_PARCOURS_CLINIQUE: readonly HandbookTopic[] = [
         rows: [
           [
             '« Motif et lunettes »',
-            'Motifs cochés, « Plaintes et symptômes », lunettes portées. « Autre » demande une précision.',
+            'Motifs cochés et lunettes portées. « Autre » demande une précision.',
           ],
           [
             '« Antécédents »',
@@ -317,11 +317,11 @@ export const TOPICS_PARCOURS_CLINIQUE: readonly HandbookTopic[] = [
           ],
           [
             '« Acuité visuelle »',
-            'Valeur lue pour OD (œil droit), OG (œil gauche) et OU (les deux yeux), avec l’échelle de chaque groupe ; valeurs usuelles et copie OD → OG en un clic. Case vide : « non mesuré ».',
+            'Valeur lue pour OD (œil droit), OG (œil gauche) et OU (les deux yeux), et OU en dixièmes après correction ; valeurs usuelles et copie OD → OG en un clic. Case vide : « non mesuré ».',
           ],
           [
             '« Réfraction »',
-            '« Autoréfracteur », « Réfraction objective » (repliée si vide) et « Réfraction subjective » : trois mesures séparées, reprise explicite de l’autoréfracteur et réglages rapides ±0,25.',
+            '« Réfraction objective » et « Réfraction subjective » : mesures séparées, reprise explicite de l’objective et réglages rapides ±0,25.',
           ],
           [
             '« Centrage »',
@@ -329,7 +329,7 @@ export const TOPICS_PARCOURS_CLINIQUE: readonly HandbookTopic[] = [
           ],
           [
             '« Médicaments »',
-            'Jusqu’à 20 médicaments en texte libre avec choix rapides de posologie, fréquence et durée ; « Nom du médicament » et « Forme » obligatoires. Aucune vente ni sortie de stock n’est créée.',
+            'Jusqu’à 20 médicaments en texte libre : « Nom du médicament » et « Forme » obligatoires. Aucune vente ni sortie de stock n’est créée.',
           ],
           [
             '« Conclusion et orientation »',

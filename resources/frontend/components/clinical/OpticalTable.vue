@@ -103,17 +103,17 @@ function diopterValue(value: OpticalValue): string | null {
 </script>
 
 <template>
-  <section class="space-y-3" :style="gridStyle">
+  <section class="space-y-2" :style="gridStyle">
     <h3 class="flex items-center gap-2 text-base font-semibold text-ink">
       <span aria-hidden="true" class="h-4 w-1 shrink-0 rounded-full bg-gold"></span
       >{{ props.caption }}
     </h3>
     <slot name="intro" />
     <div
-      class="space-y-3 sm:space-y-0 sm:rounded-xl sm:border sm:border-line sm:bg-surface sm:shadow-card"
+      class="space-y-2 sm:space-y-0 sm:rounded-xl sm:border sm:border-line sm:bg-surface sm:shadow-card"
     >
       <div
-        class="hidden gap-x-2 rounded-t-xl bg-primary-soft px-3 py-2 text-sm font-semibold text-ink sm:grid sm:grid-cols-[3rem_repeat(var(--eeo-optical-columns),minmax(0,1fr))] lg:grid-cols-[8.5rem_repeat(var(--eeo-optical-columns),minmax(0,1fr))] lg:gap-x-3"
+        class="hidden gap-x-2 rounded-t-xl bg-primary-soft px-3 py-1.5 text-sm font-semibold text-ink sm:grid sm:grid-cols-[3rem_repeat(var(--eeo-optical-columns),minmax(0,1fr))] lg:grid-cols-[8.5rem_repeat(var(--eeo-optical-columns),minmax(0,1fr))] lg:gap-x-3"
         aria-hidden="true"
       >
         <span>Œil</span>
@@ -125,7 +125,7 @@ function diopterValue(value: OpticalValue): string | null {
       <fieldset
         v-for="eye in orderedEyes"
         :key="eye"
-        class="grid min-w-0 grid-cols-1 gap-3 rounded-xl border border-line bg-canvas p-3 sm:grid-cols-[3rem_repeat(var(--eeo-optical-columns),minmax(0,1fr))] sm:items-start sm:gap-x-2 sm:rounded-none sm:border-x-0 sm:border-b-0 sm:bg-transparent lg:grid-cols-[8.5rem_repeat(var(--eeo-optical-columns),minmax(0,1fr))] lg:gap-x-3"
+        class="grid min-w-0 grid-cols-1 gap-2 rounded-xl border border-line bg-canvas p-2.5 sm:grid-cols-[3rem_repeat(var(--eeo-optical-columns),minmax(0,1fr))] sm:items-start sm:gap-x-2 sm:rounded-none sm:border-x-0 sm:border-b-0 sm:bg-transparent sm:py-2 lg:grid-cols-[8.5rem_repeat(var(--eeo-optical-columns),minmax(0,1fr))] lg:gap-x-3"
       >
         <legend class="sr-only">{{ EYE_LABELS[eye] }}</legend>
         <span class="flex items-center gap-2 font-semibold text-ink sm:min-h-11" aria-hidden="true">

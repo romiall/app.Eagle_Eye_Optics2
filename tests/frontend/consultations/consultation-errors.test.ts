@@ -164,6 +164,19 @@ describe('conflit de version : jamais de dernier écrit gagnant', () => {
   function conflictServer() {
     let saves = 0
     const api = stubConsultationApi({
+      consultation: consultation({
+        status: 'IN_PROGRESS',
+        version: 1,
+        steps: {
+          ANAMNESIS: {
+            symptoms: 'Ancien texte',
+            wears_glasses: null,
+            glasses_duration: null,
+            previous_correction_available: null,
+            complaints: [],
+          },
+        },
+      }),
       handlers: {
         save: (_id, step, body) => {
           saves += 1
@@ -570,7 +583,7 @@ describe('refus d’état, droits, coupure et session', () => {
     stubConsultationApi({ handlers: { save: () => 'network' } })
     const setItem = vi.spyOn(Storage.prototype, 'setItem')
     const { root, unmount } = await openConsultation()
-    await type(root, 'Plaintes et symptômes', 'Texte clinique fictif')
+    await type(root, 'Conclusion', 'Texte clinique fictif')
 
     await submitForm(root)
 
@@ -586,14 +599,14 @@ describe('garde de saisie non enregistrée', () => {
     stubConsultationApi()
     const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false)
     const { root, router, unmount } = await openConsultation()
-    await type(root, 'Plaintes et symptômes', 'Texte')
+    await type(root, 'Conclusion', 'Texte')
 
     await router.push('/patients')
     await flushPromises()
 
     expect(confirm).toHaveBeenCalledTimes(1)
     expect(router.currentRoute.value.name).toBe('consultation')
-    expect(field(root, 'Plaintes et symptômes').value).toBe('Texte')
+    expect(field(root, 'Conclusion').value).toBe('Texte')
 
     confirm.mockReturnValue(true)
     await router.push('/patients')
@@ -606,7 +619,7 @@ describe('garde de saisie non enregistrée', () => {
     stubConsultationApi()
     const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false)
     const { root, router, unmount } = await openConsultation()
-    await type(root, 'Plaintes et symptômes', 'Texte')
+    await toggle(root, 'Douleur')
     await click(buttonByName(root, 'Enregistrer')) // enregistre l'étape 1
     await toggle(root, 'Diabète') // étape 2 non enregistrée
 
@@ -621,7 +634,7 @@ describe('garde de saisie non enregistrée', () => {
   it('fermer l’onglet avec une saisie non enregistrée déclenche l’avertissement du navigateur', async () => {
     stubConsultationApi()
     const { root, unmount } = await openConsultation()
-    await type(root, 'Plaintes et symptômes', 'Texte')
+    await toggle(root, 'Douleur')
 
     const event = new Event('beforeunload', { cancelable: true })
     window.dispatchEvent(event)
@@ -673,18 +686,18 @@ describe('reprise après rechargement', () => {
     const api = stubConsultationApi()
     const first = await openConsultation()
     await toggle(first.root, 'Douleur')
-    await type(first.root, 'Plaintes et symptômes', 'Gêne')
     await toggle(first.root, 'Diabète')
+    await type(first.root, 'Conclusion', 'Gêne')
     await click(buttonByName(first.root, 'Enregistrer'))
     first.unmount()
     const saved = api.server
 
     const second = await openConsultation()
 
-    expect(saved.version).toBe(3)
+    expect(saved.version).toBe(4)
     expect(box(second.root, 'Douleur').checked).toBe(true)
-    expect(field(second.root, 'Plaintes et symptômes').value).toBe('Gêne')
     expect(box(second.root, 'Diabète').checked).toBe(true)
+    expect(field(second.root, 'Conclusion').value).toBe('Gêne')
     expect(textOf(second.root)).toContain('En cours')
     second.unmount()
   })

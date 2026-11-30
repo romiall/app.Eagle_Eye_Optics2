@@ -11,8 +11,8 @@
  */
 import { computed } from 'vue'
 
-import ClinicalHint from '@/components/clinical/ClinicalHint.vue'
 import MeasureField from '@/components/clinical/MeasureField.vue'
+import QuickChoices from '@/components/clinical/QuickChoices.vue'
 import TextAreaField from '@/components/form/TextAreaField.vue'
 import SectionCard from '@/components/layout/SectionCard.vue'
 import AppButton from '@/components/ui/AppButton.vue'
@@ -25,6 +25,8 @@ const props = withDefaults(
   defineProps<{ errors: Readonly<Record<string, string>>; disabled?: boolean }>(),
   { disabled: false },
 )
+
+const QUICK_PD_TOTALS = ['58', '60', '62', '63', '64', '65', '66', '68'] as const
 
 function update<K extends keyof CenteringDraft>(key: K, value: CenteringDraft[K]): void {
   model.value = { ...model.value, [key]: value }
@@ -41,37 +43,46 @@ const showReason = computed(() => mismatch.value || cleanText(model.value.reason
 </script>
 
 <template>
-  <div class="space-y-4">
-    <ClinicalHint>
-      Écart pupillaire objectif en millimètres (total et/ou monoculaire OD / OG). Une case vide est
-      « non mesuré » ; aucun écart n’est calculé à votre place.
-    </ClinicalHint>
+  <div class="space-y-3">
+    <p class="text-sm text-muted">
+      Écart pupillaire objectif en millimètres (total et/ou OD / OG) — aucun écart n’est calculé à
+      votre place.
+    </p>
 
     <SectionCard flat>
-      <div class="grid gap-4 sm:grid-cols-3">
-        <MeasureField
-          :model-value="model.pdTotal"
-          label="Écart pupillaire total (mm)"
-          :control-id="CONTROL_IDS.pdTotal"
-          :error="error(CONTROL_IDS.pdTotal)"
+      <div class="space-y-3">
+        <div class="grid gap-3 sm:grid-cols-3">
+          <MeasureField
+            :model-value="model.pdTotal"
+            label="Écart pupillaire total (mm)"
+            :control-id="CONTROL_IDS.pdTotal"
+            :error="error(CONTROL_IDS.pdTotal)"
+            :disabled="props.disabled"
+            @update:model-value="update('pdTotal', $event)"
+          />
+          <MeasureField
+            :model-value="model.pdOd"
+            label="Écart pupillaire OD (mm)"
+            :control-id="CONTROL_IDS.pdOd"
+            :error="error(CONTROL_IDS.pdOd)"
+            :disabled="props.disabled"
+            @update:model-value="update('pdOd', $event)"
+          />
+          <MeasureField
+            :model-value="model.pdOg"
+            label="Écart pupillaire OG (mm)"
+            :control-id="CONTROL_IDS.pdOg"
+            :error="error(CONTROL_IDS.pdOg)"
+            :disabled="props.disabled"
+            @update:model-value="update('pdOg', $event)"
+          />
+        </div>
+        <QuickChoices
+          v-if="!props.disabled"
+          legend="DP total courant (mm) : touchez pour remplir"
+          :values="QUICK_PD_TOTALS"
           :disabled="props.disabled"
-          @update:model-value="update('pdTotal', $event)"
-        />
-        <MeasureField
-          :model-value="model.pdOd"
-          label="Écart pupillaire OD (mm)"
-          :control-id="CONTROL_IDS.pdOd"
-          :error="error(CONTROL_IDS.pdOd)"
-          :disabled="props.disabled"
-          @update:model-value="update('pdOd', $event)"
-        />
-        <MeasureField
-          :model-value="model.pdOg"
-          label="Écart pupillaire OG (mm)"
-          :control-id="CONTROL_IDS.pdOg"
-          :error="error(CONTROL_IDS.pdOg)"
-          :disabled="props.disabled"
-          @update:model-value="update('pdOg', $event)"
+          @pick="update('pdTotal', $event)"
         />
       </div>
     </SectionCard>

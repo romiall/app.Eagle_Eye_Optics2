@@ -21,9 +21,8 @@
  * groupe. Le formulaire est tenu par l'écran ; ce composant affiche les erreurs reçues par identifiant de
  * contrôle.
  */
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 
-import ClinicalHint from '@/components/clinical/ClinicalHint.vue'
 import MeasureField from '@/components/clinical/MeasureField.vue'
 import OpticalTable, {
   type OpticalColumn,
@@ -31,6 +30,7 @@ import OpticalTable, {
 } from '@/components/clinical/OpticalTable.vue'
 import QuickChoices from '@/components/clinical/QuickChoices.vue'
 import AppButton from '@/components/ui/AppButton.vue'
+import AppIcon from '@/components/ui/AppIcon.vue'
 import {
   ACUITY_GROUPS,
   ACUITY_SLOTS,
@@ -66,37 +66,73 @@ const EYES: readonly AcuityEye[] = ['OD', 'OG', 'OU']
 const QUICK_EYES: readonly AcuityEye[] = ['OD', 'OG']
 
 const activeScales = computed(() => props.scales.filter((scale) => scale.active))
-/** L'unique échelle active du cabinet, s'il n'y en a qu'une : aucun choix à faire, rien n'est deviné. */
-const soleScale = computed<VisualAcuityScale | null>(() =>
-  activeScales.value.length === 1 ? (activeScales.value[0] ?? null) : null,
-)
 const mixed = computed(() => new Set(mixedScaleGroups(model.value).map((group) => group.key)))
 const hasDemo = computed(() => props.scales.some((scale) => isDemoScale(scale.code)))
 /** Case visée par les boutons de valeurs usuelles, par groupe (dernière case touchée, puis la suivante). */
 const targets = ref<Record<string, string>>({})
 
-/** Échelle du groupe : celle des valeurs saisies, sinon l'unique échelle active, sinon aucune. */
-function usedScale(group: AcuityGroup): string | null {
-  if (mixed.value.has(group.key)) return null
-  return groupScale(model.value, group.key) ?? soleScale.value?.id ?? null
+/** Échelle de près (Parinaud) : retirée du groupe « Acuité après correction » (où seuls les dixièmes s'appliquent). */
+function isNearScale(scale: VisualAcuityScale): boolean {
+  return /parinaud|\bp2\b|near|pr[eè]s/i.test(`${scale.code} ${scale.label}`)
 }
 
-/** Vrai quand le cabinet n'a qu'une échelle et que le groupe l'utilise (ou n'en utilise aucune) : pas de choix à montrer. */
+function activeScalesFor(group: AcuityGroup): VisualAcuityScale[] {
+  if (group.context !== 'POST_REFRACTION') return activeScales.value
+  const distance = activeScales.value.filter((scale) => !isNearScale(scale))
+  return distance.length > 0 ? distance : activeScales.value
+}
+
+/** L'unique échelle active proposée pour ce groupe, s'il n'y en a qu'une : aucun choix radio à faire. */
+function soleScaleFor(group: AcuityGroup): VisualAcuityScale | null {
+  const candidates = activeScalesFor(group)
+  return candidates.length === 1 ? (candidates[0] ?? null) : null
+}
+
+/** Échelle du groupe : celle des valeurs saisies, sinon l'unique échelle active du groupe, sinon aucune. */
+function usedScale(group: AcuityGroup): string | null {
+  if (mixed.value.has(group.key)) return null
+  return groupScale(model.value, group.key) ?? soleScaleFor(group)?.id ?? null
+}
+
+/** Vrai quand le groupe n'a qu'une échelle applicable et l'utilise (ou n'en utilise aucune) : pas de choix radio à montrer. */
 function scaleIsImposed(group: AcuityGroup): boolean {
-  const sole = soleScale.value
+  const sole = soleScaleFor(group)
   if (sole === null || mixed.value.has(group.key)) return false
   const used = groupScale(model.value, group.key)
   return used === null || used === sole.id
 }
 
 function scaleOptions(group: AcuityGroup): { value: string; label: string }[] {
-  const options = activeScales.value.map((scale) => ({ value: scale.id, label: scale.label }))
-  // Une échelle désactivée depuis reste visible tant qu'une valeur l'utilise : elle n'est jamais retirée en silence.
+  const allowed = activeScalesFor(group)
+  const options = allowed.map((scale) => ({ value: scale.id, label: scale.label }))
+  // Une échelle déjà enregistrée sur ce groupe (désactivée ou Parinaud archivée) reste visible : jamais retirée en silence.
   const used = groupScale(model.value, group.key)
-  const inactive = props.scales.find((scale) => scale.id === used && !scale.active)
-  return inactive === undefined
-    ? options
-    : [...options, { value: inactive.id, label: `${inactive.label} (désactivée)` }]
+  if (used !== null && !allowed.some((scale) => scale.id === used)) {
+    const extra = props.scales.find((scale) => scale.id === used)
+    if (extra !== undefined) {
+      return [
+        ...options,
+        { value: extra.id, label: extra.active ? extra.label : `${extra.label} (désactivée)` },
+      ]
+    }
+  }
+  return options
+}
+
+/**
+ * Yeux affichés pour un groupe : « Acuité après correction » n'affiche que « Les deux yeux (OU) »,
+ * sauf si un dossier déjà enregistré porte des valeurs OD/OG (ou une erreur sur OD/OG).
+ */
+function eyesFor(group: AcuityGroup): readonly AcuityEye[] {
+  if (group.context !== 'POST_REFRACTION') return EYES
+  const hasMono = (['OD', 'OG'] as const).some((eye) =>
+    group.corrections.some(
+      (correction) =>
+        valueOf(group, correction, eye).trim() !== '' ||
+        props.errors[CONTROL_IDS.acuityValue(slotKey(group, correction, eye))] !== undefined,
+    ),
+  )
+  return hasMono ? EYES : (['OU'] as const)
 }
 
 function columns(group: AcuityGroup): OpticalColumn[] {
@@ -176,10 +212,12 @@ function quickValues(group: AcuityGroup): readonly string[] {
   return acuityQuickValues(scale?.code ?? null, scale?.label ?? '')
 }
 
-/** Cases remplies par les boutons, dans l'ordre du carnet : sans correction (OD, OG), puis avec correction. */
+/** Cases remplies par les boutons : OD puis OG sur les tableaux complets, OU sur l'acuité après correction. */
 function quickSlots(group: AcuityGroup): string[] {
+  const eyes = eyesFor(group)
+  const targetEyes = eyes.includes('OD') ? QUICK_EYES : eyes
   return group.corrections.flatMap((correction) =>
-    QUICK_EYES.map((eye) => slotKey(group, correction, eye)),
+    targetEyes.map((eye) => slotKey(group, correction, eye)),
   )
 }
 
@@ -232,16 +270,27 @@ function valueOf(group: AcuityGroup, correction: string, eye: AcuityEye): string
 
 const copiedNotice = ref<{ groupKey: string; message: string } | null>(null)
 
-function allGroupsUseScale(scaleId: string): boolean {
-  return ACUITY_GROUPS.every((group) => groupScale(model.value, group.key) === scaleId)
+function isCollapsible(group: AcuityGroup): boolean {
+  return group.key === 'PRELIMINARY|NEAR'
 }
 
-/** Applique en un clic l'échelle choisie sur les 3 tableaux d'acuité (geste explicite, aucune conversion). */
+function eligibleGroupsForScale(scaleId: string): AcuityGroup[] {
+  return ACUITY_GROUPS.filter((target) =>
+    activeScalesFor(target).some((scale) => scale.id === scaleId),
+  )
+}
+
+function allGroupsUseScale(scaleId: string): boolean {
+  return eligibleGroupsForScale(scaleId).every((group) => usedScale(group) === scaleId)
+}
+
+/** Applique en un clic l'échelle choisie aux tableaux compatibles (geste explicite, aucune conversion). */
 function applyScaleToAll(group: AcuityGroup): void {
   const scaleId = usedScale(group)
   if (scaleId === null) return
+  const targetsToUpdate = eligibleGroupsForScale(scaleId)
   let next = model.value
-  for (const target of ACUITY_GROUPS) {
+  for (const target of targetsToUpdate) {
     next = setGroupScale(next, target.key, scaleId)
   }
   model.value = next
@@ -250,8 +299,69 @@ function applyScaleToAll(group: AcuityGroup): void {
     groupKey: group.key,
     message:
       label === ''
-        ? 'Échelle appliquée aux 3 tableaux.'
-        : `Échelle « ${label} » appliquée aux 3 tableaux.`,
+        ? 'Échelle appliquée aux autres tableaux.'
+        : `Échelle « ${label} » appliquée aux autres tableaux.`,
+  }
+}
+
+function hasGroupValues(group: AcuityGroup): boolean {
+  return EYES.some((eye) =>
+    group.corrections.some((correction) => valueOf(group, correction, eye).trim() !== ''),
+  )
+}
+
+function hasGroupErrors(group: AcuityGroup): boolean {
+  return (
+    Object.keys(errorsOf(group)).length > 0 ||
+    props.errors[CONTROL_IDS.acuityScale(group.key)] !== undefined
+  )
+}
+
+/** Seule l'acuité de près reste repliée tant qu'elle est vide (toujours présente dans le DOM). */
+const groupOpen = ref<Record<string, boolean>>({
+  'PRELIMINARY|FAR': true,
+  'PRELIMINARY|NEAR': false,
+  'POST_REFRACTION|UNSPECIFIED': true,
+})
+
+watch(
+  () =>
+    ACUITY_GROUPS.map((group) => ({
+      key: group.key,
+      needed: !isCollapsible(group) || hasGroupValues(group) || hasGroupErrors(group),
+    })),
+  (states) => {
+    for (const entry of states) {
+      if (entry.needed && !groupOpen.value[entry.key]) {
+        groupOpen.value = { ...groupOpen.value, [entry.key]: true }
+      }
+    }
+  },
+  { immediate: true },
+)
+
+/** Remplit 10/10 OD et OG (sans correction) en un clic explicite sur l'échelle en dixièmes. */
+function isTenthsScale(group: AcuityGroup): boolean {
+  const scale = usedScaleOf(group)
+  if (scale === null) return false
+  return /10|tenth|dix/i.test(`${scale.code} ${scale.label}`)
+}
+
+function fillTenOutOfTen(group: AcuityGroup): void {
+  const correction = group.corrections[0]
+  const scaleId = usedScale(group)
+  if (correction === undefined || scaleId === null) return
+  let next = model.value
+  for (const eye of ['OD', 'OG'] as const) {
+    const key = slotKey(group, correction, eye)
+    next = setAcuityValue(next, key, '10/10')
+    const cell = next[key]
+    if (cell !== undefined) next = { ...next, [key]: { ...cell, scaleId } }
+  }
+  model.value = next
+  copiedNotice.value = {
+    groupKey: group.key,
+    message: `10/10 renseigné pour OD et OG (${group.title}).`,
   }
 }
 
@@ -285,12 +395,11 @@ function copyOdToOg(group: AcuityGroup): void {
 </script>
 
 <template>
-  <div class="space-y-5">
-    <ClinicalHint>
-      Saisissez les valeurs lues, telles que l’échelle les donne. Une case vide est « non mesuré » ;
-      « 0 » est une valeur. Aucune conversion entre échelles n’est faite. Les boutons proposent les
-      valeurs usuelles de l’échelle : vous pouvez toujours écrire une autre valeur.
-    </ClinicalHint>
+  <div class="space-y-4">
+    <p class="text-sm text-muted">
+      Saisissez les valeurs lues dans l’échelle choisie (case vide = non mesuré ; « 0 » est une
+      valeur ; aucune conversion).
+    </p>
     <p
       v-if="props.scalesReady && props.scales.length === 0"
       role="alert"
@@ -308,144 +417,185 @@ function copyOdToOg(group: AcuityGroup): void {
       <span aria-hidden="true">⚠ </span>Les échelles d’acuité n’ont pas pu être lues : le choix de
       l’échelle est indisponible. Aucune échelle n’est devinée.
     </p>
-    <ClinicalHint v-if="hasDemo">
+    <p v-if="hasDemo" class="text-xs font-medium text-muted">
       Échelles de démonstration : non validées cliniquement, à remplacer par celles du cabinet.
-    </ClinicalHint>
+    </p>
 
     <section
       v-for="group in ACUITY_GROUPS"
       :key="group.key"
-      class="space-y-3"
+      :class="isCollapsible(group) ? 'rounded-xl border border-line bg-canvas p-3' : 'space-y-2.5'"
       @focusin="trackFocus(group, $event)"
     >
-      <datalist :id="listId(group)">
-        <option v-for="suggestion in suggestionsOf(group)" :key="suggestion" :value="suggestion" />
-      </datalist>
-      <OpticalTable
-        :caption="group.title"
-        :columns="columns(group)"
-        :eyes="EYES"
-        :model-value="measures(group)"
-        :errors="errorsOf(group)"
+      <button
+        v-if="isCollapsible(group)"
+        type="button"
+        :aria-expanded="groupOpen[group.key] === true"
+        class="flex min-h-11 w-full items-center justify-between gap-3 text-left text-base font-semibold text-ink hover:text-primary"
+        @click="groupOpen = { ...groupOpen, [group.key]: !groupOpen[group.key] }"
       >
-        <template #intro>
-          <div class="flex flex-wrap items-end justify-between gap-2">
-            <div class="min-w-0 flex-1">
-              <p v-if="scaleIsImposed(group)" class="text-sm text-muted">
-                Échelle utilisée :
-                <strong class="font-semibold text-ink">{{ soleScale?.label }}</strong>
-              </p>
-              <!-- Choix direct de l'échelle : un bouton radio par échelle active, jamais un menu déroulant. -->
-              <fieldset
-                v-else-if="scaleOptions(group).length > 0"
-                :id="CONTROL_IDS.acuityScale(group.key)"
-                tabindex="-1"
-                class="min-w-0"
-              >
-                <legend class="mb-1.5 p-0 text-sm leading-5 font-semibold text-ink">
-                  {{ group.title }} : échelle utilisée
-                </legend>
-                <div class="flex flex-wrap gap-2">
-                  <label
-                    v-for="option in scaleOptions(group)"
-                    :key="option.value"
-                    :for="`${CONTROL_IDS.acuityScale(group.key)}-${option.value}`"
-                    class="flex min-h-11 items-center gap-2 rounded-lg border border-line bg-surface px-3 py-1 text-base text-ink hover:border-primary has-checked:border-gold has-checked:bg-primary-soft has-checked:font-medium has-disabled:cursor-not-allowed has-disabled:bg-disabled"
-                  >
-                    <input
-                      :id="`${CONTROL_IDS.acuityScale(group.key)}-${option.value}`"
-                      type="radio"
-                      :name="CONTROL_IDS.acuityScale(group.key)"
-                      class="size-6 shrink-0 accent-primary"
-                      :checked="groupScale(model, group.key) === option.value"
-                      :disabled="props.disabled || !props.scalesReady"
-                      @change="chooseScale(group, option.value)"
-                    />
-                    <span>{{ option.label }}</span>
-                  </label>
-                </div>
-                <p
-                  v-if="props.errors[CONTROL_IDS.acuityScale(group.key)]"
-                  class="mt-1.5 flex items-start gap-1.5 text-sm leading-5 font-medium text-danger"
-                >
-                  <span aria-hidden="true" class="shrink-0">⚠ </span
-                  ><span>{{ props.errors[CONTROL_IDS.acuityScale(group.key)] }}</span>
+        <span class="flex flex-wrap items-center gap-2">
+          <span>{{ group.title }}</span>
+          <span
+            v-if="hasGroupValues(group)"
+            class="rounded-full bg-accent-soft px-2 py-0.5 text-xs font-semibold text-accent"
+            >Renseignée</span
+          >
+          <span v-else class="text-sm font-normal text-muted">(ouvrir pour saisir)</span>
+        </span>
+        <AppIcon
+          name="chevron-down"
+          :size="18"
+          :class="['shrink-0 transition-transform', groupOpen[group.key] ? 'rotate-180' : '']"
+        />
+      </button>
+
+      <div
+        v-show="!isCollapsible(group) || groupOpen[group.key] === true"
+        :class="isCollapsible(group) ? 'mt-3 space-y-2.5' : 'space-y-2.5'"
+      >
+        <datalist :id="listId(group)">
+          <option
+            v-for="suggestion in suggestionsOf(group)"
+            :key="suggestion"
+            :value="suggestion"
+          />
+        </datalist>
+        <OpticalTable
+          :caption="group.title"
+          :columns="columns(group)"
+          :eyes="eyesFor(group)"
+          :model-value="measures(group)"
+          :errors="errorsOf(group)"
+        >
+          <template #intro>
+            <div class="flex flex-wrap items-end justify-between gap-2">
+              <div class="min-w-0 flex-1">
+                <p v-if="scaleIsImposed(group)" class="text-sm text-muted">
+                  Échelle utilisée :
+                  <strong class="font-semibold text-ink">{{ soleScaleFor(group)?.label }}</strong>
                 </p>
-              </fieldset>
+                <!-- Choix direct de l'échelle : un bouton radio par échelle active, jamais un menu déroulant. -->
+                <fieldset
+                  v-else-if="scaleOptions(group).length > 0"
+                  :id="CONTROL_IDS.acuityScale(group.key)"
+                  tabindex="-1"
+                  class="min-w-0"
+                >
+                  <legend class="mb-1.5 p-0 text-sm leading-5 font-semibold text-ink">
+                    {{ group.title }} : échelle utilisée
+                  </legend>
+                  <div class="flex flex-wrap gap-2">
+                    <label
+                      v-for="option in scaleOptions(group)"
+                      :key="option.value"
+                      :for="`${CONTROL_IDS.acuityScale(group.key)}-${option.value}`"
+                      class="flex min-h-11 items-center gap-2 rounded-lg border border-line bg-surface px-3 py-1 text-sm text-ink hover:border-primary has-checked:border-gold has-checked:bg-primary-soft has-checked:font-medium has-disabled:cursor-not-allowed has-disabled:bg-disabled sm:text-base"
+                    >
+                      <input
+                        :id="`${CONTROL_IDS.acuityScale(group.key)}-${option.value}`"
+                        type="radio"
+                        :name="CONTROL_IDS.acuityScale(group.key)"
+                        class="size-5 shrink-0 accent-primary"
+                        :checked="groupScale(model, group.key) === option.value"
+                        :disabled="props.disabled || !props.scalesReady"
+                        @change="chooseScale(group, option.value)"
+                      />
+                      <span>{{ option.label }}</span>
+                    </label>
+                  </div>
+                  <p
+                    v-if="props.errors[CONTROL_IDS.acuityScale(group.key)]"
+                    class="mt-1.5 flex items-start gap-1.5 text-sm leading-5 font-medium text-danger"
+                  >
+                    <span aria-hidden="true" class="shrink-0">⚠ </span
+                    ><span>{{ props.errors[CONTROL_IDS.acuityScale(group.key)] }}</span>
+                  </p>
+                </fieldset>
+              </div>
+              <div v-if="!props.disabled" class="flex flex-wrap items-center gap-2">
+                <AppButton
+                  v-if="isTenthsScale(group) && eyesFor(group).includes('OD')"
+                  variant="secondary"
+                  :accessible-name="`Remplir 10/10 pour OD et OG (${group.title})`"
+                  @click="fillTenOutOfTen(group)"
+                >
+                  10/10 OD &amp; OG
+                </AppButton>
+                <AppButton
+                  v-if="
+                    activeScalesFor(group).length > 1 &&
+                    groupScale(model, group.key) !== null &&
+                    eligibleGroupsForScale(usedScale(group)!).length > 1 &&
+                    !allGroupsUseScale(usedScale(group)!)
+                  "
+                  variant="ghost"
+                  :accessible-name="`Appliquer l’échelle choisie pour ${group.title} aux autres tableaux`"
+                  @click="applyScaleToAll(group)"
+                >
+                  Appliquer aux autres tableaux
+                </AppButton>
+                <AppButton
+                  v-if="hasOdValues(group) && eyesFor(group).includes('OD')"
+                  variant="ghost"
+                  :accessible-name="`Copier les valeurs OD vers OG pour ${group.title}`"
+                  @click="copyOdToOg(group)"
+                >
+                  Copier OD → OG
+                </AppButton>
+              </div>
             </div>
-            <div v-if="!props.disabled" class="flex flex-wrap items-center gap-2">
-              <AppButton
-                v-if="
-                  activeScales.length > 1 &&
-                  usedScale(group) !== null &&
-                  !allGroupsUseScale(usedScale(group)!)
-                "
-                variant="ghost"
-                :accessible-name="`Appliquer l’échelle choisie pour ${group.title} aux 3 tableaux`"
-                @click="applyScaleToAll(group)"
-              >
-                Appliquer aux 3 tableaux
-              </AppButton>
-              <AppButton
-                v-if="hasOdValues(group)"
-                variant="ghost"
-                :accessible-name="`Copier les valeurs OD vers OG pour ${group.title}`"
-                @click="copyOdToOg(group)"
-              >
-                Copier OD → OG
-              </AppButton>
-            </div>
-          </div>
-          <p
-            v-if="copiedNotice?.groupKey === group.key"
-            role="status"
-            aria-live="polite"
-            class="text-sm font-medium text-primary"
-          >
-            <span aria-hidden="true">✓ </span>{{ copiedNotice.message }}
-          </p>
-          <p
-            v-if="mixed.has(group.key)"
-            class="rounded-xl border border-warning bg-warning-soft p-3 text-sm font-medium text-ink"
-          >
-            <span aria-hidden="true">⚠ </span>Échelles différentes dans ce groupe : ses valeurs ne
-            sont pas comparables entre elles. Choisissez une seule échelle pour tout le groupe, ou
-            gardez-les séparées en connaissance de cause.
-          </p>
-        </template>
-        <template #cellule-WITHOUT="cell">
-          <MeasureField
-            :label="`${group.title}, sans correction, ${cell.eye}`"
-            :model-value="valueOf(group, 'WITHOUT', cell.eye)"
-            :control-id="CONTROL_IDS.acuityValue(slotKey(group, 'WITHOUT', cell.eye))"
-            :error="cell.error"
-            :list="listId(group)"
-            :maxlength="100"
-            :disabled="props.disabled"
-            hide-label-wide
-            @update:model-value="setValue(group, 'WITHOUT', cell.eye, $event)"
-          />
-        </template>
-        <template #cellule-WITH="cell">
-          <MeasureField
-            :label="`${group.title}, avec correction, ${cell.eye}`"
-            :model-value="valueOf(group, 'WITH', cell.eye)"
-            :control-id="CONTROL_IDS.acuityValue(slotKey(group, 'WITH', cell.eye))"
-            :error="cell.error"
-            :list="listId(group)"
-            :maxlength="100"
-            :disabled="props.disabled"
-            hide-label-wide
-            @update:model-value="setValue(group, 'WITH', cell.eye, $event)"
-          />
-        </template>
-      </OpticalTable>
-      <QuickChoices
-        :legend="`Valeurs usuelles : touchez une valeur pour remplir ${targetLabel(group)}`"
-        :values="quickValues(group)"
-        :disabled="props.disabled"
-        @pick="pickValue(group, $event)"
-      />
+            <p
+              v-if="copiedNotice?.groupKey === group.key"
+              role="status"
+              aria-live="polite"
+              class="text-sm font-medium text-primary"
+            >
+              <span aria-hidden="true">✓ </span>{{ copiedNotice.message }}
+            </p>
+            <p
+              v-if="mixed.has(group.key)"
+              class="rounded-xl border border-warning bg-warning-soft p-3 text-sm font-medium text-ink"
+            >
+              <span aria-hidden="true">⚠ </span>Échelles différentes dans ce groupe : ses valeurs ne
+              sont pas comparables entre elles. Choisissez une seule échelle pour tout le groupe, ou
+              gardez-les séparées en connaissance de cause.
+            </p>
+          </template>
+          <template #cellule-WITHOUT="cell">
+            <MeasureField
+              :label="`${group.title}, sans correction, ${cell.eye}`"
+              :model-value="valueOf(group, 'WITHOUT', cell.eye)"
+              :control-id="CONTROL_IDS.acuityValue(slotKey(group, 'WITHOUT', cell.eye))"
+              :error="cell.error"
+              :list="listId(group)"
+              :maxlength="100"
+              :disabled="props.disabled"
+              hide-label-wide
+              @update:model-value="setValue(group, 'WITHOUT', cell.eye, $event)"
+            />
+          </template>
+          <template #cellule-WITH="cell">
+            <MeasureField
+              :label="`${group.title}, avec correction, ${cell.eye}`"
+              :model-value="valueOf(group, 'WITH', cell.eye)"
+              :control-id="CONTROL_IDS.acuityValue(slotKey(group, 'WITH', cell.eye))"
+              :error="cell.error"
+              :list="listId(group)"
+              :maxlength="100"
+              :disabled="props.disabled"
+              hide-label-wide
+              @update:model-value="setValue(group, 'WITH', cell.eye, $event)"
+            />
+          </template>
+        </OpticalTable>
+        <QuickChoices
+          :legend="`Valeurs usuelles : touchez une valeur pour remplir ${targetLabel(group)}`"
+          :values="quickValues(group)"
+          :disabled="props.disabled"
+          @pick="pickValue(group, $event)"
+        />
+      </div>
     </section>
   </div>
 </template>

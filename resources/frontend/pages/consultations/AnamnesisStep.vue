@@ -1,13 +1,12 @@
 <script setup lang="ts">
 /**
  * Étape « Motif et lunettes » (DP §4 ; fichier 02) : motifs en sélection multiple (« Autre » à
- * préciser), plaintes et symptômes en texte libre, « Porte actuellement des lunettes » oui / non /
- * non renseigné et, si oui seulement, la durée en texte et « ancienne correction disponible » oui /
- * non / non renseigné. Si la réponse n'est pas « Oui », ces deux champs sont masqués et jamais
- * envoyés (le serveur refuse le contraire) : l'écran le dit si des réponses restent en mémoire.
- * Des boutons de symptômes courants (ceux que le cabinet note le plus souvent) COMPLÈTENT le texte libre
- * d'un clic, sans jamais l'écraser ni répéter un symptôme déjà écrit.
- * Le formulaire est tenu par l'écran ; ce composant affiche les erreurs reçues par identifiant de contrôle.
+ * préciser), « Porte actuellement des lunettes » oui / non / non renseigné et, si oui seulement,
+ * la durée en texte et « ancienne correction disponible » oui / non / non renseigné. Si la réponse
+ * n'est pas « Oui », ces deux champs sont masqués et jamais envoyés (le serveur refuse le contraire) :
+ * l'écran le dit si des réponses restent en mémoire.
+ * Le champ libre « Plaintes et symptômes » n'est plus affiché par défaut ; il reste visible si un
+ * dossier déjà enregistré porte une valeur (ou une erreur serveur) pour ne jamais perdre de données.
  */
 import { computed } from 'vue'
 
@@ -37,20 +36,6 @@ function update<K extends keyof AnamnesisDraft>(key: K, value: AnamnesisDraft[K]
 
 const ignored = computed(() => glassesAnswersIgnored(model.value))
 
-/** Symptômes que le cabinet note le plus souvent : un clic les ajoute au texte libre. */
-const COMMON_SYMPTOMS = [
-  'Maux de tête',
-  'Vision floue',
-  'Baisse d’acuité visuelle',
-  'Fatigue visuelle sur écran',
-  'Yeux rouges, picotements',
-  'Larmoiement',
-  'Éblouissement',
-  'Myalgies',
-  'Renouvellement des lunettes',
-  'Contrôle de routine',
-] as const
-
 /** Durées de port fréquentes : un clic remplit la durée sans devoir la taper. */
 const GLASSES_DURATIONS = [
   '< 6 mois',
@@ -61,28 +46,20 @@ const GLASSES_DURATIONS = [
   'Depuis l’enfance',
 ] as const
 
-/** Ajoute le symptôme à la fin du texte (virgule entre deux), sans le répéter ni dépasser la longueur permise. */
-function addSymptom(phrase: string): void {
-  const current = model.value.symptoms
-  if (current.toLowerCase().includes(phrase.toLowerCase())) return
-  const trimmed = current.trimEnd()
-  const joined =
-    trimmed === '' ? phrase : `${trimmed}${/[.,;:]$/.test(trimmed) ? ' ' : ', '}${phrase}`
-  if ([...joined].length > TEXT_MAX_LENGTH) return
-  update('symptoms', joined)
-}
-
 function error(controlId: string): string | null {
   return props.errors[controlId] ?? null
 }
+
+const showSavedSymptoms = computed(
+  () => model.value.symptoms.trim() !== '' || error(CONTROL_IDS.symptoms) !== null,
+)
 </script>
 
 <template>
-  <div class="space-y-5">
+  <div class="space-y-4">
     <TermChecklist
       group="COMPLAINT"
       legend="Motifs de la consultation"
-      hint="Plusieurs motifs peuvent être cochés."
       :columns="3"
       :id-base="CONTROL_IDS.complaints"
       :rows="model.complaints"
@@ -93,6 +70,7 @@ function error(controlId: string): string | null {
     />
 
     <TextAreaField
+      v-if="showSavedSymptoms"
       :model-value="model.symptoms"
       label="Plaintes et symptômes"
       :control-id="CONTROL_IDS.symptoms"
@@ -101,13 +79,6 @@ function error(controlId: string): string | null {
       :error="error(CONTROL_IDS.symptoms)"
       :disabled="props.disabled"
       @update:model-value="update('symptoms', $event)"
-    />
-    <QuickChoices
-      legend="Symptômes courants : touchez pour les ajouter au texte"
-      :values="COMMON_SYMPTOMS"
-      :disabled="props.disabled"
-      class="-mt-2"
-      @pick="addSymptom"
     />
 
     <SectionCard flat>

@@ -8,7 +8,6 @@
  */
 import { computed, ref } from 'vue'
 
-import ClinicalHint from '@/components/clinical/ClinicalHint.vue'
 import TextAreaField from '@/components/form/TextAreaField.vue'
 import SectionCard from '@/components/layout/SectionCard.vue'
 import StatusChip, { type ChipTone } from '@/components/layout/StatusChip.vue'
@@ -50,7 +49,7 @@ const allKnownNone = computed(() =>
 
 /**
  * Geste explicite (uniquement sur clic) : coche « Aucun connu » sur les groupes encore vides,
- * sans jamais écraser un groupe qui porte déjà une case cochée ou un commentaire.
+ * sans jamais écraser un groupe qui porte déjà une case cochée.
  */
 function markEmptyKnownNone(): void {
   const targets = emptyGroups.value
@@ -79,6 +78,12 @@ function error(controlId: string): string | null {
   return props.errors[controlId] ?? null
 }
 
+function hasSavedComments(group: HistoryGroup): boolean {
+  return (
+    model.value[group].comments.trim() !== '' || error(CONTROL_IDS.historyComments(group)) !== null
+  )
+}
+
 interface GroupStatus {
   tone: ChipTone
   icon: string | undefined
@@ -101,14 +106,13 @@ function setTerms(group: HistoryGroup, rows: TermRow[]): void {
 </script>
 
 <template>
-  <div class="space-y-4">
-    <div class="flex flex-wrap items-center justify-between gap-3">
-      <ClinicalHint class="min-w-0 flex-1">
-        Un groupe laissé sans case cochée ni commentaire reste « non renseigné » : ce n’est pas «
-        Aucun connu ».
-      </ClinicalHint>
+  <div class="space-y-3">
+    <div class="flex flex-wrap items-center justify-between gap-2">
+      <p class="text-sm text-muted">
+        Un groupe laissé vide reste « non renseigné » (distinct de « Aucun connu »).
+      </p>
       <div v-if="!props.disabled" class="flex flex-wrap items-center gap-2">
-        <AppButton v-if="emptyGroups.length > 0" variant="secondary" @click="markEmptyKnownNone">
+        <AppButton v-if="emptyGroups.length > 0" variant="primary" @click="markEmptyKnownNone">
           <AppIcon name="check" :size="18" />Tout marquer : Aucun connu (RAS)
         </AppButton>
         <AppButton v-else-if="allKnownNone" variant="ghost" @click="clearAllKnownNone">
@@ -119,9 +123,9 @@ function setTerms(group: HistoryGroup, rows: TermRow[]): void {
     <p v-if="quickNotice" role="status" aria-live="polite" class="text-sm font-medium text-primary">
       <span aria-hidden="true">✓ </span>{{ quickNotice }}
     </p>
-    <div class="grid gap-4 lg:grid-cols-3">
+    <div class="grid gap-3 lg:grid-cols-3">
       <SectionCard v-for="group in HISTORY_GROUPS" :key="group" as="section" flat>
-        <!-- Cases, commentaire et état du groupe partagent ce conteneur : l'état se lit avec eux. -->
+        <!-- Cases et état du groupe partagent ce conteneur ; les champs de commentaires ne sont plus affichés. -->
         <div class="space-y-3">
           <TermChecklist
             :group="group"
@@ -137,6 +141,7 @@ function setTerms(group: HistoryGroup, rows: TermRow[]): void {
             @update:known-none="update(group, { knownNone: $event })"
           />
           <TextAreaField
+            v-if="hasSavedComments(group)"
             :model-value="model[group].comments"
             :label="`Commentaires sur les ${HISTORY_GROUP_LABELS[group].toLowerCase()}`"
             :control-id="CONTROL_IDS.historyComments(group)"

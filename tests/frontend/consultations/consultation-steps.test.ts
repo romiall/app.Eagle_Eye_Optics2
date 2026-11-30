@@ -51,7 +51,7 @@ describe('étape 1 : motif et lunettes', () => {
     const { root, unmount } = await openConsultation()
     await toggle(root, 'Douleur')
     await toggle(root, 'Vision floue')
-    await type(root, 'Plaintes et symptômes', '  Gêne le soir  ')
+    expect(hasField(root, 'Plaintes et symptômes')).toBe(false)
     await choice(root, 'Porte actuellement des lunettes', 'Oui')
     await type(root, 'Depuis combien de temps', '2 ans')
     await choice(root, 'Ancienne correction disponible', 'Non')
@@ -83,7 +83,7 @@ describe('étape 1 : motif et lunettes', () => {
     ])
     expect(complaints.every((row) => ULID.test(row.id))).toBe(true)
     expect({ ...step.data, complaints: undefined }).toEqual({
-      symptoms: 'Gêne le soir',
+      symptoms: null,
       wears_glasses: true,
       glasses_duration: '2 ans',
       previous_correction_available: false,
@@ -418,12 +418,13 @@ describe('navigation et enregistrement groupé sur fiche unique', () => {
       },
     })
     const { root, unmount } = await openConsultation()
-    await type(root, 'Plaintes et symptômes', 'Texte')
+    await toggle(root, 'Douleur')
 
     await click(buttonByName(root, 'Enregistrer'))
 
     expect(patchCalls(api)).toHaveLength(1)
-    expect(field(root, 'Plaintes et symptômes').value).toBe('Texte')
+    expect(box(root, 'Douleur').checked).toBe(true)
+    expect(hasField(root, 'Plaintes et symptômes')).toBe(true)
     expect(textOf(root)).toContain('Ce texte est refusé par le serveur.')
     unmount()
   })
@@ -435,7 +436,7 @@ describe('navigation et enregistrement groupé sur fiche unique', () => {
     await click(buttonByName(root, 'Enregistrer'))
     expect(textOf(root)).toContain('Enregistré sur le serveur à 10h42')
 
-    await type(root, 'Plaintes et symptômes', 'Nouvelle saisie')
+    await toggle(root, 'Vision floue')
 
     expect(textOf(root)).not.toContain('Enregistré sur le serveur')
     expect(textOf(root)).toContain('1 rubrique modifiée non enregistrée.')
@@ -552,15 +553,15 @@ describe('étape 2 : antécédents', () => {
     unmount()
   })
 
-  it('valeurs, « Autre » précisé et commentaires : un groupe par ligne, dans l’ordre oculaire, médical, familial', async () => {
+  it('valeurs et « Autre » précisé : un groupe par ligne, dans l’ordre oculaire, médical, familial, sans champ commentaire vide', async () => {
     const api = stubConsultationApi()
     const { root, unmount } = await openConsultation()
     await toStepTwo(root)
+    expect(hasField(root, 'Commentaires sur les antécédents oculaires')).toBe(false)
     await toggle(group(root, 'Antécédents familiaux oculaires'), 'Autre')
     await type(root, 'Autre antécédent familial oculaire : précisez', 'Œil unique')
     await toggle(group(root, 'Antécédents familiaux oculaires'), 'Glaucome')
     await toggle(group(root, 'Antécédents oculaires'), 'Chirurgie')
-    await type(root, 'Commentaires sur les antécédents oculaires', ' Opéré en 2019 ')
 
     await click(buttonByName(root, 'Enregistrer'))
 
@@ -572,7 +573,7 @@ describe('étape 2 : antécédents', () => {
         id: expect.stringMatching(ULID),
         history_group: 'OCULAR_HISTORY',
         known_none: false,
-        comments: 'Opéré en 2019',
+        comments: null,
         terms: [{ id: expect.stringMatching(ULID), term_code: 'SURGERY', other_text: null }],
       },
       {
