@@ -41,11 +41,10 @@ const showReason = computed(() => mismatch.value || cleanText(model.value.reason
 </script>
 
 <template>
-  <div class="space-y-6">
+  <div class="space-y-4">
     <ClinicalHint>
-      Écart pupillaire objectif, en millimètres. Une case vide est « non mesuré ». Le total et les
-      écarts monoculaires sont saisis séparément : aucun n’est calculé à votre place. L’écart total
-      du ticket de l’autoréfracteur, saisi à l’étape « Réfraction », apparaît déjà ici.
+      Écart pupillaire objectif en millimètres (total et/ou monoculaire OD / OG). Une case vide est
+      « non mesuré » ; aucun écart n’est calculé à votre place.
     </ClinicalHint>
 
     <SectionCard flat>

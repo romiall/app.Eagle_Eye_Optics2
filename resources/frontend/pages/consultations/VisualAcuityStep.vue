@@ -30,6 +30,7 @@ import OpticalTable, {
   type OpticalMeasures,
 } from '@/components/clinical/OpticalTable.vue'
 import QuickChoices from '@/components/clinical/QuickChoices.vue'
+import AppButton from '@/components/ui/AppButton.vue'
 import {
   ACUITY_GROUPS,
   ACUITY_SLOTS,
@@ -228,10 +229,63 @@ function pickValue(group: AcuityGroup, value: string): void {
 function valueOf(group: AcuityGroup, correction: string, eye: AcuityEye): string {
   return model.value[slotKey(group, correction, eye)]?.value ?? ''
 }
+
+const copiedNotice = ref<{ groupKey: string; message: string } | null>(null)
+
+function allGroupsUseScale(scaleId: string): boolean {
+  return ACUITY_GROUPS.every((group) => groupScale(model.value, group.key) === scaleId)
+}
+
+/** Applique en un clic l'échelle choisie sur les 3 tableaux d'acuité (geste explicite, aucune conversion). */
+function applyScaleToAll(group: AcuityGroup): void {
+  const scaleId = usedScale(group)
+  if (scaleId === null) return
+  let next = model.value
+  for (const target of ACUITY_GROUPS) {
+    next = setGroupScale(next, target.key, scaleId)
+  }
+  model.value = next
+  const label = usedScaleOf(group)?.label ?? ''
+  copiedNotice.value = {
+    groupKey: group.key,
+    message:
+      label === ''
+        ? 'Échelle appliquée aux 3 tableaux.'
+        : `Échelle « ${label} » appliquée aux 3 tableaux.`,
+  }
+}
+
+function hasOdValues(group: AcuityGroup): boolean {
+  return group.corrections.some((correction) => valueOf(group, correction, 'OD').trim() !== '')
+}
+
+/** Copie explicite (uniquement sur clic) des valeurs OD vers OG dans le tableau courant. */
+function copyOdToOg(group: AcuityGroup): void {
+  let next = model.value
+  for (const correction of group.corrections) {
+    const odKey = slotKey(group, correction, 'OD')
+    const ogKey = slotKey(group, correction, 'OG')
+    const odCell = next[odKey]
+    if (odCell === undefined) continue
+    next = setAcuityValue(next, ogKey, odCell.value)
+    if (odCell.value.trim() !== '') {
+      const targetScale = odCell.scaleId ?? usedScale(group)
+      const ogCell = next[ogKey]
+      if (ogCell !== undefined && targetScale !== null) {
+        next = { ...next, [ogKey]: { ...ogCell, scaleId: targetScale } }
+      }
+    }
+  }
+  model.value = next
+  copiedNotice.value = {
+    groupKey: group.key,
+    message: `Valeurs OD copiées vers OG (${group.title}) : vérifiez OG avant d’enregistrer.`,
+  }
+}
 </script>
 
 <template>
-  <div class="space-y-8">
+  <div class="space-y-5">
     <ClinicalHint>
       Saisissez les valeurs lues, telles que l’échelle les donne. Une case vide est « non mesuré » ;
       « 0 » est une valeur. Aucune conversion entre échelles n’est faite. Les boutons proposent les
@@ -275,47 +329,81 @@ function valueOf(group: AcuityGroup, correction: string, eye: AcuityEye): string
         :errors="errorsOf(group)"
       >
         <template #intro>
-          <p v-if="scaleIsImposed(group)" class="text-sm text-muted">
-            Échelle utilisée :
-            <strong class="font-semibold text-ink">{{ soleScale?.label }}</strong>
-          </p>
-          <!-- Choix direct de l'échelle : un bouton radio par échelle active, jamais un menu déroulant. -->
-          <fieldset
-            v-else-if="scaleOptions(group).length > 0"
-            :id="CONTROL_IDS.acuityScale(group.key)"
-            tabindex="-1"
-            class="min-w-0"
-          >
-            <legend class="mb-1.5 p-0 text-sm leading-5 font-semibold text-ink">
-              {{ group.title }} : échelle utilisée
-            </legend>
-            <div class="flex flex-wrap gap-2">
-              <label
-                v-for="option in scaleOptions(group)"
-                :key="option.value"
-                :for="`${CONTROL_IDS.acuityScale(group.key)}-${option.value}`"
-                class="flex min-h-11 items-center gap-2 rounded-lg border border-line bg-surface px-3 py-1 text-base text-ink hover:border-primary has-checked:border-gold has-checked:bg-primary-soft has-checked:font-medium has-disabled:cursor-not-allowed has-disabled:bg-disabled"
+          <div class="flex flex-wrap items-end justify-between gap-2">
+            <div class="min-w-0 flex-1">
+              <p v-if="scaleIsImposed(group)" class="text-sm text-muted">
+                Échelle utilisée :
+                <strong class="font-semibold text-ink">{{ soleScale?.label }}</strong>
+              </p>
+              <!-- Choix direct de l'échelle : un bouton radio par échelle active, jamais un menu déroulant. -->
+              <fieldset
+                v-else-if="scaleOptions(group).length > 0"
+                :id="CONTROL_IDS.acuityScale(group.key)"
+                tabindex="-1"
+                class="min-w-0"
               >
-                <input
-                  :id="`${CONTROL_IDS.acuityScale(group.key)}-${option.value}`"
-                  type="radio"
-                  :name="CONTROL_IDS.acuityScale(group.key)"
-                  class="size-6 shrink-0 accent-primary"
-                  :checked="groupScale(model, group.key) === option.value"
-                  :disabled="props.disabled || !props.scalesReady"
-                  @change="chooseScale(group, option.value)"
-                />
-                <span>{{ option.label }}</span>
-              </label>
+                <legend class="mb-1.5 p-0 text-sm leading-5 font-semibold text-ink">
+                  {{ group.title }} : échelle utilisée
+                </legend>
+                <div class="flex flex-wrap gap-2">
+                  <label
+                    v-for="option in scaleOptions(group)"
+                    :key="option.value"
+                    :for="`${CONTROL_IDS.acuityScale(group.key)}-${option.value}`"
+                    class="flex min-h-11 items-center gap-2 rounded-lg border border-line bg-surface px-3 py-1 text-base text-ink hover:border-primary has-checked:border-gold has-checked:bg-primary-soft has-checked:font-medium has-disabled:cursor-not-allowed has-disabled:bg-disabled"
+                  >
+                    <input
+                      :id="`${CONTROL_IDS.acuityScale(group.key)}-${option.value}`"
+                      type="radio"
+                      :name="CONTROL_IDS.acuityScale(group.key)"
+                      class="size-6 shrink-0 accent-primary"
+                      :checked="groupScale(model, group.key) === option.value"
+                      :disabled="props.disabled || !props.scalesReady"
+                      @change="chooseScale(group, option.value)"
+                    />
+                    <span>{{ option.label }}</span>
+                  </label>
+                </div>
+                <p
+                  v-if="props.errors[CONTROL_IDS.acuityScale(group.key)]"
+                  class="mt-1.5 flex items-start gap-1.5 text-sm leading-5 font-medium text-danger"
+                >
+                  <span aria-hidden="true" class="shrink-0">⚠ </span
+                  ><span>{{ props.errors[CONTROL_IDS.acuityScale(group.key)] }}</span>
+                </p>
+              </fieldset>
             </div>
-            <p
-              v-if="props.errors[CONTROL_IDS.acuityScale(group.key)]"
-              class="mt-1.5 flex items-start gap-1.5 text-sm leading-5 font-medium text-danger"
-            >
-              <span aria-hidden="true" class="shrink-0">⚠ </span
-              ><span>{{ props.errors[CONTROL_IDS.acuityScale(group.key)] }}</span>
-            </p>
-          </fieldset>
+            <div v-if="!props.disabled" class="flex flex-wrap items-center gap-2">
+              <AppButton
+                v-if="
+                  activeScales.length > 1 &&
+                  usedScale(group) !== null &&
+                  !allGroupsUseScale(usedScale(group)!)
+                "
+                variant="ghost"
+                :accessible-name="`Appliquer l’échelle choisie pour ${group.title} aux 3 tableaux`"
+                @click="applyScaleToAll(group)"
+              >
+                Appliquer aux 3 tableaux
+              </AppButton>
+              <AppButton
+                v-if="hasOdValues(group)"
+                variant="ghost"
+                :accessible-name="`Copier les valeurs OD vers OG pour ${group.title}`"
+                @click="copyOdToOg(group)"
+              >
+                Copier OD → OG
+              </AppButton>
+            </div>
+          </div>
+          <p
+            v-if="copiedNotice?.groupKey === group.key"
+            role="status"
+            aria-live="polite"
+            class="text-sm font-medium text-primary"
+          >
+            <span aria-hidden="true">✓ </span>{{ copiedNotice.message }}
+          </p>
           <p
             v-if="mixed.has(group.key)"
             class="rounded-xl border border-warning bg-warning-soft p-3 text-sm font-medium text-ink"

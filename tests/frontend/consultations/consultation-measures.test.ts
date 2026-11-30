@@ -112,9 +112,10 @@ describe('étape 3 : acuité visuelle', () => {
     await goToStep(root, 3)
 
     expect(textOf(root)).toContain('Aucune échelle d’acuité n’est configurée pour ce cabinet')
-    // Aucune échelle à choisir : ni liste, ni bouton radio, ni valeur usuelle proposée.
+    // Aucune échelle à choisir : ni liste, ni bouton radio, ni valeur usuelle proposée dans la rubrique Acuité.
     expect(() => group(root, 'Acuité de loin : échelle utilisée')).toThrow()
-    expect(root.querySelectorAll('input[type="radio"]')).toHaveLength(0)
+    const acuitySection = root.querySelector('#section-VISUAL_ACUITY') as HTMLElement
+    expect(acuitySection.querySelectorAll('input[type="radio"]')).toHaveLength(0)
     unmount()
   })
 
@@ -373,7 +374,8 @@ describe('étape 3 : valeurs usuelles de l’acuité', () => {
     await goToStep(root, 3)
 
     expect(textOf(root)).not.toContain('Acuité de loin : échelle utilisée')
-    expect(root.querySelectorAll('input[type="radio"]')).toHaveLength(0)
+    const acuitySection = root.querySelector('#section-VISUAL_ACUITY') as HTMLElement
+    expect(acuitySection.querySelectorAll('input[type="radio"]')).toHaveLength(0)
     expect(textOf(root)).toContain('Échelle utilisée : Dixièmes (X/10) — DÉMONSTRATION')
     await type(root, 'Acuité de loin, sans correction, OD', '8/10')
     await click(buttonByName(root, 'Enregistrer'))
@@ -386,16 +388,17 @@ describe('étape 3 : valeurs usuelles de l’acuité', () => {
   })
 })
 
-describe('étape 4 : écart pupillaire du ticket de l’autoréfracteur', () => {
+describe('étape 4 et 5 : réfraction et centrage enregistrés d’un seul geste sur la fiche unique', () => {
   const stepOf = (call: { path: string } | undefined): string | undefined =>
     call?.path.split('/steps/')[1]
 
-  it('saisi sous le ticket, il est enregistré avec la réfraction : le centrage suit, sans repasser par l’étape 5', async () => {
+  it('saisis à la suite sur la fiche unique, réfraction puis centrage partent en un seul clic sur Enregistrer', async () => {
     const api = stubConsultationApi()
     const { root, unmount } = await openConsultation()
-    await goToStep(root, 4)
 
     expect(textOf(root)).toContain('reportez les valeurs moyennes (AVG)')
+    // Un seul champ dp-totale dans tout le DOM (aucun doublon d'identifiant).
+    expect(root.querySelectorAll('#dp-totale')).toHaveLength(1)
     await typeInto(root, 'mesure-AUTOREFRACTOR-OD-sphere', '-1,25')
     await type(root, 'Écart pupillaire total (mm)', '72')
     await click(buttonByName(root, 'Enregistrer'))
@@ -405,13 +408,13 @@ describe('étape 4 : écart pupillaire du ticket de l’autoréfracteur', () => 
     const centering = (calls[1]?.body?.['step'] as { data: Record<string, unknown> }).data
     expect(centering).toMatchObject({ pd_total: '72.00', pd_od: null, pd_og: null })
     expect(textOf(root)).toContain('Enregistré sur le serveur')
+    expect(field(root, 'Écart pupillaire total (mm)').value).toBe('72,00')
     unmount()
   })
 
   it('l’écart seul (réfraction inchangée) : seul le centrage est envoyé', async () => {
     const api = stubConsultationApi()
     const { root, unmount } = await openConsultation()
-    await goToStep(root, 4)
 
     await type(root, 'Écart pupillaire total (mm)', '65')
     await click(buttonByName(root, 'Enregistrer'))
@@ -420,47 +423,29 @@ describe('étape 4 : écart pupillaire du ticket de l’autoréfracteur', () => 
     unmount()
   })
 
-  it('« Suivant » enregistre la réfraction puis le centrage, et l’étape 5 montre l’écart déjà saisi', async () => {
+  it('un écart illisible est refusé avant tout envoi, sous son champ, sans envoyer la réfraction', async () => {
     const api = stubConsultationApi()
     const { root, unmount } = await openConsultation()
-    await goToStep(root, 4)
-
-    await typeInto(root, 'mesure-AUTOREFRACTOR-OG-sphere', '+0,50')
-    await type(root, 'Écart pupillaire total (mm)', '64')
-    await click(buttonByName(root, 'Suivant'))
-
-    expect(patchCalls(api).map((call) => stepOf(call))).toEqual(['REFRACTION', 'CENTERING'])
-    expect(root.querySelector('h2#consultation-etape')?.textContent).toContain('Étape 5 sur 7')
-    // L'étape reprend ce que le serveur a enregistré : forme canonique, virgule française.
-    expect(field(root, 'Écart pupillaire total (mm)').value).toBe('64,00')
-    unmount()
-  })
-
-  it('un écart illisible est refusé avant tout envoi, sous son champ, sans quitter l’étape', async () => {
-    const api = stubConsultationApi()
-    const { root, unmount } = await openConsultation()
-    await goToStep(root, 4)
 
     await typeInto(root, 'mesure-AUTOREFRACTOR-OD-sphere', '-1,00')
     await type(root, 'Écart pupillaire total (mm)', 'abc')
     await click(buttonByName(root, 'Enregistrer'))
 
     expect(patchCalls(api)).toHaveLength(0)
-    expect(root.querySelector('h2#consultation-etape')?.textContent).toContain('Étape 4 sur 7')
     expect(root.querySelector('[id="dp-totale"]')?.getAttribute('aria-invalid')).toBe('true')
     unmount()
   })
 
-  it('une autre saisie du centrage (écart OD) n’est jamais enregistrée à l’insu de la personne depuis la réfraction', async () => {
+  it('une saisie combinée réfraction + écart OD enregistre les deux rubriques modifiées en séquence', async () => {
     const api = stubConsultationApi()
     const { root, unmount } = await openConsultation()
-    await goToStep(root, 5)
     await type(root, 'Écart pupillaire OD (mm)', '31')
-    await goToStep(root, 4)
     await typeInto(root, 'mesure-AUTOREFRACTOR-OD-sphere', '-0,75')
     await click(buttonByName(root, 'Enregistrer'))
 
-    expect(patchCalls(api).map((call) => stepOf(call))).toEqual(['REFRACTION'])
+    const calls = patchCalls(api)
+    expect(calls.map((call) => stepOf(call))).toEqual(['REFRACTION', 'CENTERING'])
+    expect(calls.map((call) => call.body?.['expected_version'])).toEqual([1, 2])
     unmount()
   })
 })

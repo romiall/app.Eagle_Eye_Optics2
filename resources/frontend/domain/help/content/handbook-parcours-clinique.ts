@@ -269,7 +269,7 @@ export const TOPICS_PARCOURS_CLINIQUE: readonly HandbookTopic[] = [
     anyPermission: ['clinical.read'],
     audience: ['CLINICIAN', 'MANAGER'],
     intro:
-      'L’examen se fait en sept étapes enregistrées une à une sur le serveur, et un examen terminé ne s’efface plus : il se corrige par une nouvelle révision.',
+      'L’examen rassemble ses sept rubriques sur une seule fiche continue, enregistrée sur le serveur en un clic ; un examen terminé ne s’efface plus : il se corrige par une nouvelle révision.',
     blocks: [
       {
         kind: 'flow',
@@ -277,9 +277,12 @@ export const TOPICS_PARCOURS_CLINIQUE: readonly HandbookTopic[] = [
         stages: [
           {
             label: '1. Démarrer',
-            text: '« Nouvelle consultation », ou « Démarrer l’examen » dans « Aujourd’hui ».',
+            text: '« Nouvelle consultation », « Démarrer une consultation » sur la fiche patient, ou « Démarrer l’examen » dans « Aujourd’hui ».',
           },
-          { label: '2. Saisir', text: 'Sept étapes ; « Suivant » enregistre.' },
+          {
+            label: '2. Saisir',
+            text: 'Sept rubriques sur une page ; « Enregistrer » synchronise tout.',
+          },
           {
             label: '3. Terminer',
             text: 'La révision 1 est figée, l’examen passe en lecture seule.',
@@ -293,7 +296,7 @@ export const TOPICS_PARCOURS_CLINIQUE: readonly HandbookTopic[] = [
         title: 'Démarrer l’examen',
         items: [
           'Cliquez sur « Nouvelle consultation » (accueil ou écran « Consultations ») : choisissez le patient qui attend dans « Dans la file du jour », ou cherchez-le dans « Un autre patient », puis cliquez sur « Démarrer l’examen ».',
-          'Un patient qui n’est pas encore dans la file : « Enregistrer l’arrivée et démarrer l’examen » enregistre son arrivée (motif « Examen de vue »), puis démarre l’examen.',
+          'Depuis la fiche d’un patient, cliquez directement sur « Démarrer une consultation », ou sur « Enregistrer et démarrer la consultation » lors de la création d’un nouveau patient.',
           'Autre chemin : ouvrez « Aujourd’hui » et, sur la carte du patient arrivé, cliquez sur « Démarrer l’examen ».',
           'Vérifiez le nom du patient dans l’en-tête de la consultation avant de saisir.',
           'Examen commencé : « Reprendre l’examen ». Examen terminé : « Consulter l’examen ». L’écran « Consultations » liste tous les examens.',
@@ -301,8 +304,8 @@ export const TOPICS_PARCOURS_CLINIQUE: readonly HandbookTopic[] = [
       },
       {
         kind: 'table',
-        title: 'Les sept étapes',
-        head: ['Étape', 'Ce que vous notez, ce qu’il faut savoir'],
+        title: 'Les sept rubriques de la fiche',
+        head: ['Rubrique', 'Ce que vous notez, ce qu’il faut savoir'],
         rows: [
           [
             '« Motif et lunettes »',
@@ -310,36 +313,36 @@ export const TOPICS_PARCOURS_CLINIQUE: readonly HandbookTopic[] = [
           ],
           [
             '« Antécédents »',
-            'Trois groupes. « Aucun connu » est un vrai choix ; un groupe sans case cochée reste « non renseigné ».',
+            'Trois groupes côte à côte et bouton « Tout marquer : Aucun connu (RAS) ». Un groupe laissé vide reste « non renseigné ».',
           ],
           [
             '« Acuité visuelle »',
-            'Valeur lue pour OD (œil droit), OG (œil gauche) et OU (les deux yeux), avec l’échelle de chaque groupe ; des boutons proposent les valeurs usuelles. Case vide : « non mesuré ».',
+            'Valeur lue pour OD (œil droit), OG (œil gauche) et OU (les deux yeux), avec l’échelle de chaque groupe ; valeurs usuelles et copie OD → OG en un clic. Case vide : « non mesuré ».',
           ],
           [
             '« Réfraction »',
-            '« Autoréfracteur », « Réfraction objective » et « Réfraction subjective » : trois mesures séparées (sphère, cylindre, axe). L’« Écart pupillaire total (mm) » du ticket se saisit sous l’autoréfracteur.',
+            '« Autoréfracteur », « Réfraction objective » (repliée si vide) et « Réfraction subjective » : trois mesures séparées, reprise explicite de l’autoréfracteur et réglages rapides ±0,25.',
           ],
           [
             '« Centrage »',
-            'Écarts pupillaires en millimètres : l’écart total saisi à la réfraction y apparaît déjà. La somme OD + OG est proposée, vous la reportez vous-même.',
+            'Écarts pupillaires en millimètres juste sous la réfraction. La somme OD + OG est proposée, vous la reportez vous-même.',
           ],
           [
             '« Médicaments »',
-            'Jusqu’à 20 médicaments en texte libre ; « Nom du médicament » et « Forme » obligatoires. Aucune vente ni sortie de stock n’est créée.',
+            'Jusqu’à 20 médicaments en texte libre avec choix rapides de posologie, fréquence et durée ; « Nom du médicament » et « Forme » obligatoires. Aucune vente ni sortie de stock n’est créée.',
           ],
           [
             '« Conclusion et orientation »',
-            '« Conclusion » et « Orientation vers un ophtalmologiste ». Avec Oui, le « Niveau d’urgence » est obligatoire.',
+            '« Conclusion » (avec formules fréquentes) et « Orientation vers un ophtalmologiste ». Avec Oui, le « Niveau d’urgence » est obligatoire.',
           ],
         ],
       },
       {
         kind: 'steps',
-        title: 'Saisir une étape',
+        title: 'Saisir et enregistrer la consultation',
         items: [
-          'Remplissez l’étape, puis cliquez sur « Suivant » : elle s’enregistre, avec l’heure et « Enregistré sur le serveur ».',
-          '« Enregistrer » garde l’étape sans avancer ; « Précédent » revient en arrière. Une étape modifiée porte « non enregistrée » jusqu’à son enregistrement.',
+          'Remplissez les rubriques voulues en faisant défiler la page ou en cliquant sur le sommaire latéral.',
+          'Cliquez sur « Enregistrer » (ou appuyez sur Ctrl+S) : seules les rubriques modifiées sont envoyées au serveur, qui confirme avec l’heure et « Enregistré sur le serveur ».',
           'Une rubrique laissée vide reste « non renseignée » : ce n’est ni « Non », ni « Aucun connu », ni zéro.',
           '« Enregistrement non confirmé » ? Cliquez sur « Réessayer l’enregistrement » : la même saisie repart, sans doublon.',
         ],
@@ -348,7 +351,7 @@ export const TOPICS_PARCOURS_CLINIQUE: readonly HandbookTopic[] = [
         kind: 'steps',
         title: 'Terminer l’examen',
         items: [
-          'Une fois les étapes enregistrées, cliquez sur « Terminer l’examen ». La fenêtre liste les « Rubriques non renseignées ».',
+          'Cliquez sur « Enregistrer et terminer » (ou « Enregistrer » puis « Terminer l’examen »). La fenêtre liste les « Rubriques non renseignées ».',
           'S’il manque le motif ou les plaintes, ou la conclusion, la « Justification d’absence » devient obligatoire.',
           'Confirmez : « Examen terminé » s’affiche, la révision 1 est figée et la visite passe « Terminé ».',
           'Pour le règlement, cliquez sur « Transmettre à la caisse » (comptes qui facturent) : la facture s’ouvre avec le patient et la visite déjà choisis. Sinon, la caissière clique sur « Créer une facture » depuis « Aujourd’hui ».',
@@ -359,9 +362,9 @@ export const TOPICS_PARCOURS_CLINIQUE: readonly HandbookTopic[] = [
         title: 'Corriger un examen terminé',
         items: [
           'Cliquez sur « Corriger l’examen » : « Correction en cours » s’affiche.',
-          'Modifiez les étapes. « Suivant » change d’étape sans rien enregistrer.',
+          'Modifiez directement les rubriques concernées sur la fiche.',
           'Écrivez le motif dans « Pourquoi corrigez-vous cet examen ? » (3 caractères au moins), puis cliquez sur « Enregistrer la correction ».',
-          'Les étapes modifiées partent ensemble dans une nouvelle révision. « Abandonner la correction » annule tout.',
+          'Les rubriques modifiées partent ensemble dans une nouvelle révision. « Abandonner la correction » annule tout.',
         ],
       },
       {

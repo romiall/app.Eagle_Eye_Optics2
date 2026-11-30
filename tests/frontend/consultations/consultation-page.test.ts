@@ -418,11 +418,15 @@ describe('droits et module', () => {
     expect(controls.every((control) => control.disabled)).toBe(true)
     expect(buttonByName(root, 'Enregistrer')).toBeNull()
     expect(root.querySelector('button[type="submit"]')).toBeNull()
-    expect(textOf(root)).not.toContain('« Suivant » enregistre')
+    expect(buttonByName(root, 'Suivant')).toBeNull()
+    expect(buttonByName(root, 'Précédent')).toBeNull()
 
-    // La lecture seule se parcourt : Suivant ne fait que passer à l'étape suivante, sans rien envoyer.
-    await click(buttonByName(root, 'Suivant'))
-    expect(root.querySelector('h2#consultation-etape')?.textContent).toContain('Étape 2 sur 7')
+    // La lecture seule affiche toutes les rubriques sur la page et le sommaire saute à chacune sans rien envoyer.
+    const navButtons = [
+      ...root.querySelectorAll('nav[aria-label="Étapes de la consultation"] button'),
+    ]
+    await click(navButtons[1] ?? null)
+    expect(root.querySelector('#section-HISTORIES h2')?.textContent).toContain('Étape 2 sur 7')
     expect(patchCalls(api)).toHaveLength(0)
     unmount()
   })
@@ -587,19 +591,14 @@ describe('droits et module', () => {
     unknown.unmount()
   })
 
-  it('le professionnel (CLINICIAN) voit les boutons Précédent, Enregistrer et Suivant', async () => {
+  it('le professionnel (CLINICIAN) voit les sept rubriques sur une page et le bouton Enregistrer, sans Suivant ni Précédent', async () => {
     stubConsultationApi({ permissions: CLINICIAN })
     const { root, unmount } = await openConsultation()
 
-    // Hors boutons d'aide à la saisie (symptômes courants), que les groupes `role="group"` portent.
-    const labels = [...root.querySelectorAll('main form button')]
-      .filter((button) => button.closest('[role="group"]') === null)
-      .map((button) => button.textContent?.replace(/\s+/g, ' ').trim())
-    expect(labels).toEqual(['Précédent', 'Enregistrer', 'Suivant'])
-    expect((buttonByName(root, 'Précédent') as HTMLButtonElement).disabled).toBe(true)
-    expect(textOf(root)).toContain(
-      '« Suivant » enregistre l’étape sur le serveur avant de passer à la suivante.',
-    )
+    expect(root.querySelectorAll('main form > section[id^="section-"]')).toHaveLength(7)
+    expect(buttonByName(root, 'Enregistrer')).not.toBeNull()
+    expect(buttonByName(root, 'Précédent')).toBeNull()
+    expect(buttonByName(root, 'Suivant')).toBeNull()
     unmount()
   })
 
@@ -615,12 +614,32 @@ describe('droits et module', () => {
       expect(button.textContent?.trim() ?? '', button.outerHTML).not.toBe('')
     }
     for (const label of root.querySelectorAll<HTMLLabelElement>('main fieldset label')) {
-      expect(label.className, label.outerHTML).toContain('min-h-11')
+      if (label.querySelector('input[type="checkbox"], input[type="radio"]') !== null) {
+        expect(label.className, label.outerHTML).toContain('min-h-11')
+      }
     }
-    for (const input of root.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>(
-      'main form input, main form textarea',
-    )) {
-      expect(input.labels?.length, input.outerHTML).toBe(1)
+    const labelsByFor = new Map<string, number>()
+    for (const label of root.querySelectorAll<HTMLLabelElement>('main form label[for]')) {
+      const target = label.getAttribute('for')
+      if (target) labelsByFor.set(target, (labelsByFor.get(target) ?? 0) + 1)
+    }
+    for (const input of root.querySelectorAll<
+      HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement
+    >('main form input, main form textarea, main form select')) {
+      const labelCount =
+        (input.id ? (labelsByFor.get(input.id) ?? 0) : 0) +
+        (input.closest('label') !== null && input.closest('label')?.getAttribute('for') !== input.id
+          ? 1
+          : 0)
+      if (
+        input instanceof HTMLInputElement &&
+        (input.type === 'checkbox' || input.type === 'radio')
+      ) {
+        expect(labelCount, input.id).toBe(1)
+      } else {
+        expect(input.className, input.id).toContain('min-h-11')
+        expect(labelCount, input.id).toBe(1)
+      }
     }
     unmount()
   })

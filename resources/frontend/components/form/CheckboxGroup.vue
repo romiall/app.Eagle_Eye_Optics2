@@ -25,9 +25,17 @@ const props = withDefaults(
     error?: string | null
     disabled?: boolean
     controlId?: string | undefined
+    /** Nombre de colonnes sur ordinateur (2 par défaut, 1 dans les cartes étroites, 3 pour les longues listes). */
+    columns?: 1 | 2 | 3
   }>(),
-  { hint: undefined, error: null, disabled: false, controlId: undefined },
+  { hint: undefined, error: null, disabled: false, controlId: undefined, columns: 2 },
 )
+
+const gridClass = computed(() => {
+  if (props.columns === 1) return 'grid gap-2'
+  if (props.columns === 3) return 'grid gap-2 sm:grid-cols-2 lg:grid-cols-3'
+  return 'grid gap-2 sm:grid-cols-2'
+})
 
 const emit = defineEmits<{ 'update:modelValue': [value: string[]] }>()
 
@@ -54,7 +62,7 @@ function toggle(option: CheckboxOption, checked: boolean): void {
 <template>
   <fieldset :id="id" tabindex="-1" :aria-describedby="describedBy" class="min-w-0">
     <legend class="mb-1.5 p-0 text-sm leading-5 font-semibold text-ink">{{ props.legend }}</legend>
-    <ul class="grid gap-2 sm:grid-cols-2">
+    <ul :class="gridClass">
       <li v-for="option in props.options" :key="option.value">
         <label
           :for="boxId(option)"

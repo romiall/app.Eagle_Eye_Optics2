@@ -191,7 +191,7 @@ export const TOPICS_GUIDES_PROFILS: readonly HandbookTopic[] = [
         title: 'Vos gestes les plus fréquents',
         items: [
           'Démarrer : « Nouvelle consultation » (accueil) ou « Démarrer l’examen » dans « Aujourd’hui ». Ensuite « Reprendre l’examen » (examen commencé) ou « Consulter l’examen » (examen terminé).',
-          'Saisir et terminer : « Suivant » enregistre l’étape et avance, « Enregistrer » la garde sans avancer. À la fin : « Terminer l’examen ».',
+          'Saisir et terminer : toutes les rubriques s’affichent sur une seule page ; « Enregistrer » (ou Ctrl+S) enregistre d’un coup les rubriques modifiées, « Enregistrer et terminer » ou « Terminer l’examen » clôt l’examen.',
           'Prescrire : « Prescription optique », « Nouvelle prescription », « Enregistrer le brouillon », puis « Valider la prescription ». Une version validée ne change plus : « Créer une nouvelle version ».',
           'Imprimer : « Aperçu de la prescription » (version validée), « Aperçu de l’ordonnance de médicaments » ou « Aperçu de la lettre d’orientation », puis « Imprimer ».',
           'Corriger un examen terminé : « Corriger l’examen », avec son motif. Prévoir le retour du patient : « Programmer un contrôle ».',
@@ -222,7 +222,7 @@ export const TOPICS_GUIDES_PROFILS: readonly HandbookTopic[] = [
         title: 'Les erreurs classiques',
         items: [
           'Oublier « Terminer l’examen » : la visite reste « En consultation » et les documents de l’examen ne s’impriment pas.',
-          'Quitter une étape sans l’enregistrer : elle porte la mention « non enregistrée » tant que vous n’avez pas cliqué sur « Suivant » ou « Enregistrer ».',
+          'Quitter la fiche sans l’enregistrer : chaque rubrique modifiée porte la mention « non enregistrée » tant que vous n’avez pas cliqué sur « Enregistrer ».',
           'Confondre « Non renseigné », « Non » et « Aucun connu » : une rubrique laissée vide reste non renseignée, ce n’est ni un « Non » ni un zéro.',
           'Convertir une mesure avant de la saisir : notez la valeur telle qu’elle est lue. L’application ne convertit rien.',
         ],

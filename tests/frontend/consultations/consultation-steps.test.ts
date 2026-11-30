@@ -45,12 +45,6 @@ async function goToStep(root: HTMLElement, position: number): Promise<void> {
   await click([...stepper.querySelectorAll('button')][position - 1] ?? null)
 }
 
-function stepTitle(root: HTMLElement): string {
-  return (root.querySelector('h2#consultation-etape')?.textContent ?? '')
-    .replace(/\s+/g, ' ')
-    .trim()
-}
-
 describe('étape 1 : motif et lunettes', () => {
   it('Enregistrer envoie la rubrique complète avec la version lue et une clé d’idempotence, puis dit « Enregistré sur le serveur à 10h42 »', async () => {
     const api = stubConsultationApi()
@@ -62,7 +56,7 @@ describe('étape 1 : motif et lunettes', () => {
     await type(root, 'Depuis combien de temps', '2 ans')
     await choice(root, 'Ancienne correction disponible', 'Non')
 
-    expect(textOf(root)).toContain('Modifications non enregistrées sur cette étape.')
+    expect(textOf(root)).toContain('1 rubrique modifiée non enregistrée.')
     expect(textOf(root)).not.toContain('Enregistré sur le serveur')
 
     await click(buttonByName(root, 'Enregistrer'))
@@ -101,7 +95,7 @@ describe('étape 1 : motif et lunettes', () => {
     expect(text).toContain('Enregistré sur le serveur à 10h42')
     expect(text).not.toContain('Enregistré sur ce poste')
     expect(text).not.toContain('Synchronisé')
-    expect(text).not.toContain('Modifications non enregistrées')
+    expect(text).not.toContain('non enregistrée')
     expect(
       textOf(root.querySelector('[aria-label="Patient et consultation"]') as HTMLElement),
     ).toContain('En cours')
@@ -115,7 +109,7 @@ describe('étape 1 : motif et lunettes', () => {
     await click(buttonByName(root, 'Enregistrer'))
 
     expect(patchCalls(api)).toHaveLength(0)
-    expect(textOf(root)).toContain('Aucune modification à enregistrer sur cette étape.')
+    expect(textOf(root)).toContain('Aucune modification à enregistrer.')
     expect(textOf(root)).not.toContain('Enregistré sur le serveur')
     unmount()
   })
@@ -315,16 +309,11 @@ describe('étape 1 : motif et lunettes', () => {
     ;(buttonByName(root, 'Enregistrer') as HTMLButtonElement).click()
     await flushPromises()
 
-    const bar = [...root.querySelectorAll('main form button')].filter(
-      (button) => button.closest('[role="group"]') === null,
-    )
-    expect(
-      bar.map((button) => [button.textContent?.trim(), (button as HTMLButtonElement).disabled]),
-    ).toEqual([
-      ['Précédent', true],
-      ['Enregistrement en cours…', true],
-      ['Suivant', true],
-    ])
+    const saveButton = root.querySelector('#consultation-enregistrer') as HTMLButtonElement
+    expect(saveButton.textContent?.trim()).toBe('Enregistrement en cours…')
+    expect(saveButton.disabled).toBe(true)
+    const finishAndSave = buttonByName(root, 'Enregistrer et terminer') as HTMLButtonElement
+    expect(finishAndSave.disabled).toBe(true)
     // Les boutons de symptômes courants sont désactivés comme le reste de la saisie.
     const chips = [...root.querySelectorAll('main form [role="group"] button')]
     expect(chips.length).toBeGreaterThan(0)
@@ -350,18 +339,15 @@ describe('étape 1 : motif et lunettes', () => {
   })
 })
 
-describe('navigation entre les étapes', () => {
-  it('« Suivant » enregistre l’étape puis avance ; le titre de l’étape prend le focus et l’étape courante est annoncée', async () => {
+describe('navigation et enregistrement groupé sur fiche unique', () => {
+  it('le sommaire latéral saute à une rubrique, focalise son titre et annonce la rubrique choisie', async () => {
     const api = stubConsultationApi()
     const { root, unmount } = await openConsultation()
-    await toggle(root, 'Douleur')
 
-    await click(buttonByName(root, 'Suivant'))
+    await goToStep(root, 2)
 
-    expect(patchCalls(api)).toHaveLength(1)
-    expect(patchCalls(api)[0]?.path).toContain('/steps/ANAMNESIS')
-    expect(stepTitle(root)).toBe('Étape 2 sur 7 : Antécédents')
-    expect(document.activeElement?.id).toBe('consultation-etape')
+    expect(patchCalls(api)).toHaveLength(0)
+    expect(document.activeElement?.id).toBe('titre-etape-HISTORIES')
     expect(
       [...root.querySelectorAll('[role="status"].sr-only')].map((element) =>
         element.textContent?.trim(),
@@ -371,36 +357,52 @@ describe('navigation entre les étapes', () => {
       'nav[aria-label="Étapes de la consultation"] [aria-current="step"]',
     )
     expect(current?.textContent).toContain('Antécédents')
+    unmount()
+  })
+
+  it('une validation en erreur dans une rubrique bloque tout l’envoi groupé avant la moindre requête', async () => {
+    const api = stubConsultationApi()
+    const { root, unmount } = await openConsultation()
+    await toggle(root, 'Douleur')
+    await toggle(group(root, 'Antécédents médicaux'), 'Autre')
+
+    await click(buttonByName(root, 'Enregistrer'))
+
+    expect(patchCalls(api)).toHaveLength(0)
+    expect(textOf(root)).toContain('Antécédents médicaux : précisez la valeur « Autre ».')
+    unmount()
+  })
+
+  it('saisir dans plusieurs rubriques puis cliquer « Enregistrer » n’envoie que les rubriques modifiées, avec version incrémentée et clés distinctes', async () => {
+    const api = stubConsultationApi()
+    const { root, unmount } = await openConsultation()
+
+    await toggle(root, 'Douleur')
+    await toggle(root, 'Diabète')
+    await type(root, 'Conclusion', 'Contrôle dans un an')
+
+    const stepper = root.querySelector('nav[aria-label="Étapes de la consultation"]') as HTMLElement
+    expect(textOf(stepper)).toContain('1.Motif et lunettes● non enregistrée')
+    expect(textOf(stepper)).toContain('2.Antécédents● non enregistrée')
+    expect(textOf(stepper)).toContain('7.Conclusion et orientation● non enregistrée')
+    expect(textOf(root)).toContain('3 rubriques modifiées non enregistrées.')
+
+    await click(buttonByName(root, 'Enregistrer'))
+
+    const calls = patchCalls(api)
+    expect(calls.map((call) => call.path.split('/').pop())).toEqual([
+      'ANAMNESIS',
+      'HISTORIES',
+      'CONCLUSION',
+    ])
+    expect(calls.map((call) => call.body?.['expected_version'])).toEqual([1, 2, 3])
+    expect(new Set(calls.map((call) => call.headers['Idempotency-Key'])).size).toBe(3)
+    expect(api.server.version).toBe(4)
     expect(textOf(root)).toContain('Enregistré sur le serveur à 10h42')
     unmount()
   })
 
-  it('« Suivant » sans modification avance sans rien envoyer', async () => {
-    const api = stubConsultationApi()
-    const { root, unmount } = await openConsultation()
-
-    await click(buttonByName(root, 'Suivant'))
-
-    expect(patchCalls(api)).toHaveLength(0)
-    expect(stepTitle(root)).toBe('Étape 2 sur 7 : Antécédents')
-    expect(textOf(root)).not.toContain('Enregistré sur le serveur')
-    unmount()
-  })
-
-  it('« Suivant » valide d’abord : une étape refusée par les règles n’avance pas et n’envoie rien', async () => {
-    const api = stubConsultationApi()
-    const { root, unmount } = await openConsultation()
-    await toggle(root, 'Autre')
-
-    await click(buttonByName(root, 'Suivant'))
-
-    expect(patchCalls(api)).toHaveLength(0)
-    expect(stepTitle(root)).toBe('Étape 1 sur 7 : Motif et lunettes')
-    expect(textOf(root)).toContain('Motif : précisez la valeur « Autre ».')
-    unmount()
-  })
-
-  it('« Suivant » n’avance pas si le serveur refuse l’enregistrement (la saisie reste)', async () => {
+  it('un refus 422 du serveur conserve toute la saisie sur la fiche unique', async () => {
     const api = stubConsultationApi({
       handlers: {
         save: () =>
@@ -418,61 +420,11 @@ describe('navigation entre les étapes', () => {
     const { root, unmount } = await openConsultation()
     await type(root, 'Plaintes et symptômes', 'Texte')
 
-    await click(buttonByName(root, 'Suivant'))
-
-    expect(patchCalls(api)).toHaveLength(1)
-    expect(stepTitle(root)).toBe('Étape 1 sur 7 : Motif et lunettes')
-    expect(field(root, 'Plaintes et symptômes').value).toBe('Texte')
-    expect(textOf(root)).toContain('Ce texte est refusé par le serveur.')
-    unmount()
-  })
-
-  it('« Précédent » et le choix d’une étape ne perdent aucune saisie, même non enregistrée', async () => {
-    const api = stubConsultationApi()
-    const { root, unmount } = await openConsultation()
-    await type(root, 'Plaintes et symptômes', 'Texte non enregistré')
-    await click(buttonByName(root, 'Suivant')) // enregistre, passe aux antécédents
-    await toggle(root, 'Diabète')
-    await type(root, 'Commentaires sur les antécédents médicaux', 'Suivi en cours')
-
-    await click(buttonByName(root, 'Précédent'))
-    expect(stepTitle(root)).toBe('Étape 1 sur 7 : Motif et lunettes')
-    expect(field(root, 'Plaintes et symptômes').value).toBe('Texte non enregistré')
-    expect(patchCalls(api)).toHaveLength(1)
-
-    // L'étape 2, non enregistrée, est signalée dans la liste des étapes et garde sa saisie.
-    const stepper = root.querySelector('nav[aria-label="Étapes de la consultation"]') as HTMLElement
-    expect(textOf(stepper)).toContain('2.Antécédents● non enregistrée')
-    const buttons = [...stepper.querySelectorAll('button')]
-    await click(buttons[1] ?? null)
-    expect(stepTitle(root)).toBe('Étape 2 sur 7 : Antécédents')
-    expect(box(root, 'Diabète').checked).toBe(true)
-    expect(field(root, 'Commentaires sur les antécédents médicaux').value).toBe('Suivi en cours')
-    unmount()
-  })
-
-  it('trois enregistrements successifs : chaque envoi porte la version renvoyée par le précédent et sa propre clé', async () => {
-    const api = stubConsultationApi()
-    const { root, unmount } = await openConsultation()
-
-    await toggle(root, 'Douleur')
-    await click(buttonByName(root, 'Suivant'))
-    await toggle(root, 'Diabète')
-    await click(buttonByName(root, 'Suivant'))
-    await goToStep(root, 7)
-    await type(root, 'Conclusion', 'Contrôle dans un an')
     await click(buttonByName(root, 'Enregistrer'))
 
-    const calls = patchCalls(api)
-    expect(calls.map((call) => call.path.split('/').pop())).toEqual([
-      'ANAMNESIS',
-      'HISTORIES',
-      'CONCLUSION',
-    ])
-    expect(calls.map((call) => call.body?.['expected_version'])).toEqual([1, 2, 3])
-    expect(new Set(calls.map((call) => call.headers['Idempotency-Key'])).size).toBe(3)
-    expect(api.server.version).toBe(4)
-    expect(textOf(root)).toContain('Enregistré sur le serveur à 10h42')
+    expect(patchCalls(api)).toHaveLength(1)
+    expect(field(root, 'Plaintes et symptômes').value).toBe('Texte')
+    expect(textOf(root)).toContain('Ce texte est refusé par le serveur.')
     unmount()
   })
 
@@ -486,14 +438,14 @@ describe('navigation entre les étapes', () => {
     await type(root, 'Plaintes et symptômes', 'Nouvelle saisie')
 
     expect(textOf(root)).not.toContain('Enregistré sur le serveur')
-    expect(textOf(root)).toContain('Modifications non enregistrées sur cette étape.')
+    expect(textOf(root)).toContain('1 rubrique modifiée non enregistrée.')
     unmount()
   })
 })
 
 describe('étape 2 : antécédents', () => {
   async function toStepTwo(root: HTMLElement): Promise<void> {
-    await click(buttonByName(root, 'Suivant'))
+    await goToStep(root, 2)
   }
 
   it('trois groupes, tous « non renseignés » au départ, avec leurs libellés du référentiel', async () => {
@@ -734,16 +686,17 @@ describe('étape 7 : conclusion et orientation', () => {
     await goToStep(root, 7)
   }
 
-  it('dernière étape : Enregistrer, jamais « Suivant » ; un brouillon ne propose pas encore « Terminer »', async () => {
+  it('dernière rubrique sur la fiche unique : Enregistrer sans « Suivant » ; un brouillon vierge ne propose pas « Terminer »', async () => {
     stubConsultationApi()
     const { root, unmount } = await openConsultation()
     await toStepThree(root)
 
-    expect(stepTitle(root)).toBe('Étape 7 sur 7 : Conclusion et orientation')
-    const labels = [...root.querySelectorAll('main form button')].map((button) =>
-      button.textContent?.trim(),
-    )
-    expect(labels).toEqual(['Précédent', 'Enregistrer'])
+    expect(
+      root.querySelector('#titre-etape-CONCLUSION')?.textContent?.replace(/\s+/g, ' ').trim(),
+    ).toBe('Étape 7 sur 7 : Conclusion et orientation')
+    expect(buttonByName(root, 'Enregistrer')).not.toBeNull()
+    expect(buttonByName(root, 'Suivant')).toBeNull()
+    expect(buttonByName(root, 'Précédent')).toBeNull()
     expect(buttonByName(root, /termin/i)).toBeNull()
     unmount()
   })

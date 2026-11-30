@@ -233,6 +233,11 @@ function openCopy(): void {
   copyOpen.value = true
 }
 
+function startNewFromRefraction(): void {
+  editor.startNew()
+  openCopy()
+}
+
 function confirmCopy(): void {
   const stage = REFRACTION_STAGES.find((candidate) => candidate === copyStage.value)
   if (stage === undefined) {
@@ -421,9 +426,15 @@ function confirmCopyCentering(): void {
           <StateMessage v-if="list.length === 0" state="empty" title="Aucune prescription">
             Aucune prescription optique n’est enregistrée pour cette consultation.
             <template v-if="canWrite" #action>
-              <AppButton variant="primary" @click="editor.startNew"
-                ><AppIcon name="plus" :size="18" />Nouvelle prescription</AppButton
-              >
+              <div class="flex flex-wrap gap-3">
+                <AppButton variant="primary" @click="editor.startNew"
+                  ><AppIcon name="plus" :size="18" />Nouvelle prescription</AppButton
+                >
+                <AppButton v-if="hasMeasures" variant="secondary" @click="startNewFromRefraction"
+                  ><AppIcon name="glasses" :size="18" />Nouvelle prescription depuis la
+                  réfraction…</AppButton
+                >
+              </div>
             </template>
           </StateMessage>
 

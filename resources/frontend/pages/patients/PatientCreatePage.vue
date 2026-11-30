@@ -22,7 +22,7 @@ import { clinicTimeZone } from '@/app/clinicTime'
 import type { MutationOutcome } from '@/app/services/mutations'
 import { searchPatients } from '@/app/services/patients'
 import { useMutation } from '@/app/services/useMutation'
-import { can, revalidateSession } from '@/app/session'
+import { can, enabledModules, revalidateSession, session } from '@/app/session'
 import { useUnsavedChangesGuard } from '@/app/unsavedChanges'
 import ConfirmDialog from '@/components/feedback/ConfirmDialog.vue'
 import ErrorSummary from '@/components/feedback/ErrorSummary.vue'
@@ -34,12 +34,20 @@ import AppButton from '@/components/ui/AppButton.vue'
 import AppIcon from '@/components/ui/AppIcon.vue'
 import LinkButton from '@/components/ui/LinkButton.vue'
 import {
+  buildStartConsultationPayload,
+  currentInstant as clinicalCurrentInstant,
+} from '@/domain/clinical/payload'
+import {
   type DuplicateReport,
   duplicateQueries,
   mergeSuggestions,
 } from '@/domain/patients/duplicates'
 import { blankPatientForm, isBlankForm, type PatientIdentity } from '@/domain/patients/form'
 import { buildCreatePatientPayload } from '@/domain/patients/payload'
+import {
+  buildRegisterVisitPayload,
+  currentInstant as visitCurrentInstant,
+} from '@/domain/patients/visits'
 import { isUlid } from '@/domain/values/ulid'
 
 import { takeCreatePatientPrefill } from './createPrefill'
@@ -57,6 +65,8 @@ type Confirmation =
 
 const router = useRouter()
 const mutation = useMutation()
+const visitMutation = useMutation()
+const consultationMutation = useMutation()
 const { state, saveState, recordedAt, failureMessage } = mutation
 const prefill = takeCreatePatientPrefill()
 const initialForm = blankPatientForm()
@@ -78,19 +88,32 @@ const { form, summary, summaryBox, errors, validate, applyServerFailure } = useP
 
 const checking = ref(false)
 const saved = ref(false)
+const wantStartConsultation = ref(false)
+const startingConsultation = ref(false)
 /** Fiche enregistrée SUR ce poste (poste préparé, serveur non joint) : son identifiant ouvre la fiche sans le serveur. */
 const localPatientId = ref<string | null>(null)
 const confirmation = ref<Confirmation | null>(null)
 /** Ressemblance déjà confirmée pour cette identité : pas de seconde confirmation à l'envoi suivant. */
 let acknowledged: string | null = null
 
-const busy = computed(() => checking.value || state.value === 'saving')
+const busy = computed(
+  () => checking.value || state.value === 'saving' || startingConsultation.value,
+)
 const dirty = computed(() => !saved.value && !isBlankForm(form.value))
 useUnsavedChangesGuard(dirty)
 
 const failure = computed(() => failureView(state.value, 'create'))
 const timeZone = clinicTimeZone()
 const canSearch = computed(() => can('patient.read'))
+const canStartConsultation = computed(
+  () =>
+    session.status !== 'local' &&
+    can('visit.register') &&
+    can('clinical.write') &&
+    can('clinical.read') &&
+    enabledModules.value.includes('today') &&
+    enabledModules.value.includes('consultations'),
+)
 
 function similarityKey(values: PatientIdentity): string {
   return JSON.stringify([
@@ -148,11 +171,119 @@ function created(result: unknown): { id: string; number: string | null } {
   }
 }
 
+function readResultField(result: unknown, key: string): string | null {
+  const data =
+    typeof result === 'object' && result !== null && 'data' in result
+      ? (result as { data: unknown }).data
+      : null
+  if (typeof data !== 'object' || data === null) return null
+  const value = (data as Record<string, unknown>)[key]
+  return typeof value === 'string' && value !== '' ? value : null
+}
+
+/**
+ * Enchaîne création d'arrivée (EXAM) puis démarrage de consultation juste après la création du patient.
+ * Chaque étape garde sa propre clé d'idempotence ; en cas de refus (ex. frais d'examen requis) ou de
+ * coupure, la fiche créée reste ouverte avec un message explicite, sans rien supposer démarré.
+ */
+async function startConsultationForNewPatient(patient: {
+  id: string
+  number: string | null
+}): Promise<void> {
+  startingConsultation.value = true
+  const baseLabel =
+    patient.number === null
+      ? 'Patient enregistré'
+      : `Patient enregistré : dossier ${patient.number}`
+  try {
+    let at: string
+    try {
+      at = visitCurrentInstant()
+    } catch {
+      setFlash(
+        `${baseLabel}. L’heure de cet appareil n’est pas valide : ouvrez la file du jour pour démarrer la consultation.`,
+      )
+      await router.push({ name: 'patient', params: { id: patient.id } })
+      return
+    }
+    const visitId = visitMutation.effectId('visit_id')
+    const visitOutcome = await visitMutation.submit({
+      name: 'RegisterVisit',
+      payload: buildRegisterVisitPayload(
+        { patient_id: patient.id, reason: 'EXAM', administrative_note: null },
+        { visitId },
+        at,
+      ),
+    })
+    if (visitOutcome.kind !== 'synced') {
+      if (
+        visitOutcome.kind === 'session-expired' ||
+        visitOutcome.kind === 'reauthentication-required'
+      ) {
+        void revalidateSession().catch(() => undefined)
+      }
+      setFlash(
+        `${baseLabel}. La consultation n’a pas pu démarrer automatiquement : cliquez « Démarrer une consultation » depuis cette fiche.`,
+      )
+      await router.push({ name: 'patient', params: { id: patient.id } })
+      return
+    }
+    const status = readResultField(visitOutcome.result, 'status')
+    if (status === 'AWAITING_EXAM_FEE') {
+      setFlash(
+        `${baseLabel} et arrivée enregistrée : les frais d’examen doivent être encaissés (ou dispensés) avant de démarrer la consultation.`,
+      )
+      await router.push({ name: 'patient', params: { id: patient.id } })
+      return
+    }
+    const returnedVisitId = readResultField(visitOutcome.result, 'id')
+    const effectiveVisitId =
+      returnedVisitId !== null && isUlid(returnedVisitId) ? returnedVisitId : visitId
+    const consultationId = consultationMutation.effectId('consultation_id')
+    const consultOutcome = await consultationMutation.submit({
+      name: 'StartConsultation',
+      path: { id: effectiveVisitId },
+      payload: buildStartConsultationPayload(
+        { id: effectiveVisitId, patient_id: patient.id },
+        consultationId,
+        clinicalCurrentInstant(),
+      ),
+    })
+    if (consultOutcome.kind === 'synced') {
+      const serverConsultId = readResultField(consultOutcome.result, 'id')
+      await router.push({
+        name: 'consultation',
+        params: {
+          id:
+            serverConsultId !== null && isUlid(serverConsultId) ? serverConsultId : consultationId,
+        },
+      })
+      return
+    }
+    if (
+      consultOutcome.kind === 'session-expired' ||
+      consultOutcome.kind === 'reauthentication-required'
+    ) {
+      void revalidateSession().catch(() => undefined)
+    }
+    setFlash(
+      `${baseLabel} et arrivée enregistrée, mais le démarrage de la consultation n’a pas abouti : démarrez-la depuis cette fiche ou la file du jour.`,
+    )
+    await router.push({ name: 'patient', params: { id: patient.id } })
+  } finally {
+    startingConsultation.value = false
+  }
+}
+
 async function afterOutcome(result: MutationOutcome): Promise<void> {
   switch (result.kind) {
     case 'synced': {
       saved.value = true
       const patient = created(result.result)
+      if (wantStartConsultation.value && canStartConsultation.value) {
+        await startConsultationForNewPatient(patient)
+        return
+      }
       setFlash(
         patient.number === null
           ? 'Patient enregistré.'
@@ -188,8 +319,9 @@ async function save(values: PatientIdentity): Promise<void> {
   await afterOutcome(await mutation.submit({ name: 'CreatePatient', payload }))
 }
 
-async function submit(): Promise<void> {
+async function runSubmit(startConsultation: boolean): Promise<void> {
   if (busy.value) return
+  wantStartConsultation.value = startConsultation
   const values = validate()
   if (values === null) return
   if (acknowledged !== similarityKey(values)) {
@@ -207,9 +339,18 @@ async function submit(): Promise<void> {
   await save(values)
 }
 
+async function submit(): Promise<void> {
+  await runSubmit(false)
+}
+
+async function submitAndStartConsultation(): Promise<void> {
+  await runSubmit(true)
+}
+
 /** Retour au formulaire : le focus revient au bouton d'enregistrement s'il n'est pas déjà dans le formulaire. */
 async function cancelConfirmation(): Promise<void> {
   confirmation.value = null
+  wantStartConsultation.value = false
   await nextTick()
   const active = document.activeElement
   if (!(active instanceof HTMLElement) || active.closest('form') === null) {
@@ -266,9 +407,27 @@ async function retry(): Promise<void> {
       <div class="form-actions">
         <AppButton
           type="submit"
-          :pending="busy"
+          :pending="busy && !wantStartConsultation"
+          :disabled="busy && wantStartConsultation"
           :pending-label="checking ? 'Vérification en cours…' : 'Enregistrement en cours…'"
           ><AppIcon name="check" :size="18" />Enregistrer le patient</AppButton
+        >
+        <AppButton
+          v-if="canStartConsultation && localPatientId === null"
+          type="button"
+          variant="secondary"
+          :pending="busy && wantStartConsultation"
+          :disabled="busy && !wantStartConsultation"
+          :pending-label="
+            startingConsultation
+              ? 'Ouverture de la consultation…'
+              : checking
+                ? 'Vérification en cours…'
+                : 'Enregistrement…'
+          "
+          @click="submitAndStartConsultation"
+          ><AppIcon name="stethoscope" :size="18" />Enregistrer et démarrer la
+          consultation</AppButton
         >
         <LinkButton
           v-if="localPatientId !== null"

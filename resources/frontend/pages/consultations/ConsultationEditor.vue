@@ -1,39 +1,21 @@
 <script setup lang="ts">
 /**
- * Consultation par étapes (C01 à C04 ; fichier 02, « Consultation et antécédents », « Examens et réfraction »,
- * « Médicaments et orientation » ; fichier 04, « Consultation guidée » ; AT18, AT19). EN LIGNE : motif et
- * lunettes, antécédents, acuité visuelle, réfraction, centrage, médicaments, conclusion et orientation, puis
- * « Terminer l'examen » (révision 1 figée) et « Corriger » (nouvelle révision motivée).
+ * Consultation en fiche unique (C01 à C04 ; fichier 02, « Consultation et antécédents », « Examens et
+ * réfraction », « Médicaments et orientation » ; fichier 04 ; AT18, AT19). EN LIGNE : toutes les sept
+ * rubriques (motif et lunettes, antécédents, acuité visuelle, réfraction, centrage, médicaments, conclusion
+ * et orientation) s'affichent sur une seule page fluide, sans boutons Suivant/Précédent, avec un sommaire
+ * latéral cliquable, le raccourci clavier Ctrl+S et une barre d'enregistrement collée en bas de l'écran.
  *
- * - En-tête patient fixe sur écran large (identité, dossier, date et heure, professionnel), lu dans la
- *   consultation elle-même.
- * - Liste des étapes en pastilles numérotées (colonne latérale sur grand écran) : étape courante,
- *   rubrique déjà renseignée sur le serveur (coche, décrite aux lecteurs d'écran), saisie non
- *   enregistrée (« non enregistrée », en toutes lettres).
- * - Précédent / Enregistrer / Suivant : « Suivant » valide et enregistre l'étape avant d'avancer. Une
- *   étape n'est dite enregistrée qu'après la réponse du serveur (« Enregistré sur le serveur à
- *   10h42 ») ; rien n'est dit « enregistré sur ce poste ». Sur téléphone, la barre de ces boutons
- *   reste visible en bas de l'écran, au-dessus des raccourcis, tant que l'étape est à l'écran.
- * - Conflit de version (409) : saisie conservée, « Recharger la consultation » la rebase sur la
- *   version actuelle et signale les valeurs modifiées des deux côtés.
- * - Terminer l'examen : confirmation, récapitulatif des rubriques non renseignées (jamais transformées en
- *   « Aucun »), justification d'absence si le motif/les plaintes ou la conclusion manquent.
- * - Écart pupillaire du ticket de l'autoréfracteur : saisi dans le bloc de l'autoréfracteur (étape « Réfraction »),
- *   c'est l'écart total de l'étape « Centrage » ; « Enregistrer » ou « Suivant » sur la réfraction l'enregistre
- *   avec elle (deux commandes l'une après l'autre), sans repasser par le centrage.
- * - Examen terminé : lecture seule, avec l'historique des révisions, la correction motivée (`clinical.amend`) et
- *   « Transmettre à la caisse » (la facture de l'examen, patient et visite déjà renseignés) pour qui peut facturer ;
- *   les autres comptes lisent où la caisse crée la facture. Pendant l'examen, un bloc mène à la « Prescription
- *   optique » (écran à part, utilisable dès l'examen en cours).
- * - Examen resté BROUILLON (aucune rubrique enregistrée) : « Supprimer le brouillon » en tête de page, pour le
- *   professionnel qui l'a démarré ou la gérante ; confirmation, puis retour à la liste. Un examen en cours ou terminé ne
- *   l'offre jamais (terminé : « Corriger l'examen »). `?corriger=1` (bouton « Modifier » de la liste) ouvre un examen
- *   terminé directement en correction.
- * - Sans le droit d'écriture (clinical.write) : lecture seule, aucun bouton d'enregistrement.
- * - Hors ligne : « Consultation indisponible », jamais une consultation vide.
- * Une instance par consultation (l'écran la recrée quand l'adresse change).
+ * - Un seul clic sur « Enregistrer » valide et synchronise sur le serveur uniquement les rubriques modifiées
+ *   (une rubrique n'est dite enregistrée qu'après la réponse du serveur ; rien dans le stockage navigateur).
+ * - « Enregistrer et terminer » synchronise d'abord toutes les rubriques modifiées puis ouvre la confirmation
+ *   de finalisation sur l'état exact enregistré par le serveur.
+ * - Conflit de version (409) : saisie conservée, « Recharger la consultation » la rebase sur la version
+ *   actuelle et signale les valeurs modifiées des deux côtés.
+ * - Examen terminé : lecture seule, historique des révisions, correction motivée (`clinical.amend`),
+ *   documents imprimables et « Transmettre à la caisse ».
  */
-import { computed, nextTick, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 
 import { clinicTimeZone, formatInstantFr } from '@/app/clinicTime'
@@ -95,6 +77,7 @@ const {
   reloading,
   rebased,
   pending,
+  saveProgress,
   operation,
   operationTitle,
   completed,
@@ -104,17 +87,14 @@ const {
   scales,
   scalesReady,
   dirtySteps,
-  currentDirty,
   anyDirty,
-  stepIndex,
-  isFirst,
-  isLast,
   failure,
   saveStatus,
   statusLabel,
   completionRecap,
   finishBlocked,
   canFinish,
+  canSaveAndFinish,
   finishOpen,
   finishReason,
   finishError,
@@ -124,7 +104,6 @@ const {
 } = editor
 const { failureMessage, recordedAt, state } = mutation
 
-const heading = ref<HTMLElement | null>(null)
 const timeZone = clinicTimeZone()
 const confirmingCancel = ref(false)
 
@@ -137,8 +116,7 @@ useUnsavedChangesGuard(() => anyDirty.value && !leaving.value)
 
 /**
  * « Supprimer le brouillon » : seulement un examen resté brouillon, pour le professionnel qui l'a démarré ou la gérante
- * (`domain/clinical/draftDeletion`) ; le serveur applique la règle et refuse tout autre cas. Après la suppression,
- * l'examen n'existe plus : retour à la liste des examens, avec le message du résultat.
+ * (`domain/clinical/draftDeletion`) ; le serveur applique la règle et refuse tout autre cas.
  */
 const deleteOpen = ref(false)
 const canDelete = computed(
@@ -183,11 +161,20 @@ watch(
   { immediate: true },
 )
 
-// Le titre de l'étape reçoit le focus à chaque changement d'étape (annoncé aux lecteurs d'écran).
-watch(current, async () => {
+/** Identifiant du titre d'une rubrique : `consultation-etape` sur la première (cible de secours des erreurs 422). */
+function sectionHeadingId(step: DeliveredStep): string {
+  return step === 'ANAMNESIS' ? CONTROL_IDS.step : `titre-etape-${step}`
+}
+
+/** Saute directement à une rubrique de la fiche unique et y déplace le focus (navigation clavier & lecteurs d'écran). */
+async function jumpToSection(step: DeliveredStep): Promise<void> {
+  editor.goTo(step)
   await nextTick()
-  heading.value?.focus()
-})
+  const section = document.getElementById(`section-${step}`)
+  section?.scrollIntoView?.({ behavior: 'smooth', block: 'start' })
+  const title = document.getElementById(sectionHeadingId(step))
+  title?.focus({ preventScroll: true })
+}
 
 /** Une relecture a échoué alors que la consultation est déjà affichée : le message et « Réessayer ». */
 const readProblem = computed(
@@ -201,12 +188,6 @@ const referral = computed(() => {
 })
 const referred = computed(() => baseline.value?.steps.CONCLUSION.referral === true)
 
-/**
- * « Transmettre à la caisse » (B02) depuis l'examen terminé : la facture de l'examen s'ouvre avec le patient et la
- * visite déjà renseignés (identifiants opaques, rien n'est ressaisi). Droit invoice.create ou exam_fee.collect,
- * module « sales » ouvert. Un compte sans ce droit (le professionnel) voit à la place où la caisse crée la facture :
- * la file du jour. Aucun reçu n'est établi ici : il naît de l'encaissement d'une facture.
- */
 const salesOpen = computed(() => moduleOpenOnScreen('sales'))
 const canInvoice = computed(
   () => (canOnScreen('invoice.create') || canOnScreen('exam_fee.collect')) && salesOpen.value,
@@ -233,10 +214,15 @@ const saving = computed(() => state.value === 'saving')
 const savingStep = computed(
   () => saving.value && operation.value === null && pending.value !== null,
 )
+const savingLabel = computed(() => {
+  const progress = saveProgress.value
+  if (progress === null || progress.total <= 1) return 'Enregistrement en cours…'
+  return `Enregistrement ${progress.done}/${progress.total}…`
+})
 const readOnlyNotCompleted = computed(() => readOnly.value && !completed.value)
 const finishDisabled = computed(() => busy.value || finishBlocked.value !== null)
 
-/** Le résumé d'erreurs est focalisé par l'éditeur (clic « Enregistrer » ou « Suivant » refusé). */
+/** Le résumé d'erreurs est focalisé par l'éditeur (clic « Enregistrer » refusé). */
 function bindSummary(element: unknown): void {
   summaryBox.value = element as { focus: () => Promise<void> } | null
 }
@@ -258,6 +244,20 @@ async function onSubmit(): Promise<void> {
   await save()
 }
 
+function onKeydown(event: KeyboardEvent): void {
+  if (!(event.ctrlKey || event.metaKey) || event.key.toLowerCase() !== 's') return
+  if (readOnly.value || busy.value || needsReload.value || baseline.value === null) return
+  event.preventDefault()
+  void onSubmit()
+}
+
+onMounted(() => {
+  window.addEventListener('keydown', onKeydown)
+})
+onBeforeUnmount(() => {
+  window.removeEventListener('keydown', onKeydown)
+})
+
 function cancelAmend(): void {
   if (anyDirty.value) {
     confirmingCancel.value = true
@@ -276,8 +276,9 @@ const completedAt = computed(() => {
   return at === null || at === undefined ? null : formatInstantFr(at)
 })
 const revisionCount = computed(() => baseline.value?.revisions.length ?? 0)
+const filledCount = computed(() => DELIVERED_STEPS.filter((step) => stepFilled(step)).length)
 
-/** Icône décorative de chaque rubrique (en-tête de l'étape affichée). */
+/** Icône décorative de chaque rubrique. */
 const STEP_ICONS: Readonly<Record<DeliveredStep, string>> = {
   ANAMNESIS: 'clipboard',
   HISTORIES: 'history',
@@ -294,7 +295,7 @@ function stepFilled(step: DeliveredStep): boolean {
   return recap !== null && !recap.emptySteps.includes(step)
 }
 
-/** Pastille du numéro d'étape : étape courante, rubrique renseignée, ou à faire. */
+/** Pastille du numéro de rubrique : active, renseignée, ou à compléter. */
 function stepBadge(step: DeliveredStep): string {
   if (step === current.value) return 'bg-primary text-primary-contrast'
   if (stepFilled(step)) return 'bg-accent-soft text-accent'
@@ -310,15 +311,24 @@ function stepBadge(step: DeliveredStep): string {
       icon="consultations"
       :back="{ to: { name: 'consultations' }, label: 'Retour aux consultations' }"
     >
-      <!-- Un examen resté brouillon se supprime ; un examen en cours ou terminé jamais (terminé : « Corriger l'examen »). -->
-      <template v-if="canDelete" #actions>
-        <AppButton
-          variant="danger"
-          :disabled="busy"
-          :accessible-name="`Supprimer le brouillon de ${patientLabel}`"
-          @click="deleteOpen = true"
-          ><AppIcon name="trash" :size="18" />Supprimer le brouillon</AppButton
-        >
+      <template v-if="baseline !== null" #actions>
+        <div class="flex flex-wrap items-center gap-2">
+          <LinkButton
+            v-if="!completed && !amending"
+            :to="{ name: 'consultation-prescriptions', params: { id: props.consultationId } }"
+            variant="secondary"
+            ><AppIcon name="glasses" :size="18" />Prescription optique</LinkButton
+          >
+          <!-- Un examen resté brouillon se supprime ; un examen en cours ou terminé jamais (terminé : « Corriger l'examen »). -->
+          <AppButton
+            v-if="canDelete"
+            variant="danger"
+            :disabled="busy"
+            :accessible-name="`Supprimer le brouillon de ${patientLabel}`"
+            @click="deleteOpen = true"
+            ><AppIcon name="trash" :size="18" />Supprimer le brouillon</AppButton
+          >
+        </div>
       </template>
     </PageHeader>
 
@@ -489,7 +499,7 @@ function stepBadge(step: DeliveredStep): string {
         </StateMessage>
 
         <div class="grid gap-6 xl:grid-cols-[15rem_minmax(0,1fr)] xl:items-start">
-          <nav aria-label="Étapes de la consultation">
+          <nav aria-label="Étapes de la consultation" class="space-y-3 xl:sticky xl:top-24">
             <ol class="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-1">
               <li v-for="(step, index) in DELIVERED_STEPS" :key="step" class="min-w-0">
                 <button
@@ -498,13 +508,13 @@ function stepBadge(step: DeliveredStep): string {
                   :aria-describedby="stepFilled(step) ? 'etapes-rubrique-renseignee' : undefined"
                   :disabled="busy"
                   :class="[
-                    'flex min-h-11 w-full items-center gap-2.5 rounded-xl border px-2.5 py-2 text-left text-base font-medium',
+                    'flex min-h-11 w-full items-center gap-2.5 rounded-xl border px-2.5 py-2 text-left text-sm font-medium xl:text-base',
                     'disabled:cursor-not-allowed disabled:bg-disabled disabled:text-disabled-ink',
                     step === current
                       ? 'border-primary bg-primary-soft text-primary shadow-[inset_0_-3px_0_var(--color-gold)]'
                       : 'border-line bg-surface text-ink shadow-card hover:border-gold hover:bg-primary-soft',
                   ]"
-                  @click="editor.goTo(step)"
+                  @click="jumpToSection(step)"
                 >
                   <span
                     :class="[
@@ -515,7 +525,7 @@ function stepBadge(step: DeliveredStep): string {
                   >
                   <span class="flex min-w-0 flex-1 flex-col">
                     <span class="break-words">{{ STEP_TITLES[step] }}</span>
-                    <span v-if="dirtySteps.includes(step)" class="text-sm font-normal text-warning"
+                    <span v-if="dirtySteps.includes(step)" class="text-xs font-normal text-warning"
                       ><span aria-hidden="true">● </span>non enregistrée</span
                     >
                   </span>
@@ -528,7 +538,17 @@ function stepBadge(step: DeliveredStep): string {
                 </button>
               </li>
             </ol>
-            <!-- Description des étapes cochées, lue avec le bouton, jamais affichée. -->
+            <div
+              class="hidden rounded-xl border border-line bg-surface px-3 py-2.5 text-sm xl:block"
+            >
+              <p class="font-medium text-ink">
+                {{ filledCount }} sur {{ DELIVERED_STEPS.length }} rubriques enregistrées
+              </p>
+              <p v-if="!readOnly" class="mt-0.5 text-xs text-muted">
+                Astuce : Ctrl+S enregistre toutes vos saisies d’un coup.
+              </p>
+            </div>
+            <!-- Description des rubriques cochées, lue avec le bouton, jamais affichée. -->
             <p id="etapes-rubrique-renseignee" hidden>Rubrique déjà renseignée</p>
           </nav>
 
@@ -536,80 +556,353 @@ function stepBadge(step: DeliveredStep): string {
             <p role="status" aria-live="polite" class="sr-only">{{ announcement }}</p>
 
             <form
-              class="card space-y-6 p-4 lg:p-6 max-md:[&_:is(input,select,textarea)]:scroll-mb-48 lg:[&_:is(input,select,textarea,legend)]:scroll-mt-36"
+              class="space-y-5 max-md:[&_:is(input,select,textarea)]:scroll-mb-52 lg:[&_:is(input,select,textarea,legend)]:scroll-mt-36"
               novalidate
               @submit.prevent="onSubmit"
             >
-              <div class="flex items-start gap-3 border-b border-line pb-4">
+              <!-- 1. Motif et lunettes -->
+              <section
+                id="section-ANAMNESIS"
+                :aria-labelledby="sectionHeadingId('ANAMNESIS')"
+                class="card scroll-mt-24 space-y-5 p-4 lg:scroll-mt-36 lg:p-5"
+                @focusin="editor.setActiveSection('ANAMNESIS')"
+              >
                 <div
-                  aria-hidden="true"
-                  class="flex size-10 shrink-0 items-center justify-center rounded-xl bg-gold-soft text-gold-ink"
+                  class="flex flex-wrap items-center justify-between gap-2 border-b border-line pb-3"
                 >
-                  <AppIcon :name="STEP_ICONS[current]" :size="20" />
+                  <div class="flex items-center gap-3">
+                    <div
+                      aria-hidden="true"
+                      class="flex size-9 shrink-0 items-center justify-center rounded-xl bg-gold-soft text-gold-ink"
+                    >
+                      <AppIcon :name="STEP_ICONS.ANAMNESIS" :size="18" />
+                    </div>
+                    <h2
+                      :id="sectionHeadingId('ANAMNESIS')"
+                      tabindex="-1"
+                      class="min-w-0 focus:outline-none"
+                    >
+                      <span class="block text-xs font-semibold text-gold-ink"
+                        >Étape 1 sur {{ DELIVERED_STEPS.length
+                        }}<span class="sr-only"> : </span></span
+                      ><span class="block text-lg font-semibold break-words">{{
+                        STEP_TITLES.ANAMNESIS
+                      }}</span>
+                    </h2>
+                  </div>
+                  <span
+                    v-if="dirtySteps.includes('ANAMNESIS')"
+                    class="rounded-full bg-warning-soft px-2.5 py-1 text-xs font-semibold text-warning"
+                    >● Modifiée</span
+                  >
+                  <span
+                    v-else-if="stepFilled('ANAMNESIS')"
+                    class="rounded-full bg-accent-soft px-2.5 py-1 text-xs font-semibold text-accent"
+                    >Enregistrée</span
+                  >
                 </div>
-                <h2
-                  :id="CONTROL_IDS.step"
-                  ref="heading"
-                  tabindex="-1"
-                  class="min-w-0 focus:outline-none lg:scroll-mt-36"
+                <AnamnesisStep
+                  v-model="drafts.ANAMNESIS"
+                  :errors="errorMap"
+                  :disabled="readOnly || busy"
+                />
+              </section>
+
+              <!-- 2. Antécédents -->
+              <section
+                id="section-HISTORIES"
+                :aria-labelledby="sectionHeadingId('HISTORIES')"
+                class="card scroll-mt-24 space-y-5 p-4 lg:scroll-mt-36 lg:p-5"
+                @focusin="editor.setActiveSection('HISTORIES')"
+              >
+                <div
+                  class="flex flex-wrap items-center justify-between gap-2 border-b border-line pb-3"
                 >
-                  <span class="block text-sm font-semibold text-gold-ink"
-                    >Étape {{ stepIndex + 1 }} sur {{ DELIVERED_STEPS.length
-                    }}<span class="sr-only"> : </span></span
-                  ><span class="block text-xl font-semibold break-words">{{
-                    STEP_TITLES[current]
-                  }}</span>
-                </h2>
-              </div>
+                  <div class="flex items-center gap-3">
+                    <div
+                      aria-hidden="true"
+                      class="flex size-9 shrink-0 items-center justify-center rounded-xl bg-gold-soft text-gold-ink"
+                    >
+                      <AppIcon :name="STEP_ICONS.HISTORIES" :size="18" />
+                    </div>
+                    <h2
+                      :id="sectionHeadingId('HISTORIES')"
+                      tabindex="-1"
+                      class="min-w-0 focus:outline-none"
+                    >
+                      <span class="block text-xs font-semibold text-gold-ink"
+                        >Étape 2 sur {{ DELIVERED_STEPS.length
+                        }}<span class="sr-only"> : </span></span
+                      ><span class="block text-lg font-semibold break-words">{{
+                        STEP_TITLES.HISTORIES
+                      }}</span>
+                    </h2>
+                  </div>
+                  <span
+                    v-if="dirtySteps.includes('HISTORIES')"
+                    class="rounded-full bg-warning-soft px-2.5 py-1 text-xs font-semibold text-warning"
+                    >● Modifiée</span
+                  >
+                  <span
+                    v-else-if="stepFilled('HISTORIES')"
+                    class="rounded-full bg-accent-soft px-2.5 py-1 text-xs font-semibold text-accent"
+                    >Enregistrée</span
+                  >
+                </div>
+                <HistoriesStep
+                  v-model="drafts.HISTORIES"
+                  :errors="errorMap"
+                  :disabled="readOnly || busy"
+                />
+              </section>
 
-              <AnamnesisStep
-                v-if="current === 'ANAMNESIS'"
-                v-model="drafts.ANAMNESIS"
-                :errors="errorMap"
-                :disabled="readOnly || busy"
-              />
-              <HistoriesStep
-                v-else-if="current === 'HISTORIES'"
-                v-model="drafts.HISTORIES"
-                :errors="errorMap"
-                :disabled="readOnly || busy"
-              />
-              <VisualAcuityStep
-                v-else-if="current === 'VISUAL_ACUITY'"
-                v-model="drafts.VISUAL_ACUITY"
-                :errors="errorMap"
-                :disabled="readOnly || busy"
-                :scales="scales"
-                :scales-ready="scalesReady"
-              />
-              <RefractionStep
-                v-else-if="current === 'REFRACTION'"
-                v-model="drafts.REFRACTION"
-                :pd="drafts.CENTERING.pdTotal"
-                :errors="errorMap"
-                :disabled="readOnly || busy"
-                @update:pd="drafts.CENTERING = { ...drafts.CENTERING, pdTotal: $event }"
-              />
-              <CenteringStep
-                v-else-if="current === 'CENTERING'"
-                v-model="drafts.CENTERING"
-                :errors="errorMap"
-                :disabled="readOnly || busy"
-              />
-              <MedicationsStep
-                v-else-if="current === 'MEDICATIONS'"
-                v-model="drafts.MEDICATIONS"
-                :errors="errorMap"
-                :disabled="readOnly || busy"
-              />
-              <ConclusionStep
-                v-else
-                v-model="drafts.CONCLUSION"
-                :errors="errorMap"
-                :disabled="readOnly || busy"
-              />
+              <!-- 3. Acuité visuelle -->
+              <section
+                id="section-VISUAL_ACUITY"
+                :aria-labelledby="sectionHeadingId('VISUAL_ACUITY')"
+                class="card scroll-mt-24 space-y-5 p-4 lg:scroll-mt-36 lg:p-5"
+                @focusin="editor.setActiveSection('VISUAL_ACUITY')"
+              >
+                <div
+                  class="flex flex-wrap items-center justify-between gap-2 border-b border-line pb-3"
+                >
+                  <div class="flex items-center gap-3">
+                    <div
+                      aria-hidden="true"
+                      class="flex size-9 shrink-0 items-center justify-center rounded-xl bg-gold-soft text-gold-ink"
+                    >
+                      <AppIcon :name="STEP_ICONS.VISUAL_ACUITY" :size="18" />
+                    </div>
+                    <h2
+                      :id="sectionHeadingId('VISUAL_ACUITY')"
+                      tabindex="-1"
+                      class="min-w-0 focus:outline-none"
+                    >
+                      <span class="block text-xs font-semibold text-gold-ink"
+                        >Étape 3 sur {{ DELIVERED_STEPS.length
+                        }}<span class="sr-only"> : </span></span
+                      ><span class="block text-lg font-semibold break-words">{{
+                        STEP_TITLES.VISUAL_ACUITY
+                      }}</span>
+                    </h2>
+                  </div>
+                  <span
+                    v-if="dirtySteps.includes('VISUAL_ACUITY')"
+                    class="rounded-full bg-warning-soft px-2.5 py-1 text-xs font-semibold text-warning"
+                    >● Modifiée</span
+                  >
+                  <span
+                    v-else-if="stepFilled('VISUAL_ACUITY')"
+                    class="rounded-full bg-accent-soft px-2.5 py-1 text-xs font-semibold text-accent"
+                    >Enregistrée</span
+                  >
+                </div>
+                <VisualAcuityStep
+                  v-model="drafts.VISUAL_ACUITY"
+                  :errors="errorMap"
+                  :disabled="readOnly || busy"
+                  :scales="scales"
+                  :scales-ready="scalesReady"
+                />
+              </section>
 
-              <p v-if="notice" role="status" class="font-medium text-ink">
+              <!-- 4. Réfraction (sans :pd en double : le centrage suit immédiatement ci-dessous) -->
+              <section
+                id="section-REFRACTION"
+                :aria-labelledby="sectionHeadingId('REFRACTION')"
+                class="card scroll-mt-24 space-y-5 p-4 lg:scroll-mt-36 lg:p-5"
+                @focusin="editor.setActiveSection('REFRACTION')"
+              >
+                <div
+                  class="flex flex-wrap items-center justify-between gap-2 border-b border-line pb-3"
+                >
+                  <div class="flex items-center gap-3">
+                    <div
+                      aria-hidden="true"
+                      class="flex size-9 shrink-0 items-center justify-center rounded-xl bg-gold-soft text-gold-ink"
+                    >
+                      <AppIcon :name="STEP_ICONS.REFRACTION" :size="18" />
+                    </div>
+                    <h2
+                      :id="sectionHeadingId('REFRACTION')"
+                      tabindex="-1"
+                      class="min-w-0 focus:outline-none"
+                    >
+                      <span class="block text-xs font-semibold text-gold-ink"
+                        >Étape 4 sur {{ DELIVERED_STEPS.length
+                        }}<span class="sr-only"> : </span></span
+                      ><span class="block text-lg font-semibold break-words">{{
+                        STEP_TITLES.REFRACTION
+                      }}</span>
+                    </h2>
+                  </div>
+                  <span
+                    v-if="dirtySteps.includes('REFRACTION')"
+                    class="rounded-full bg-warning-soft px-2.5 py-1 text-xs font-semibold text-warning"
+                    >● Modifiée</span
+                  >
+                  <span
+                    v-else-if="stepFilled('REFRACTION')"
+                    class="rounded-full bg-accent-soft px-2.5 py-1 text-xs font-semibold text-accent"
+                    >Enregistrée</span
+                  >
+                </div>
+                <RefractionStep
+                  v-model="drafts.REFRACTION"
+                  :errors="errorMap"
+                  :disabled="readOnly || busy"
+                />
+              </section>
+
+              <!-- 5. Centrage -->
+              <section
+                id="section-CENTERING"
+                :aria-labelledby="sectionHeadingId('CENTERING')"
+                class="card scroll-mt-24 space-y-5 p-4 lg:scroll-mt-36 lg:p-5"
+                @focusin="editor.setActiveSection('CENTERING')"
+              >
+                <div
+                  class="flex flex-wrap items-center justify-between gap-2 border-b border-line pb-3"
+                >
+                  <div class="flex items-center gap-3">
+                    <div
+                      aria-hidden="true"
+                      class="flex size-9 shrink-0 items-center justify-center rounded-xl bg-gold-soft text-gold-ink"
+                    >
+                      <AppIcon :name="STEP_ICONS.CENTERING" :size="18" />
+                    </div>
+                    <h2
+                      :id="sectionHeadingId('CENTERING')"
+                      tabindex="-1"
+                      class="min-w-0 focus:outline-none"
+                    >
+                      <span class="block text-xs font-semibold text-gold-ink"
+                        >Étape 5 sur {{ DELIVERED_STEPS.length
+                        }}<span class="sr-only"> : </span></span
+                      ><span class="block text-lg font-semibold break-words">{{
+                        STEP_TITLES.CENTERING
+                      }}</span>
+                    </h2>
+                  </div>
+                  <span
+                    v-if="dirtySteps.includes('CENTERING')"
+                    class="rounded-full bg-warning-soft px-2.5 py-1 text-xs font-semibold text-warning"
+                    >● Modifiée</span
+                  >
+                  <span
+                    v-else-if="stepFilled('CENTERING')"
+                    class="rounded-full bg-accent-soft px-2.5 py-1 text-xs font-semibold text-accent"
+                    >Enregistrée</span
+                  >
+                </div>
+                <CenteringStep
+                  v-model="drafts.CENTERING"
+                  :errors="errorMap"
+                  :disabled="readOnly || busy"
+                />
+              </section>
+
+              <!-- 6. Médicaments -->
+              <section
+                id="section-MEDICATIONS"
+                :aria-labelledby="sectionHeadingId('MEDICATIONS')"
+                class="card scroll-mt-24 space-y-5 p-4 lg:scroll-mt-36 lg:p-5"
+                @focusin="editor.setActiveSection('MEDICATIONS')"
+              >
+                <div
+                  class="flex flex-wrap items-center justify-between gap-2 border-b border-line pb-3"
+                >
+                  <div class="flex items-center gap-3">
+                    <div
+                      aria-hidden="true"
+                      class="flex size-9 shrink-0 items-center justify-center rounded-xl bg-gold-soft text-gold-ink"
+                    >
+                      <AppIcon :name="STEP_ICONS.MEDICATIONS" :size="18" />
+                    </div>
+                    <h2
+                      :id="sectionHeadingId('MEDICATIONS')"
+                      tabindex="-1"
+                      class="min-w-0 focus:outline-none"
+                    >
+                      <span class="block text-xs font-semibold text-gold-ink"
+                        >Étape 6 sur {{ DELIVERED_STEPS.length
+                        }}<span class="sr-only"> : </span></span
+                      ><span class="block text-lg font-semibold break-words">{{
+                        STEP_TITLES.MEDICATIONS
+                      }}</span>
+                    </h2>
+                  </div>
+                  <span
+                    v-if="dirtySteps.includes('MEDICATIONS')"
+                    class="rounded-full bg-warning-soft px-2.5 py-1 text-xs font-semibold text-warning"
+                    >● Modifiée</span
+                  >
+                  <span
+                    v-else-if="stepFilled('MEDICATIONS')"
+                    class="rounded-full bg-accent-soft px-2.5 py-1 text-xs font-semibold text-accent"
+                    >Enregistrée</span
+                  >
+                </div>
+                <MedicationsStep
+                  v-model="drafts.MEDICATIONS"
+                  :errors="errorMap"
+                  :disabled="readOnly || busy"
+                />
+              </section>
+
+              <!-- 7. Conclusion et orientation -->
+              <section
+                id="section-CONCLUSION"
+                :aria-labelledby="sectionHeadingId('CONCLUSION')"
+                class="card scroll-mt-24 space-y-5 p-4 lg:scroll-mt-36 lg:p-5"
+                @focusin="editor.setActiveSection('CONCLUSION')"
+              >
+                <div
+                  class="flex flex-wrap items-center justify-between gap-2 border-b border-line pb-3"
+                >
+                  <div class="flex items-center gap-3">
+                    <div
+                      aria-hidden="true"
+                      class="flex size-9 shrink-0 items-center justify-center rounded-xl bg-gold-soft text-gold-ink"
+                    >
+                      <AppIcon :name="STEP_ICONS.CONCLUSION" :size="18" />
+                    </div>
+                    <h2
+                      :id="sectionHeadingId('CONCLUSION')"
+                      tabindex="-1"
+                      class="min-w-0 focus:outline-none"
+                    >
+                      <span class="block text-xs font-semibold text-gold-ink"
+                        >Étape 7 sur {{ DELIVERED_STEPS.length
+                        }}<span class="sr-only"> : </span></span
+                      ><span class="block text-lg font-semibold break-words">{{
+                        STEP_TITLES.CONCLUSION
+                      }}</span>
+                    </h2>
+                  </div>
+                  <span
+                    v-if="dirtySteps.includes('CONCLUSION')"
+                    class="rounded-full bg-warning-soft px-2.5 py-1 text-xs font-semibold text-warning"
+                    >● Modifiée</span
+                  >
+                  <span
+                    v-else-if="stepFilled('CONCLUSION')"
+                    class="rounded-full bg-accent-soft px-2.5 py-1 text-xs font-semibold text-accent"
+                    >Enregistrée</span
+                  >
+                </div>
+                <ConclusionStep
+                  v-model="drafts.CONCLUSION"
+                  :errors="errorMap"
+                  :disabled="readOnly || busy"
+                />
+              </section>
+
+              <p
+                v-if="notice"
+                role="status"
+                class="rounded-xl border border-line bg-surface px-4 py-3 font-medium text-ink"
+              >
                 <span aria-hidden="true">○ </span>{{ notice }}
               </p>
 
@@ -637,25 +930,21 @@ function stepBadge(step: DeliveredStep): string {
                 />
               </section>
 
-              <p v-if="!readOnly && !amending" class="max-w-prose text-sm text-muted">
-                « Suivant » enregistre l’étape sur le serveur avant de passer à la suivante.
-              </p>
-
-              <!-- Actions : collées en bas de l'écran sur téléphone, au-dessus des raccourcis. -->
+              <!-- Barre d'actions collée en bas de l'écran : enregistrement groupé en un clic, sans quitter la fiche. -->
               <div
-                class="border-t border-line bg-surface pt-4 max-md:sticky max-md:bottom-[4.25rem] max-md:z-20 max-md:-mx-4 max-md:-mb-4 max-md:rounded-b-xl max-md:px-4 max-md:pt-3 max-md:pb-3 max-md:shadow-raised"
+                v-if="!readOnly"
+                class="sticky bottom-0 z-20 rounded-xl border border-line bg-surface p-3 shadow-raised max-md:bottom-[4.25rem] sm:p-4"
               >
-                <p v-if="currentDirty" class="mb-3 text-sm font-medium text-warning">
-                  <span aria-hidden="true">● </span>Modifications non enregistrées sur cette étape.
+                <p v-if="anyDirty && !amending" class="mb-2 text-sm font-medium text-warning">
+                  <span aria-hidden="true">● </span>{{ dirtySteps.length }} rubrique{{
+                    dirtySteps.length > 1 ? 's' : ''
+                  }}
+                  modifiée{{ dirtySteps.length > 1 ? 's' : '' }} non enregistrée{{
+                    dirtySteps.length > 1 ? 's' : ''
+                  }}.
                 </p>
                 <div class="flex flex-wrap items-center gap-x-4 gap-y-2">
-                  <div class="flex flex-1 flex-wrap gap-2 *:grow sm:flex-none sm:gap-3 sm:*:grow-0">
-                    <AppButton
-                      variant="secondary"
-                      :disabled="busy || isFirst"
-                      @click="editor.previous"
-                      ><AppIcon name="chevron-left" :size="18" />Précédent</AppButton
-                    >
+                  <div class="flex flex-1 flex-wrap gap-2 sm:flex-none sm:gap-3">
                     <template v-if="amending">
                       <AppButton
                         id="consultation-enregistrer"
@@ -664,42 +953,32 @@ function stepBadge(step: DeliveredStep): string {
                         :pending="saving && operation === 'amend'"
                         pending-label="Enregistrement de la correction…"
                         :disabled="busy || needsReload"
-                        >Enregistrer la correction</AppButton
+                        ><AppIcon name="check" :size="18" />Enregistrer la correction</AppButton
                       >
-                      <AppButton
-                        v-if="!isLast"
-                        variant="secondary"
-                        :disabled="busy"
-                        @click="editor.advance"
-                        >Suivant<AppIcon name="chevron-right" :size="18"
-                      /></AppButton>
                       <AppButton variant="ghost" :disabled="busy" @click="cancelAmend"
                         >Abandonner la correction</AppButton
                       >
                     </template>
-                    <template v-else-if="!readOnly">
+                    <template v-else>
                       <AppButton
                         id="consultation-enregistrer"
                         type="submit"
-                        :variant="isLast ? 'primary' : 'secondary'"
-                        :pending="savingStep && pending !== null && !pending.advance"
-                        pending-label="Enregistrement en cours…"
+                        variant="primary"
+                        :pending="savingStep"
+                        :pending-label="savingLabel"
                         :disabled="busy || needsReload"
-                        >Enregistrer</AppButton
+                        ><AppIcon name="check" :size="18" />Enregistrer</AppButton
                       >
                       <AppButton
-                        v-if="!isLast"
-                        variant="primary"
-                        :pending="savingStep && pending !== null && pending.advance"
-                        pending-label="Enregistrement en cours…"
+                        v-if="canSaveAndFinish"
+                        type="button"
+                        variant="secondary"
                         :disabled="busy || needsReload"
-                        @click="editor.saveAndAdvance"
-                        >Suivant<AppIcon name="chevron-right" :size="18"
-                      /></AppButton>
+                        @click="editor.saveAndOpenFinish"
+                        ><AppIcon name="check-circle" :size="18" />Enregistrer et
+                        terminer</AppButton
+                      >
                     </template>
-                    <AppButton v-else-if="!isLast" variant="primary" @click="editor.advance"
-                      >Suivant<AppIcon name="chevron-right" :size="18"
-                    /></AppButton>
                   </div>
                   <SaveStatus :state="saveStatus" :at="recordedAt" :time-zone="timeZone" />
                 </div>
@@ -716,7 +995,7 @@ function stepBadge(step: DeliveredStep): string {
               <p class="max-w-prose text-base text-ink">
                 Une fois la réfraction enregistrée, établissez la prescription de lunettes : verres
                 de chaque œil, type de verre et traitements, puis version validée. Elle ne copie
-                jamais la réfraction d’elle-même. Enregistrez d’abord les étapes modifiées.
+                jamais la réfraction d’elle-même. Enregistrez d’abord les rubriques modifiées.
               </p>
               <div class="mt-4">
                 <LinkButton
@@ -746,14 +1025,11 @@ function stepBadge(step: DeliveredStep): string {
                   v-if="dirtySteps.length > 0 && !amending && !needsReload"
                   variant="secondary"
                   :pending="savingStep"
-                  pending-label="Enregistrement…"
+                  :pending-label="savingLabel"
                   :disabled="busy"
-                  @click="editor.saveAllDirty"
+                  @click="editor.saveAndOpenFinish"
                 >
-                  Enregistrer les {{ dirtySteps.length }} étape{{
-                    dirtySteps.length > 1 ? 's' : ''
-                  }}
-                  modifiée{{ dirtySteps.length > 1 ? 's' : '' }}
+                  Enregistrer et terminer l’examen
                 </AppButton>
                 <AppButton variant="primary" :disabled="finishDisabled" @click="editor.openFinish"
                   >Terminer l’examen</AppButton
@@ -765,7 +1041,7 @@ function stepBadge(step: DeliveredStep): string {
 
         <!-- Monté seulement quand la finalisation est possible : aucun bouton « Terminer » caché ailleurs. -->
         <ConfirmDialog
-          v-if="canFinish || finishOpen"
+          v-if="canFinish || canSaveAndFinish || finishOpen"
           :open="finishOpen"
           title="Terminer l’examen ?"
           confirm-label="Terminer l’examen"

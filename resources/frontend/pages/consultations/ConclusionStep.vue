@@ -8,6 +8,7 @@
  */
 import { computed } from 'vue'
 
+import QuickChoices from '@/components/clinical/QuickChoices.vue'
 import SelectField from '@/components/form/SelectField.vue'
 import TextAreaField from '@/components/form/TextAreaField.vue'
 import YesNoField from '@/components/form/YesNoField.vue'
@@ -28,8 +29,29 @@ const props = withDefaults(
   { disabled: false },
 )
 
+/** Formules fréquentes de conclusion : un clic les ajoute au texte libre sans rien déduire ni écraser. */
+const COMMON_CONCLUSIONS = [
+  'Correction optique prescrite',
+  'Renouvellement de lunettes conseillé',
+  'Examen normal — aucune correction nécessaire',
+  'Adaptation progressive recommandée',
+  'Contrôle dans 6 mois',
+  'Contrôle dans 1 an',
+  'Orientation vers un ophtalmologiste',
+] as const
+
 function update<K extends keyof ConclusionDraft>(key: K, value: ConclusionDraft[K]): void {
   model.value = { ...model.value, [key]: value }
+}
+
+function addConclusionPhrase(phrase: string): void {
+  const current = model.value.conclusion
+  if (current.toLowerCase().includes(phrase.toLowerCase())) return
+  const trimmed = current.trimEnd()
+  const joined =
+    trimmed === '' ? `${phrase}.` : `${trimmed}${/[.,;:]$/.test(trimmed) ? ' ' : '. '}${phrase}.`
+  if ([...joined].length > TEXT_MAX_LENGTH) return
+  update('conclusion', joined)
 }
 
 const urgencyOptions = URGENCY_LEVELS.map((level) => ({
@@ -49,20 +71,27 @@ function error(controlId: string): string | null {
 </script>
 
 <template>
-  <div class="space-y-6">
+  <div class="space-y-5">
     <TextAreaField
       :model-value="model.conclusion"
       label="Conclusion"
       :control-id="CONTROL_IDS.conclusion"
-      :rows="5"
+      :rows="3"
       :maxlength="TEXT_MAX_LENGTH"
       :error="error(CONTROL_IDS.conclusion)"
       :disabled="props.disabled"
       @update:model-value="update('conclusion', $event)"
     />
+    <QuickChoices
+      legend="Formules fréquentes : touchez pour ajouter à la conclusion"
+      :values="COMMON_CONCLUSIONS"
+      :disabled="props.disabled"
+      class="-mt-2"
+      @pick="addConclusionPhrase"
+    />
 
     <SectionCard flat>
-      <div class="space-y-6">
+      <div class="space-y-5">
         <YesNoField
           :model-value="model.referral"
           legend="Orientation vers un ophtalmologiste"
@@ -90,6 +119,7 @@ function error(controlId: string): string | null {
             group="REFERRAL_REASON"
             legend="Motifs de l’orientation"
             hint="Plusieurs motifs peuvent être cochés."
+            :columns="3"
             :id-base="CONTROL_IDS.reasons"
             :rows="model.reasons"
             :error="error(CONTROL_IDS.reasons)"

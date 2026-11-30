@@ -228,7 +228,6 @@ describe('conflit de version : jamais de dernier écrit gagnant', () => {
     expect(textOf(root)).not.toMatch(NOT_SAVED)
     // Rien ne se renvoie tant que la consultation n'est pas rechargée.
     expect((buttonByName(root, 'Enregistrer') as HTMLButtonElement).disabled).toBe(true)
-    expect((buttonByName(root, 'Suivant') as HTMLButtonElement).disabled).toBe(true)
     await submitForm(root)
     expect(patchCalls(api)).toHaveLength(1)
     unmount()
@@ -293,9 +292,7 @@ describe('conflit de version : jamais de dernier écrit gagnant', () => {
     await submitForm(root)
     await click(buttonByName(root, 'Recharger la consultation'))
 
-    await click(buttonByName(root, 'Suivant'))
-
-    // L'autre poste a coché « Aucun connu » aux antécédents familiaux : repris tel quel.
+    // L'autre poste a coché « Aucun connu » aux antécédents familiaux : repris tel quel sur la fiche unique.
     expect(box(group(root, 'Antécédents familiaux oculaires'), 'Aucun connu').checked).toBe(true)
     unmount()
   })
@@ -452,28 +449,42 @@ describe('refus d’état, droits, coupure et session', () => {
     unmount()
   })
 
-  it('« Suivant » interrompu par une coupure avance après la reprise réussie', async () => {
+  it('un enregistrement groupé interrompu par une coupure reprend avec la même clé puis termine les rubriques suivantes', async () => {
     let attempt = 0
     const api = stubConsultationApi({
       handlers: {
-        save: () => {
+        save: (_id, step, body) => {
           attempt += 1
           if (attempt === 1) return 'network'
-          api.server = consultation({ status: 'IN_PROGRESS', version: 2 })
+          const sent = body['step'] as { data: unknown }
+          api.server = {
+            ...api.server,
+            status: 'IN_PROGRESS',
+            version: api.server.version + 1,
+            steps: { ...api.server.steps, [step]: sent.data } as typeof api.server.steps,
+          }
           return json(200, { data: api.server })
         },
       },
     })
     const { root, unmount } = await openConsultation()
     await toggle(root, 'Douleur')
+    await toggle(root, 'Diabète')
 
-    await click(buttonByName(root, 'Suivant'))
-    expect(root.querySelector('h2#consultation-etape')?.textContent).toContain('Étape 1 sur 7')
+    await click(buttonByName(root, 'Enregistrer'))
+    expect(patchCalls(api)).toHaveLength(1)
+    expect(textOf(root)).toContain('Enregistrement non confirmé')
 
     await click(buttonByName(root, 'Réessayer l’enregistrement'))
 
-    expect(patchCalls(api)).toHaveLength(2)
-    expect(root.querySelector('h2#consultation-etape')?.textContent).toContain('Étape 2 sur 7')
+    const calls = patchCalls(api)
+    expect(calls).toHaveLength(3)
+    expect(calls[0]?.path).toContain('/steps/ANAMNESIS')
+    expect(calls[1]?.path).toContain('/steps/ANAMNESIS')
+    expect(calls[1]?.headers['Idempotency-Key']).toBe(calls[0]?.headers['Idempotency-Key'])
+    expect(calls[2]?.path).toContain('/steps/HISTORIES')
+    expect(calls[2]?.body?.['expected_version']).toBe(2)
+    expect(textOf(root)).toContain('Enregistré sur le serveur à 10h42')
     unmount()
   })
 
@@ -591,14 +602,13 @@ describe('garde de saisie non enregistrée', () => {
     unmount()
   })
 
-  it('une saisie sur une AUTRE étape que celle affichée est aussi gardée', async () => {
+  it('une saisie sur une AUTRE rubrique que la première est aussi gardée', async () => {
     stubConsultationApi()
     const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false)
     const { root, router, unmount } = await openConsultation()
     await type(root, 'Plaintes et symptômes', 'Texte')
-    await click(buttonByName(root, 'Suivant')) // enregistre l'étape 1
+    await click(buttonByName(root, 'Enregistrer')) // enregistre l'étape 1
     await toggle(root, 'Diabète') // étape 2 non enregistrée
-    await click(buttonByName(root, 'Précédent'))
 
     await router.push('/patients')
     await flushPromises()
@@ -625,12 +635,15 @@ describe('garde de saisie non enregistrée', () => {
     unmount()
   })
 
-  it('une consultation relue ou enregistrée se quitte sans confirmation ; la navigation entre étapes n’en demande pas', async () => {
+  it('une consultation relue ou enregistrée se quitte sans confirmation ; la navigation dans le sommaire n’en demande pas', async () => {
     stubConsultationApi()
     const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false)
     const { root, router, unmount } = await openConsultation()
-    await click(buttonByName(root, 'Suivant'))
-    await click(buttonByName(root, 'Précédent'))
+    const navButtons = [
+      ...root.querySelectorAll('nav[aria-label="Étapes de la consultation"] button'),
+    ]
+    await click(navButtons[1] ?? null)
+    await click(navButtons[0] ?? null)
     await toggle(root, 'Douleur')
     await click(buttonByName(root, 'Enregistrer'))
 
@@ -656,12 +669,11 @@ describe('garde de saisie non enregistrée', () => {
 })
 
 describe('reprise après rechargement', () => {
-  it('rouvrir la consultation montre ce que le serveur a enregistré, étape par étape', async () => {
+  it('rouvrir la consultation montre ce que le serveur a enregistré, toutes rubriques réunies', async () => {
     const api = stubConsultationApi()
     const first = await openConsultation()
     await toggle(first.root, 'Douleur')
     await type(first.root, 'Plaintes et symptômes', 'Gêne')
-    await click(buttonByName(first.root, 'Suivant'))
     await toggle(first.root, 'Diabète')
     await click(buttonByName(first.root, 'Enregistrer'))
     first.unmount()
@@ -672,7 +684,6 @@ describe('reprise après rechargement', () => {
     expect(saved.version).toBe(3)
     expect(box(second.root, 'Douleur').checked).toBe(true)
     expect(field(second.root, 'Plaintes et symptômes').value).toBe('Gêne')
-    await click(buttonByName(second.root, 'Suivant'))
     expect(box(second.root, 'Diabète').checked).toBe(true)
     expect(textOf(second.root)).toContain('En cours')
     second.unmount()

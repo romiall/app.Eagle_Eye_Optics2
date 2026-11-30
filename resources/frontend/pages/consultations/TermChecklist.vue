@@ -42,8 +42,16 @@ const props = withDefaults(
     error?: string | null
     otherError?: string | null
     disabled?: boolean
+    columns?: 1 | 2 | 3
   }>(),
-  { knownNone: undefined, hint: undefined, error: null, otherError: null, disabled: false },
+  {
+    knownNone: undefined,
+    hint: undefined,
+    error: null,
+    otherError: null,
+    disabled: false,
+    columns: 2,
+  },
 )
 
 const emit = defineEmits<{
@@ -127,6 +135,7 @@ function updateOther(text: string): void {
     :hint="shownHint"
     :error="props.error"
     :disabled="props.disabled"
+    :columns="props.columns"
     :control-id="props.idBase"
     @update:model-value="update"
   >

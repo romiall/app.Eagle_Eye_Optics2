@@ -834,4 +834,20 @@ describe('droits et garde de saisie', () => {
     expect(linkTo(root, '/patients')).not.toBeNull()
     unmount()
   })
+
+  it('« Enregistrer et démarrer la consultation » n’apparaît qu’avec les droits clinique et visite', async () => {
+    creatingServer({ permissions: RECEPTION })
+    const reception = await openApp('/patients/nouveau')
+    expect(buttonByName(reception.root, 'Enregistrer et démarrer la consultation')).toBeNull()
+    reception.unmount()
+    resetEverything()
+
+    creatingServer({
+      permissions: [...RECEPTION, 'visit.register', 'clinical.read', 'clinical.write'],
+      modules: ['patients', 'today', 'consultations'],
+    })
+    const clinician = await openApp('/patients/nouveau')
+    expect(buttonByName(clinician.root, 'Enregistrer et démarrer la consultation')).not.toBeNull()
+    clinician.unmount()
+  })
 })

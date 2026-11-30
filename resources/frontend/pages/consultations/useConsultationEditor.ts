@@ -10,7 +10,6 @@ import {
   type CompletionSummary,
   completionSummary,
 } from '@/domain/clinical/completion'
-import { CONTROL_IDS } from '@/domain/clinical/controls'
 import { cleanText } from '@/domain/clinical/fields'
 import {
   DELIVERED_STEPS,
@@ -48,11 +47,18 @@ export interface RebaseNotice {
   conflicts: (RebaseConflict & { step: DeliveredStep })[]
 }
 
+/** Progression de l'enregistrement groupé de plusieurs rubriques modifiées. */
+export interface SaveProgress {
+  done: number
+  total: number
+  step: DeliveredStep
+}
+
 /** Identifiant du champ « motif de la correction » et de celui de la justification d'absence. */
 export const AMEND_REASON_ID = 'correction-motif'
 export const FINISH_REASON_ID = 'terminer-justification'
 
-/** Opération en cours autre que l'enregistrement d'une étape. */
+/** Opération en cours autre que l'enregistrement d'une rubrique. */
 type Operation = 'complete' | 'amend'
 
 const MIN_REASON = 3
@@ -76,25 +82,24 @@ function draftsFrom(consultation: Consultation): StepDrafts {
 }
 
 /**
- * Saisie d'une consultation par étapes (C01 à C04), EN LIGNE : lecture de la consultation, brouillons des
- * sept rubriques, enregistrement étape par étape, conflit de version, finalisation et correction.
+ * Saisie d'une consultation en fiche unique (C01 à C04), EN LIGNE : lecture de la consultation, brouillons
+ * des sept rubriques affichées sur une seule page, enregistrement groupé en un clic des seules rubriques
+ * modifiées, conflit de version, finalisation et correction.
  *
- * - Une étape n'est dite enregistrée qu'après la RÉPONSE du serveur (`synced`) : le brouillon repart
+ * - Une rubrique n'est dite enregistrée qu'après la RÉPONSE du serveur (`synced`) : le brouillon repart
  *   alors de ce que le serveur a renvoyé. Rien n'est conservé dans le navigateur.
- * - « Suivant » valide et enregistre l'étape avant d'avancer ; « Précédent » et le choix d'une étape
- *   ne perdent aucune saisie (les brouillons restent en mémoire).
- * - L'étape est REMPLACÉE en entier par le serveur : la version attendue est celle de la
- *   consultation lue (une version pour tout l'agrégat). Un conflit (409) garde la saisie ; « Recharger
- *   la consultation » la rebase valeur par valeur sur la version actuelle (voir `domain/clinical/rebase`)
- *   et signale ce qui a changé des deux côtés.
- * - Un refus 422 par champ (`step.data.complaints.0.other_text`) s'affiche sous le champ et dans le
- *   résumé d'erreurs.
- * - « Terminer l'examen » (C03) fige la révision 1 : confirmation, récapitulatif des rubriques non
- *   renseignées (jamais transformées en « Aucun »), justification d'absence si le motif/les plaintes ou la
- *   conclusion manquent. Une consultation terminée est en LECTURE SEULE.
+ * - « Enregistrer » valide TOUTES les rubriques modifiées avant d'envoyer la moindre requête, puis les
+ *   enregistre en séquence (en mettant à jour `expected_version` à chaque réponse). Un échec réseau ou
+ *   transitoire garde la rubrique échouée avec sa même clé d'idempotence pour « Réessayer », puis poursuit
+ *   les rubriques restantes.
+ * - « Enregistrer et terminer » enregistre d'abord les rubriques modifiées sur le serveur, puis ouvre la
+ *   boîte de confirmation sur l'état exact renvoyé par le serveur : rien de non enregistré n'est jamais figé.
+ * - Un conflit de version (409) garde toute la saisie ; « Recharger la consultation » la rebase valeur par
+ *   valeur sur la version actuelle (voir `domain/clinical/rebase`) et signale ce qui a changé des deux côtés.
+ * - Un refus 422 par champ (`step.data.complaints.0.other_text`) s'affiche sous le champ et dans le résumé.
+ * - « Terminer l'examen » (C03) fige la révision 1 ; une consultation terminée est en LECTURE SEULE.
  * - « Corriger » (C03, `clinical.amend`) rouvre la saisie avec un motif obligatoire ; « Enregistrer la
- *   correction » envoie les rubriques modifiées en UNE révision immuable, les révisions antérieures restent
- *   lisibles.
+ *   correction » envoie les rubriques modifiées en UNE révision immuable.
  */
 export function useConsultationEditor(consultationId: string) {
   const read = useClinicalRead<Consultation>(() => getConsultation(consultationId))
@@ -104,6 +109,7 @@ export function useConsultationEditor(consultationId: string) {
   /** Consultation telle que le serveur l'a donnée (à l'ouverture, puis à chaque réponse). */
   const baseline = shallowRef<Consultation | null>(null)
   const drafts = ref<StepDrafts>(blankDrafts())
+  /** Rubrique active dans le sommaire latéral (navigation rapide / focus). */
   const current = ref<DeliveredStep>('ANAMNESIS')
   const errors = ref<StepError[]>([])
   const notice = ref<string | null>(null)
@@ -111,8 +117,14 @@ export function useConsultationEditor(consultationId: string) {
   const needsReload = ref(false)
   const reloading = ref(false)
   const rebased = ref<RebaseNotice | null>(null)
-  /** Étape en cours d'enregistrement (ou en attente d'une reprise), et si « Suivant » l'a demandée. */
-  const pending = ref<{ step: DeliveredStep; advance: boolean } | null>(null)
+  /** Rubrique en cours d'enregistrement (ou en attente d'une reprise). */
+  const pending = ref<{ step: DeliveredStep } | null>(null)
+  /** Progression de la file d'enregistrement multi-rubriques. */
+  const saveProgress = ref<SaveProgress | null>(null)
+  /** Rubriques modifiées restant à envoyer après la rubrique en cours (reprises après « Réessayer »). */
+  const remainingQueue = ref<DeliveredStep[]>([])
+  /** Ouvrir la confirmation de finalisation dès que toutes les rubriques modifiées sont enregistrées. */
+  const finishAfterSave = ref(false)
   /** Résumé d'erreurs (composant `ErrorSummary`, exposé par l'écran pour le focaliser). */
   const summaryBox = ref<{ focus: () => Promise<void> } | null>(null)
 
@@ -155,19 +167,6 @@ export function useConsultationEditor(consultationId: string) {
     return isStepDirty(step, drafts.value[step], data[step] as never)
   }
 
-  /**
-   * Vrai quand SEUL l'écart pupillaire total du centrage a changé depuis la dernière lecture : il se saisit
-   * dans le bloc de l'autoréfracteur (étape « Réfraction ») et s'enregistre alors avec elle, sans repasser par
-   * le centrage. Toute autre saisie du centrage reste à enregistrer depuis son étape.
-   */
-  function pdOnlyDirty(): boolean {
-    const saved = baseline.value
-    if (saved === null || !dirtyOf('CENTERING')) return false
-    const data = (saved.steps as unknown as { CENTERING: StepDataByName['CENTERING'] }).CENTERING
-    const total = draftFromData('CENTERING', data).pdTotal
-    return !isStepDirty('CENTERING', { ...drafts.value.CENTERING, pdTotal: total }, data)
-  }
-
   const dirtySteps = computed(() => DELIVERED_STEPS.filter((step) => dirtyOf(step)))
   const currentDirty = computed(() => !readOnly.value && dirtyOf(current.value))
   const anyDirty = computed(() => !readOnly.value && dirtySteps.value.length > 0)
@@ -189,7 +188,7 @@ export function useConsultationEditor(consultationId: string) {
   const finishBlocked = computed<string | null>(() => {
     if (baseline.value === null || baseline.value.status !== 'IN_PROGRESS') {
       return baseline.value?.status === 'DRAFT'
-        ? 'Enregistrez au moins une étape avant de terminer l’examen.'
+        ? 'Enregistrez au moins une rubrique avant de terminer l’examen.'
         : null
     }
     if (dirtySteps.value.length > 0) {
@@ -204,10 +203,20 @@ export function useConsultationEditor(consultationId: string) {
       !amending.value &&
       !needsReload.value,
   )
+  /** « Enregistrer et terminer » : accessible dès qu'il y a au moins une rubrique modifiée (même en brouillon). */
+  const canSaveAndFinish = computed(
+    () =>
+      canComplete.value &&
+      !completed.value &&
+      !readOnly.value &&
+      !amending.value &&
+      !needsReload.value &&
+      dirtySteps.value.length > 0,
+  )
 
   // --- Erreurs ------------------------------------------------------------------------------------
 
-  /** Message par contrôle, pour les champs de l'étape affichée. */
+  /** Message par contrôle, pour tous les champs de la fiche unique. */
   const errorMap = computed<Record<string, string>>(() => {
     const map: Record<string, string> = {}
     for (const error of errors.value) {
@@ -222,14 +231,18 @@ export function useConsultationEditor(consultationId: string) {
     errors.value.map((error) => ({ fieldId: error.controlId, message: error.message })),
   )
 
-  // Une erreur affichée se met à jour à mesure que la saisie change ; sans erreur, rien n'est évalué.
+  // Une erreur affichée se met à jour dès qu'une saisie change sur n'importe quelle rubrique.
   watch(
-    () => drafts.value[current.value],
+    drafts,
     () => {
       notice.value = null
       if (errors.value.length === 0) return
-      const result = validateStep(current.value, drafts.value[current.value] as never)
-      errors.value = result.ok ? [] : result.errors
+      const remaining: StepError[] = []
+      for (const step of DELIVERED_STEPS) {
+        const result = validateStep(step, drafts.value[step] as never)
+        if (!result.ok) remaining.push(...result.errors)
+      }
+      errors.value = remaining
     },
     { deep: true },
   )
@@ -239,29 +252,22 @@ export function useConsultationEditor(consultationId: string) {
     await summaryBox.value?.focus()
   }
 
-  // --- Navigation ---------------------------------------------------------------------------------
+  // --- Navigation rapide entre rubriques ----------------------------------------------------------
+
+  function setActiveSection(step: DeliveredStep): void {
+    if (step !== current.value) current.value = step
+  }
 
   function goTo(step: DeliveredStep): void {
-    if (busy.value || step === current.value) return
+    if (busy.value) return
     current.value = step
-    errors.value = []
     notice.value = null
     announcement.value = `Étape ${DELIVERED_STEPS.indexOf(step) + 1} sur ${DELIVERED_STEPS.length} : ${STEP_TITLES[step]}`
   }
 
-  function previous(): void {
-    const target = DELIVERED_STEPS[stepIndex.value - 1]
-    if (target !== undefined) goTo(target)
-  }
-
-  function advance(): void {
-    const target = DELIVERED_STEPS[stepIndex.value + 1]
-    if (target !== undefined) goTo(target)
-  }
-
   // --- Enregistrement -----------------------------------------------------------------------------
 
-  /** Reprend ce que le serveur a renvoyé : l'étape enregistrée repart de sa réponse, les autres gardent leur saisie. */
+  /** Reprend ce que le serveur a renvoyé : la rubrique enregistrée repart de sa réponse, les autres gardent leur saisie. */
   function adopt(next: Consultation, savedStep: DeliveredStep | null): void {
     const before = baseline.value
     const fresh = draftsFrom(next)
@@ -339,7 +345,7 @@ export function useConsultationEditor(consultationId: string) {
         const owner = lastAmended.find((sent) =>
           first.message.startsWith(`${STEP_TITLES[sent.step]} :`),
         )
-        if (owner !== undefined) goTo(owner.step)
+        if (owner !== undefined) setActiveSection(owner.step)
         await showErrors(items)
       } else if (messages.length > 0) {
         notice.value = messages.join(' ')
@@ -380,14 +386,17 @@ export function useConsultationEditor(consultationId: string) {
         errors.value = []
         rebased.value = null
         pending.value = null
-        if (step?.advance === true) advance()
         return
       }
       case 'conflict':
         needsReload.value = true
+        remainingQueue.value = []
+        finishAfterSave.value = false
         if (kind === 'complete') finishOpen.value = false
         return
       case 'refused': {
+        remainingQueue.value = []
+        finishAfterSave.value = false
         if (outcome.error.status === 422 && kind !== null) {
           await showOperationErrors(kind, outcome.error.fields)
           return
@@ -415,69 +424,12 @@ export function useConsultationEditor(consultationId: string) {
     }
   }
 
-  async function run(step: DeliveredStep, advanceAfter: boolean): Promise<void> {
-    const saved = baseline.value
-    if (busy.value || saved === null || readOnly.value || needsReload.value) return
-    notice.value = null
-    const validation = validateStep(step, drafts.value[step] as never)
-    if (!validation.ok) {
-      await showErrors(validation.errors)
-      return
-    }
-    // L'écart pupillaire saisi dans le bloc de l'autoréfracteur est enregistré avec la réfraction (deux
-    // commandes, l'une après la réponse de l'autre) : il est vérifié AVANT d'envoyer quoi que ce soit.
-    const withCentering = step === 'REFRACTION' && pdOnlyDirty()
-    if (withCentering) {
-      const centering = validateStep('CENTERING', drafts.value.CENTERING)
-      if (!centering.ok) {
-        // Une erreur sur le seul écart total se lit sous son champ ; toute autre mène à l'étape « Centrage ».
-        if (centering.errors.some((error) => error.controlId !== CONTROL_IDS.pdTotal)) {
-          goTo('CENTERING')
-        }
-        await showErrors(centering.errors)
-        return
-      }
-    }
-    errors.value = []
-    if (!dirtyOf(step)) {
-      if (withCentering) await run('CENTERING', advanceAfter)
-      else if (advanceAfter) advance()
-      else notice.value = 'Aucune modification à enregistrer sur cette étape.'
-      return
-    }
-    operation.value = null
-    pending.value = { step, advance: advanceAfter && !withCentering }
-    lastSent = { step, data: validation.data as StepDataByName[DeliveredStep] }
-    rebased.value = null
-    await afterOutcome(
-      await mutation.submit({
-        name: 'SaveClinicalStep',
-        path: { id: consultationId, step },
-        payload: buildSaveStepPayload(consultationId, step, validation.data as never),
-        expectedVersion: saved.version,
-      }),
-    )
-    // Le centrage suit la réfraction une fois celle-ci enregistrée par le serveur (rien, sinon).
-    if (withCentering && pending.value === null && !needsReload.value) {
-      await run('CENTERING', advanceAfter)
-    }
-  }
-
-  /** « Enregistrer » : valide et enregistre l'étape affichée. */
-  function save(): Promise<void> {
-    return run(current.value, false)
-  }
-
-  /** « Suivant » : valide et enregistre l'étape affichée, puis avance seulement si le serveur a répondu. */
-  function saveAndAdvance(): Promise<void> {
-    return run(current.value, true)
-  }
-
   /**
-   * « Enregistrer les étapes modifiées » : enregistre en séquence chaque étape portant une saisie non
-   * enregistrée (sans rien inventer ni sauter de validation), en s'arrêtant sur la première erreur.
+   * « Enregistrer » : valide TOUTES les rubriques modifiées avant tout appel réseau, puis les enregistre
+   * en séquence sur le serveur (chacune avec la version à jour renvoyée par le serveur). Retourne vrai
+   * seulement si toutes les rubriques modifiées sont synchronisées sur le serveur.
    */
-  async function saveAllDirty(): Promise<void> {
+  async function save(): Promise<boolean> {
     if (
       busy.value ||
       baseline.value === null ||
@@ -485,29 +437,91 @@ export function useConsultationEditor(consultationId: string) {
       needsReload.value ||
       amending.value
     ) {
-      return
+      return false
     }
+    notice.value = null
     const queue = [...dirtySteps.value]
+    if (queue.length === 0) {
+      errors.value = []
+      notice.value = 'Aucune modification à enregistrer.'
+      return true
+    }
+
+    const allErrors: StepError[] = []
+    const validated: { step: DeliveredStep; data: StepDataByName[DeliveredStep] }[] = []
     for (const step of queue) {
-      if (!dirtyOf(step)) continue
-      const validation = validateStep(step, drafts.value[step] as never)
-      if (!validation.ok) {
-        goTo(step)
-        await showErrors(validation.errors)
-        return
-      }
-      await run(step, false)
-      if (needsReload.value || errors.value.length > 0 || dirtyOf(step)) {
-        if (current.value !== step) goTo(step)
-        return
+      const check = validateStep(step, drafts.value[step] as never)
+      if (!check.ok) {
+        allErrors.push(...check.errors)
+      } else {
+        validated.push({ step, data: check.data as StepDataByName[DeliveredStep] })
       }
     }
+    if (allErrors.length > 0) {
+      finishAfterSave.value = false
+      await showErrors(allErrors)
+      return false
+    }
+
+    errors.value = []
+    rebased.value = null
+    operation.value = null
+
+    for (let index = 0; index < validated.length; index += 1) {
+      const saved = baseline.value
+      const item = validated[index]
+      if (saved === null || item === undefined || needsReload.value) {
+        saveProgress.value = null
+        return false
+      }
+      if (!dirtyOf(item.step)) continue
+      pending.value = { step: item.step }
+      saveProgress.value = { done: index + 1, total: validated.length, step: item.step }
+      remainingQueue.value = validated.slice(index + 1).map((entry) => entry.step)
+      lastSent = { step: item.step, data: item.data }
+      const outcome = await mutation.submit({
+        name: 'SaveClinicalStep',
+        path: { id: consultationId, step: item.step },
+        payload: buildSaveStepPayload(consultationId, item.step, item.data as never),
+        expectedVersion: saved.version,
+      })
+      await afterOutcome(outcome)
+      if (outcome.kind !== 'synced') {
+        saveProgress.value = null
+        return false
+      }
+    }
+
+    saveProgress.value = null
+    remainingQueue.value = []
+    return true
   }
 
-  /** « Réessayer l'enregistrement » : même commande, même clé d'idempotence. */
+  /** Alias explicite pour l'enregistrement groupé des rubriques modifiées. */
+  const saveAllDirty = save
+
+  /** « Réessayer l'enregistrement » : même commande, même clé d'idempotence, puis suite de la file si besoin. */
   async function retry(): Promise<void> {
     if (busy.value || (pending.value === null && operation.value === null)) return
-    await afterOutcome(await mutation.retry())
+    const wasStep = operation.value === null
+    const wantFinish = finishAfterSave.value
+    const outcome = await mutation.retry()
+    await afterOutcome(outcome)
+    if (!wasStep || outcome.kind !== 'synced' || needsReload.value) return
+    if (remainingQueue.value.length > 0) {
+      const ok = await save()
+      if (!ok) return
+    }
+    if (
+      wantFinish &&
+      dirtySteps.value.length === 0 &&
+      baseline.value?.status === 'IN_PROGRESS' &&
+      !needsReload.value
+    ) {
+      finishAfterSave.value = false
+      finishError.value = null
+      finishOpen.value = true
+    }
   }
 
   /** Relit la consultation et rebase la saisie sur la version actuelle (voir `rebaseConsultation`). */
@@ -529,6 +543,9 @@ export function useConsultationEditor(consultationId: string) {
       drafts.value = result.drafts
       needsReload.value = false
       pending.value = null
+      saveProgress.value = null
+      remainingQueue.value = []
+      finishAfterSave.value = false
       operation.value = null
       errors.value = []
       if (latest.status === 'COMPLETED' && base.status !== 'COMPLETED') amending.value = false
@@ -549,6 +566,36 @@ export function useConsultationEditor(consultationId: string) {
     if (busy.value || !canFinish.value || finishBlocked.value !== null) return
     finishError.value = null
     finishOpen.value = true
+  }
+
+  /**
+   * « Enregistrer et terminer » : enregistre d'abord les rubriques modifiées sur le serveur, puis ouvre la
+   * confirmation sur l'état exact enregistré (jamais sur un brouillon non envoyé).
+   */
+  async function saveAndOpenFinish(): Promise<void> {
+    if (
+      busy.value ||
+      baseline.value === null ||
+      !canComplete.value ||
+      amending.value ||
+      needsReload.value
+    ) {
+      return
+    }
+    if (dirtySteps.value.length > 0) {
+      finishAfterSave.value = true
+      const ok = await save()
+      if (!ok) return
+      finishAfterSave.value = false
+    }
+    if (
+      baseline.value?.status === 'IN_PROGRESS' &&
+      dirtySteps.value.length === 0 &&
+      !needsReload.value
+    ) {
+      finishError.value = null
+      finishOpen.value = true
+    }
   }
 
   function closeFinish(): void {
@@ -624,15 +671,19 @@ export function useConsultationEditor(consultationId: string) {
     const reason = cleanText(amendReason.value)
     const changed = DELIVERED_STEPS.filter((step) => dirtyOf(step))
 
+    const allErrors: StepError[] = []
     const sent: { step: DeliveredStep; data: StepDataByName[DeliveredStep] }[] = []
     for (const step of changed) {
       const validation = validateStep(step, drafts.value[step] as never)
       if (!validation.ok) {
-        goTo(step)
-        await showErrors(validation.errors)
-        return
+        allErrors.push(...validation.errors)
+      } else {
+        sent.push({ step, data: validation.data as StepDataByName[DeliveredStep] })
       }
-      sent.push({ step, data: validation.data as StepDataByName[DeliveredStep] })
+    }
+    if (allErrors.length > 0) {
+      await showErrors(allErrors)
+      return
     }
     errors.value = []
     if (sent.length === 0) {
@@ -691,7 +742,7 @@ export function useConsultationEditor(consultationId: string) {
       case 'saving':
         return 'saving' as const
       case 'synced':
-        return currentDirty.value ? ('idle' as const) : ('saved-server' as const)
+        return anyDirty.value ? ('idle' as const) : ('saved-server' as const)
       case 'idle':
         return 'idle' as const
       case 'saved-local':
@@ -723,6 +774,7 @@ export function useConsultationEditor(consultationId: string) {
     reloading,
     rebased,
     pending,
+    saveProgress,
     operation,
     operationTitle,
     completed,
@@ -745,18 +797,18 @@ export function useConsultationEditor(consultationId: string) {
     completionRecap: summary_,
     finishBlocked,
     canFinish,
+    canSaveAndFinish,
     finishOpen,
     finishReason,
     finishError,
     amending,
     amendReason,
     amendReasonError,
+    setActiveSection,
     goTo,
-    previous,
-    advance,
     save,
-    saveAndAdvance,
     saveAllDirty,
+    saveAndOpenFinish,
     retry,
     reloadFromServer,
     openFinish,

@@ -42,10 +42,23 @@ const COMMON_SYMPTOMS = [
   'Maux de tête',
   'Vision floue',
   'Baisse d’acuité visuelle',
-  'Myalgies',
-  'Yeux rouges, picotements',
   'Fatigue visuelle sur écran',
+  'Yeux rouges, picotements',
+  'Larmoiement',
+  'Éblouissement',
+  'Myalgies',
   'Renouvellement des lunettes',
+  'Contrôle de routine',
+] as const
+
+/** Durées de port fréquentes : un clic remplit la durée sans devoir la taper. */
+const GLASSES_DURATIONS = [
+  '< 6 mois',
+  '1 an',
+  '2 ans',
+  '3 ans',
+  '5 ans',
+  'Depuis l’enfance',
 ] as const
 
 /** Ajoute le symptôme à la fin du texte (virgule entre deux), sans le répéter ni dépasser la longueur permise. */
@@ -65,11 +78,12 @@ function error(controlId: string): string | null {
 </script>
 
 <template>
-  <div class="space-y-6">
+  <div class="space-y-5">
     <TermChecklist
       group="COMPLAINT"
       legend="Motifs de la consultation"
       hint="Plusieurs motifs peuvent être cochés."
+      :columns="3"
       :id-base="CONTROL_IDS.complaints"
       :rows="model.complaints"
       :error="error(CONTROL_IDS.complaints)"
@@ -82,7 +96,7 @@ function error(controlId: string): string | null {
       :model-value="model.symptoms"
       label="Plaintes et symptômes"
       :control-id="CONTROL_IDS.symptoms"
-      :rows="4"
+      :rows="2"
       :maxlength="TEXT_MAX_LENGTH"
       :error="error(CONTROL_IDS.symptoms)"
       :disabled="props.disabled"
@@ -92,7 +106,7 @@ function error(controlId: string): string | null {
       legend="Symptômes courants : touchez pour les ajouter au texte"
       :values="COMMON_SYMPTOMS"
       :disabled="props.disabled"
-      class="-mt-3"
+      class="-mt-2"
       @pick="addSymptom"
     />
 
@@ -107,17 +121,25 @@ function error(controlId: string): string | null {
           @update:model-value="update('wearsGlasses', $event)"
         />
         <template v-if="model.wearsGlasses === true">
-          <TextField
-            :model-value="model.glassesDuration"
-            label="Depuis combien de temps"
-            hint="En texte libre."
-            :control-id="CONTROL_IDS.glassesDuration"
-            :maxlength="TEXT_MAX_LENGTH"
-            :error="error(CONTROL_IDS.glassesDuration)"
-            :disabled="props.disabled"
-            class="max-w-md"
-            @update:model-value="update('glassesDuration', $event)"
-          />
+          <div class="space-y-2">
+            <TextField
+              :model-value="model.glassesDuration"
+              label="Depuis combien de temps"
+              hint="En texte libre."
+              :control-id="CONTROL_IDS.glassesDuration"
+              :maxlength="TEXT_MAX_LENGTH"
+              :error="error(CONTROL_IDS.glassesDuration)"
+              :disabled="props.disabled"
+              class="max-w-md"
+              @update:model-value="update('glassesDuration', $event)"
+            />
+            <QuickChoices
+              legend="Durées courantes : touchez pour remplir"
+              :values="GLASSES_DURATIONS"
+              :disabled="props.disabled"
+              @pick="update('glassesDuration', $event)"
+            />
+          </div>
           <YesNoField
             :model-value="model.previousCorrectionAvailable"
             legend="Ancienne correction disponible"

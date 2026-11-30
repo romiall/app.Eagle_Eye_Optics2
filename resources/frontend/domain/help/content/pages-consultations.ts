@@ -168,23 +168,19 @@ export const PAGES_CONSULTATIONS: readonly PageHelp[] = [
     module: 'consultations',
     anyPermission: ['clinical.read'],
     purpose:
-      'Vous remplissez ici l’examen de vue d’un patient, en sept étapes : du motif de la visite à la conclusion. L’en-tête rappelle le patient, son dossier et sa profession. Vous enregistrez étape par étape, terminez l’examen, puis le corrigez au besoin par une révision.',
+      'Vous remplissez l’examen de vue sur une seule fiche regroupant les sept rubriques, du motif à la conclusion. Le sommaire saute à chaque rubrique ; vous enregistrez d’un clic (ou Ctrl+S), terminez l’examen, puis le corrigez au besoin par une révision.',
     actions: [
-      {
-        label: 'Précédent',
-        effect:
-          'Revient à l’étape d’avant. Ce que vous avez saisi reste affiché, même sans être enregistré.',
-      },
       {
         label: 'Enregistrer',
         effect:
-          'Enregistre l’étape affichée sur le serveur, sans quitter l’étape. Sans modification, l’écran répond « Aucune modification à enregistrer sur cette étape. »',
+          'Valide et enregistre les rubriques modifiées en un clic (Ctrl+S). Sans changement : « Aucune modification à enregistrer. »',
         anyPermission: ['clinical.write'],
       },
       {
-        label: 'Suivant',
+        label: 'Enregistrer et terminer',
         effect:
-          'Enregistre l’étape affichée, puis ouvre la suivante quand le serveur a répondu. En lecture seule, il ne fait qu’avancer.',
+          'Enregistre d’abord toutes les rubriques modifiées sur le serveur, puis ouvre la confirmation de finalisation sur l’état exact enregistré.',
+        anyPermission: ['clinical.complete'],
       },
       {
         label: 'Terminer l’examen',
@@ -201,7 +197,7 @@ export const PAGES_CONSULTATIONS: readonly PageHelp[] = [
       {
         label: 'Supprimer le brouillon',
         effect:
-          'Visible tant qu’aucune étape n’est enregistrée, pour son professionnel ou la gérante. Après confirmation, supprime l’examen et revient à la liste.',
+          'Visible tant qu’aucune rubrique n’est enregistrée, pour son professionnel ou la gérante. Après confirmation, supprime l’examen et revient à la liste.',
         anyPermission: ['clinical.write'],
       },
       {
@@ -210,7 +206,7 @@ export const PAGES_CONSULTATIONS: readonly PageHelp[] = [
       },
       {
         label: 'Prescription optique',
-        effect: 'Ouvre la prescription de lunettes liée à cet examen terminé.',
+        effect: 'Ouvre la prescription de lunettes liée à cet examen.',
       },
       {
         label: 'Recharger la consultation',
@@ -231,28 +227,28 @@ export const PAGES_CONSULTATIONS: readonly PageHelp[] = [
     tasks: [
       {
         id: 'remplir-les-sept-etapes',
-        title: 'Remplir et enregistrer les sept étapes',
+        title: 'Remplir et enregistrer la fiche de consultation',
         anyPermission: ['clinical.write'],
         steps: [
-          'Enregistrez chaque étape avec « Suivant » (à la dernière, « Enregistrer ») : « Enregistré sur le serveur » s’affiche quand le serveur a répondu.',
-          'Étape 1, « Motif et lunettes » : cochez les motifs, décrivez les « Plaintes et symptômes » (les boutons de symptômes courants les complètent), puis répondez à « Porte actuellement des lunettes ».',
-          'Étape 2, « Antécédents » : dans chaque groupe, cochez les valeurs ou « Aucun connu », qui exclut les autres. Un groupe laissé vide reste « Non renseigné ».',
-          'Étape 3, « Acuité visuelle » : choisissez l’échelle utilisée (d’office si le cabinet n’en a qu’une), puis saisissez les valeurs lues ou touchez une valeur usuelle, pour chaque groupe d’acuité.',
-          'Étape 4, « Réfraction » : saisissez la sphère, le cylindre et l’axe de chaque œil dans les trois tableaux ; sous l’autoréfracteur, reportez aussi l’« Écart pupillaire total (mm) » du ticket.',
-          'Étape 5, « Centrage » : l’écart total déjà saisi à l’étape 4 apparaît ; ajoutez au besoin l’écart de chaque œil. Rien n’est calculé à votre place.',
-          'Étape 6, « Médicaments » : cliquez sur « Ajouter un médicament », puis remplissez « Nom du médicament » et « Forme » ; les autres champs sont facultatifs.',
-          'Étape 7, « Conclusion et orientation » : rédigez la conclusion et répondez à « Orientation vers un ophtalmologiste » ; si « Oui », le niveau d’urgence est obligatoire.',
+          'Faites défiler la fiche ou cliquez le sommaire pour sauter à une rubrique. « Enregistrer » (ou Ctrl+S) envoie seulement les rubriques modifiées.',
+          'Rubrique 1, « Motif et lunettes » : cochez les motifs, complétez « Plaintes et symptômes » (symptômes courants en un clic) et répondez aux lunettes.',
+          'Rubrique 2, « Antécédents » : cochez les valeurs, ou cliquez « Tout marquer : Aucun connu (RAS) » pour les groupes encore vides.',
+          'Rubrique 3, « Acuité visuelle » : choisissez l’échelle (« Appliquer aux 3 tableaux » au besoin), puis touchez une valeur usuelle ou « Copier OD → OG ».',
+          'Rubrique 4, « Réfraction » : saisissez autoréfracteur et subjective (« Reprendre l’autoréfracteur », « Copier OD → OG », pas ±0,25 et touche Entrée).',
+          'Rubrique 5, « Centrage » : saisissez l’écart pupillaire total (mm) du ticket et/ou les écarts OD et OG juste sous la réfraction. Rien n’est calculé à votre place.',
+          'Rubrique 6, « Médicaments » : cliquez « Ajouter un médicament », remplissez « Nom du médicament » et « Forme », puis les choix rapides au besoin.',
+          'Rubrique 7, « Conclusion et orientation » : rédigez la conclusion (formules fréquentes en un clic) et répondez à « Orientation vers un ophtalmologiste ».',
         ],
         result:
-          'Chaque rubrique renseignée porte une coche dans la liste des étapes. Une orientation « Oui » ajoute « Orienté vers ophtalmologiste » en haut de l’écran.',
+          'Chaque rubrique renseignée porte une coche dans le sommaire. « Enregistré sur le serveur » confirme l’enregistrement, et une orientation « Oui » ajoute « Orienté vers ophtalmologiste » en haut de l’écran.',
       },
       {
         id: 'terminer-et-imprimer',
         title: 'Terminer l’examen puis imprimer ses documents',
         anyPermission: ['clinical.complete'],
         steps: [
-          'Enregistrez d’abord toutes les étapes modifiées : seul ce qui est enregistré est figé. Le bouton reste grisé tant qu’une étape porte « non enregistrée ».',
-          'Cliquez sur « Terminer l’examen » : une boîte « Terminer l’examen ? » liste les « Rubriques non renseignées », figées telles quelles.',
+          'Cliquez « Enregistrer et terminer » (ou « Enregistrer » puis « Terminer l’examen ») : seul ce qui est enregistré est figé.',
+          'Dans la boîte « Terminer l’examen ? », vérifiez les « Rubriques non renseignées », figées telles quelles.',
           'S’il manque le motif ou les plaintes, ou la conclusion, remplissez « Justification d’absence » : sans elle, l’examen ne se termine pas.',
           'Cliquez sur « Terminer l’examen » dans la boîte pour confirmer, ou sur « Annuler » pour revenir.',
           'L’écran affiche « Examen terminé » : l’examen passe en lecture seule et la section « Documents de l’examen » apparaît.',
@@ -268,10 +264,10 @@ export const PAGES_CONSULTATIONS: readonly PageHelp[] = [
         title: 'Corriger un examen terminé',
         anyPermission: ['clinical.amend'],
         steps: [
-          'Sur l’examen terminé, cliquez sur « Corriger l’examen » : l’encart « Correction en cours » apparaît et les étapes redeviennent modifiables.',
-          'Modifiez les étapes à corriger. « Suivant » ne fait alors que changer d’étape : rien n’est envoyé avant « Enregistrer la correction ».',
+          'Sur l’examen terminé, cliquez sur « Corriger l’examen » : l’encart « Correction en cours » apparaît et toutes les rubriques de la fiche redeviennent modifiables.',
+          'Modifiez directement les rubriques à corriger sur la page : rien n’est envoyé avant « Enregistrer la correction ».',
           'Dans « Motif de la correction », répondez à « Pourquoi corrigez-vous cet examen ? » : le motif est obligatoire, 3 caractères au moins.',
-          'Cliquez sur « Enregistrer la correction » : toutes les étapes modifiées partent ensemble dans une nouvelle révision.',
+          'Cliquez sur « Enregistrer la correction » : toutes les rubriques modifiées partent ensemble dans une nouvelle révision.',
           'Pour renoncer, cliquez sur « Abandonner la correction » et confirmez si l’écran le demande : l’examen terminé reste inchangé.',
         ],
         result:
@@ -279,10 +275,10 @@ export const PAGES_CONSULTATIONS: readonly PageHelp[] = [
       },
     ],
     rules: [
-      'Une étape n’est enregistrée qu’après la réponse du serveur : « Enregistré sur le serveur » s’affiche. Dans la liste, une coche marque une rubrique renseignée, « non enregistrée » une saisie en attente.',
+      'Une rubrique n’est enregistrée qu’après la réponse du serveur : « Enregistré sur le serveur » s’affiche. Dans le sommaire, une coche marque une rubrique renseignée, « non enregistrée » une saisie en attente.',
       'Une case vide reste « Non renseigné » ou « non mesuré », jamais « Aucun connu » ni zéro. « 0 » et « 0,00 » sont de vraies valeurs.',
       'L’acuité se saisit telle que lue, dans l’échelle choisie pour chaque groupe (loin, près, après correction). Aucune conversion n’est faite : deux échelles différentes ne se comparent pas.',
-      'Trois mesures séparées : autoréfracteur, objective, subjective. Deux décimales au plus, jamais arrondies ; l’axe va de 0 à 180. L’écart pupillaire du ticket s’enregistre avec la réfraction, mais appartient au « Centrage ».',
+      'Trois mesures séparées : autoréfracteur, objective, subjective. Deux décimales au plus, jamais arrondies ; l’axe va de 0 à 180. Aucune valeur n’est copiée sans votre clic explicite.',
       'Cocher « Autre » ouvre un champ à préciser, obligatoire. Les questions liées à un « Oui » (ancienne correction, niveau d’urgence, motifs) ne sont enregistrées que si la réponse est « Oui ».',
       'Terminer fige la révision 1 : l’examen passe en lecture seule. Une correction crée une nouvelle révision motivée ; les précédentes ne changent jamais. Seul un brouillon se supprime.',
     ],
@@ -307,10 +303,10 @@ export const PAGES_CONSULTATIONS: readonly PageHelp[] = [
     ],
     tips: [
       'Au centrage, le total et l’écart de chaque œil se saisissent séparément. L’écran propose la somme OD + OG, à reporter avec « Reporter la somme dans l’écart total » ; si elle diffère du total saisi, « Justification de l’écart » est obligatoire.',
-      'Les médicaments se saisissent librement : aucune base de médicaments, aucune posologie complétée. « Monter » et « Descendre » règlent l’ordre de l’ordonnance. Prescrire ne crée ni vente ni mouvement de stock.',
+      'Les médicaments se saisissent librement : aucune base de médicaments, aucune posologie complétée sans votre clic. « Monter » et « Descendre » règlent l’ordre de l’ordonnance. Prescrire ne crée ni vente ni mouvement de stock.',
       'Sous l’examen, le bloc « Contrôle recommandé » permet de « Programmer un contrôle » ou d’« Annuler le contrôle » encore actif. Il n’apparaît que si l’agenda est ouvert pour votre compte.',
-      'Quitter l’écran avec une saisie en attente demande confirmation : « Des saisies ne sont pas encore enregistrées. Quitter cet écran sans les enregistrer ? » L’examen s’ouvre toujours à l’étape 1.',
-      'Pendant l’examen, le bloc « Prescription optique » ouvre la prescription de lunettes. Une fois l’examen terminé, « Transmettre à la caisse » (comptes qui facturent) ouvre la facture avec le patient et la visite déjà choisis ; les autres lisent où la caisse la crée. Sans droit de saisie, l’écran affiche « Lecture seule » : seule la navigation entre les étapes fonctionne.',
+      'Quitter l’écran avec une saisie en attente demande confirmation : « Des saisies ne sont pas encore enregistrées. Quitter cet écran sans les enregistrer ? »',
+      'Pendant l’examen, « Prescription optique » (en haut et en bas de la fiche) ouvre la prescription de lunettes. Une fois l’examen terminé, « Transmettre à la caisse » (comptes qui facturent) ouvre la facture avec le patient et la visite déjà choisis ; les autres lisent où la caisse la crée. Sans droit de saisie, l’écran affiche « Lecture seule ».',
     ],
     problems: [
       {

@@ -13,10 +13,10 @@
 import { computed, nextTick } from 'vue'
 
 import ClinicalHint from '@/components/clinical/ClinicalHint.vue'
+import QuickChoices from '@/components/clinical/QuickChoices.vue'
 import SelectField from '@/components/form/SelectField.vue'
 import TextAreaField from '@/components/form/TextAreaField.vue'
 import TextField from '@/components/form/TextField.vue'
-import EmptyState from '@/components/layout/EmptyState.vue'
 import AppButton from '@/components/ui/AppButton.vue'
 import AppIcon from '@/components/ui/AppIcon.vue'
 import { CONTROL_IDS } from '@/domain/clinical/controls'
@@ -47,6 +47,26 @@ const props = withDefaults(
   defineProps<{ errors: Readonly<Record<string, string>>; disabled?: boolean }>(),
   { disabled: false },
 )
+
+/** Suggestions explicites (jamais pré-remplies automatiquement : AT20). */
+const QUICK_POSOLOGIES = [
+  '1 goutte OD',
+  '1 goutte OG',
+  '1 goutte dans chaque œil',
+  '1 application le soir',
+  '1 comprimé',
+] as const
+
+const QUICK_FREQUENCIES = ['1×/jour', '2×/jour', '3×/jour', 'Matin et soir', 'Au coucher'] as const
+
+const QUICK_DURATIONS: readonly { label: string; value: string; unit: DurationUnit }[] = [
+  { label: '5 jours', value: '5', unit: 'DAY' },
+  { label: '7 jours', value: '7', unit: 'DAY' },
+  { label: '10 jours', value: '10', unit: 'DAY' },
+  { label: '15 jours', value: '15', unit: 'DAY' },
+  { label: '1 mois', value: '1', unit: 'MONTH' },
+]
+const QUICK_DURATION_LABELS = QUICK_DURATIONS.map((entry) => entry.label)
 
 const formOptions = MEDICATION_FORMS.map((form) => ({
   value: form,
@@ -99,10 +119,20 @@ function chooseUnit(index: number, value: string | null): void {
   const unit = DURATION_UNITS.find((candidate) => candidate === value) ?? null
   patch(index, { durationUnit: unit as DurationUnit | null })
 }
+
+function applyQuickDuration(index: number, label: string): void {
+  const preset = QUICK_DURATIONS.find((entry) => entry.label === label)
+  if (preset === undefined) return
+  patch(index, {
+    durationText: preset.label,
+    durationValue: preset.value,
+    durationUnit: preset.unit,
+  })
+}
 </script>
 
 <template>
-  <div class="space-y-6">
+  <div class="space-y-4">
     <ClinicalHint>
       Saisie libre : aucune base de médicaments n’est utilisée et aucune posologie n’est complétée à
       votre place. Prescrire ne crée ni vente ni mouvement de stock.
@@ -116,14 +146,17 @@ function chooseUnit(index: number, value: string | null): void {
     >
       <span aria-hidden="true">⚠ </span>{{ props.errors[CONTROL_IDS.orders] }}
     </p>
-    <EmptyState
+    <div
       v-if="model.orders.length === 0"
-      title="Aucun médicament prescrit à cette consultation."
-      icon="file-plus"
-      flat
-    />
+      class="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-line bg-canvas px-4 py-3"
+    >
+      <p class="text-base text-muted">Aucun médicament prescrit à cette consultation.</p>
+      <AppButton v-if="!props.disabled" variant="secondary" :disabled="!canAdd" @click="add"
+        ><AppIcon name="plus" :size="18" />Ajouter un médicament</AppButton
+      >
+    </div>
 
-    <ol class="space-y-4">
+    <ol v-else class="space-y-4">
       <li
         v-for="(order, index) in model.orders"
         :key="order.id"
@@ -180,35 +213,61 @@ function chooseUnit(index: number, value: string | null): void {
               class="col-span-full"
               @update:model-value="patch(index, { strength: $event })"
             />
-            <TextAreaField
-              :model-value="order.dosage"
-              label="Posologie"
-              :control-id="CONTROL_IDS.order(index, 'posologie')"
-              :rows="2"
-              :maxlength="TEXT_MAX_LENGTH"
-              :error="error(index, 'posologie')"
-              :disabled="props.disabled"
-              class="col-span-full"
-              @update:model-value="patch(index, { dosage: $event })"
-            />
-            <TextField
-              :model-value="order.frequency"
-              label="Fréquence"
-              :control-id="CONTROL_IDS.order(index, 'frequence')"
-              :maxlength="FREQUENCY_MAX"
-              :error="error(index, 'frequence')"
-              :disabled="props.disabled"
-              @update:model-value="patch(index, { frequency: $event })"
-            />
-            <TextField
-              :model-value="order.durationText"
-              label="Durée (texte)"
-              :control-id="CONTROL_IDS.order(index, 'duree')"
-              :maxlength="DURATION_TEXT_MAX"
-              :error="error(index, 'duree')"
-              :disabled="props.disabled"
-              @update:model-value="patch(index, { durationText: $event })"
-            />
+            <div class="col-span-full space-y-2">
+              <TextAreaField
+                :model-value="order.dosage"
+                label="Posologie"
+                :control-id="CONTROL_IDS.order(index, 'posologie')"
+                :rows="2"
+                :maxlength="TEXT_MAX_LENGTH"
+                :error="error(index, 'posologie')"
+                :disabled="props.disabled"
+                @update:model-value="patch(index, { dosage: $event })"
+              />
+              <QuickChoices
+                v-if="!props.disabled"
+                legend="Posologies usuelles : touchez pour remplir"
+                :values="QUICK_POSOLOGIES"
+                :disabled="props.disabled"
+                @pick="patch(index, { dosage: $event })"
+              />
+            </div>
+            <div class="space-y-2">
+              <TextField
+                :model-value="order.frequency"
+                label="Fréquence"
+                :control-id="CONTROL_IDS.order(index, 'frequence')"
+                :maxlength="FREQUENCY_MAX"
+                :error="error(index, 'frequence')"
+                :disabled="props.disabled"
+                @update:model-value="patch(index, { frequency: $event })"
+              />
+              <QuickChoices
+                v-if="!props.disabled"
+                legend="Fréquences usuelles : touchez pour remplir"
+                :values="QUICK_FREQUENCIES"
+                :disabled="props.disabled"
+                @pick="patch(index, { frequency: $event })"
+              />
+            </div>
+            <div class="space-y-2">
+              <TextField
+                :model-value="order.durationText"
+                label="Durée (texte)"
+                :control-id="CONTROL_IDS.order(index, 'duree')"
+                :maxlength="DURATION_TEXT_MAX"
+                :error="error(index, 'duree')"
+                :disabled="props.disabled"
+                @update:model-value="patch(index, { durationText: $event })"
+              />
+              <QuickChoices
+                v-if="!props.disabled"
+                legend="Durées usuelles : remplit texte et durée structurée"
+                :values="QUICK_DURATION_LABELS"
+                :disabled="props.disabled"
+                @pick="applyQuickDuration(index, $event)"
+              />
+            </div>
             <TextField
               :model-value="order.durationValue"
               label="Durée structurée : nombre"
@@ -276,7 +335,10 @@ function chooseUnit(index: number, value: string | null): void {
       </li>
     </ol>
 
-    <div v-if="!props.disabled || !canAdd" class="flex flex-wrap items-center gap-x-4 gap-y-2">
+    <div
+      v-if="model.orders.length > 0 && (!props.disabled || !canAdd)"
+      class="flex flex-wrap items-center gap-x-4 gap-y-2"
+    >
       <AppButton v-if="!props.disabled" variant="secondary" :disabled="!canAdd" @click="add"
         ><AppIcon name="plus" :size="18" />Ajouter un médicament</AppButton
       >
