@@ -13,6 +13,8 @@ import type { VitePWAOptions } from 'vite-plugin-pwa'
 export const NAVIGATE_FALLBACK_DENYLIST: readonly RegExp[] = [
   /^\/api(?:\/|$)/,
   /^\/up$/,
+  /^\/confidentialite(?:\/|$)/,
+  /^\/privacy-policy(?:\/|$)/,
   /^\/build\//,
   /^\/storage(?:\/|$)/,
   /^\/sw\.js$/,

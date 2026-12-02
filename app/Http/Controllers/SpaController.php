@@ -26,6 +26,17 @@ class SpaController extends Controller
     }
 
     /**
+     * Politique de confidentialité publique rendue côté serveur (sans session, sans JS requis),
+     * vérifiable directement par Google OAuth Verification sur l'origine officielle.
+     */
+    public function privacyPolicy(): Response
+    {
+        return response()
+            ->view('privacy')
+            ->header('Cache-Control', 'public, max-age=3600');
+    }
+
+    /**
      * Le service worker est généré par Vite dans public/build ; il est servi à /sw.js pour couvrir
      * toute l'origine. Revalidation obligatoire pour que les mises à jour soient détectées.
      */
