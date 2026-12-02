@@ -233,7 +233,7 @@ export const PAGES_CONSULTATIONS: readonly PageHelp[] = [
           'Faites défiler la fiche ou cliquez le sommaire pour sauter à une rubrique. « Enregistrer » (ou Ctrl+S) envoie seulement les rubriques modifiées.',
           'Rubrique 1, « Motif et lunettes » : cochez les motifs et répondez aux lunettes (« Autre » demande une précision).',
           'Rubrique 2, « Antécédents » : cochez les valeurs, ou cliquez « Tout marquer : Aucun connu (RAS) » pour les groupes encore vides.',
-          'Rubrique 3, « Acuité visuelle » : choisissez l’échelle, puis touchez une valeur usuelle ou « Copier OD → OG » (après correction : dixièmes, les deux yeux).',
+          'Rubrique 3, « Acuité visuelle » : saisissez l’acuité de loin (dixièmes, OD/OG), de près (Parinaud, les deux yeux) et après correction (dixièmes, les deux yeux).',
           'Rubrique 4, « Réfraction » : saisissez « Réfraction objective » et « Réfraction subjective » (« Reprendre l’objective », « Copier OD → OG », pas ±0,25 et touche Entrée).',
           'Rubrique 5, « Médicaments » : cliquez « Ajouter un médicament », puis saisissez « Nom du médicament » et « Forme ».',
           'Rubrique 6, « Conclusion et orientation » : rédigez la conclusion (formules fréquentes en un clic) et répondez à « Orientation vers un ophtalmologiste ».',

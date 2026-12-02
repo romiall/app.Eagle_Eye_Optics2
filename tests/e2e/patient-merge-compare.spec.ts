@@ -81,11 +81,10 @@ async function completeExamFromQueue(
 
   const stepper = page.getByRole('navigation', { name: 'Étapes de la consultation' })
   await stepper.getByRole('button', { name: /Acuité visuelle/ }).click()
-  await page
-    .getByRole('group', { name: 'Acuité de loin : échelle utilisée' })
-    .getByRole('radio')
-    .first()
-    .check()
+  const farScaleGroup = page.getByRole('group', { name: 'Acuité de loin : échelle utilisée' })
+  if ((await farScaleGroup.count()) > 0) {
+    await farScaleGroup.getByRole('radio').first().check()
+  }
   await page.getByLabel('Acuité de loin, sans correction, OD').fill(acuityOd)
   await page.getByRole('button', { name: 'Enregistrer', exact: true }).click()
   await expect(page.getByText(/Enregistré sur le serveur à/)).toBeVisible()

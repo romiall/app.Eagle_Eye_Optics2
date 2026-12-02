@@ -15,7 +15,9 @@ import {
   patchCalls,
   PATHS,
   resetEverything,
+  SCALE_NEAR,
   SCALE_TENTHS,
+  scales,
   stubConsultationApi,
   textOf,
   toggle,
@@ -73,22 +75,29 @@ describe('fiche unique et saisie rapide', () => {
     unmount()
   })
 
-  it('acuité : « Appliquer aux autres tableaux » et « Copier OD → OG » fonctionnent sur clic explicite ; après correction laisse Dixièmes et OU', async () => {
+  it('acuité : loin (Dixièmes, OD/OG), près (Parinaud, OU) et après correction (Dixièmes, OU), avec « Copier OD → OG »', async () => {
     const api = stubConsultationApi()
     const { root, unmount } = await openConsultation()
+
+    // Acuité de loin : Dixièmes uniquement, OD et OG uniquement (sans OU ni Parinaud).
+    expect(hasField(root, 'Acuité de loin, sans correction, OD')).toBe(true)
+    expect(hasField(root, 'Acuité de loin, sans correction, OG')).toBe(true)
+    expect(hasField(root, 'Acuité de loin, sans correction, OU')).toBe(false)
+    expect(hasField(root, 'Acuité de loin, avec correction, OU')).toBe(false)
+    expect(() => group(root, 'Acuité de loin : échelle utilisée')).toThrow()
+
+    // Acuité de près : Parinaud uniquement, OU uniquement (sans OD, OG ni Dixièmes).
+    expect(hasField(root, 'Acuité de près, sans correction, OD')).toBe(false)
+    expect(hasField(root, 'Acuité de près, sans correction, OG')).toBe(false)
+    expect(hasField(root, 'Acuité de près, sans correction, OU')).toBe(true)
+    expect(hasField(root, 'Acuité de près, avec correction, OU')).toBe(true)
+    expect(() => group(root, 'Acuité de près : échelle utilisée')).toThrow()
 
     // Acuité après correction : ni Parinaud, ni OD, ni OG — uniquement Dixièmes et OU (Les deux yeux).
     expect(hasField(root, 'Acuité après correction, avec correction, OD')).toBe(false)
     expect(hasField(root, 'Acuité après correction, avec correction, OG')).toBe(false)
     expect(hasField(root, 'Acuité après correction, avec correction, OU')).toBe(true)
     expect(() => group(root, 'Acuité après correction : échelle utilisée')).toThrow()
-
-    await choice(root, 'Acuité de loin : échelle utilisée', 'Dixièmes (X/10)')
-    await click(buttonByName(root, 'Appliquer aux autres tableaux'))
-
-    expect(box(group(root, 'Acuité de près : échelle utilisée'), 'Dixièmes (X/10)').checked).toBe(
-      true,
-    )
 
     await type(root, 'Acuité de loin, sans correction, OD', '10/10')
     await type(root, 'Acuité de loin, avec correction, OD', '10/10')
@@ -97,12 +106,48 @@ describe('fiche unique et saisie rapide', () => {
     expect(field(root, 'Acuité de loin, sans correction, OG').value).toBe('10/10')
     expect(field(root, 'Acuité de loin, avec correction, OG').value).toBe('10/10')
 
+    await type(root, 'Acuité de près, sans correction, OU', 'P2')
     await click(buttonByName(root, 'Enregistrer'))
     const body = patchCalls(api)[0]?.body as {
-      step: { data: { acuities: { eye: string; scale_id: string; raw_value: string }[] } }
+      step: {
+        data: { acuities: { distance: string; eye: string; scale_id: string; raw_value: string }[] }
+      }
     }
-    expect(body.step.data.acuities.every((row) => row.scale_id === SCALE_TENTHS)).toBe(true)
-    expect(body.step.data.acuities).toHaveLength(4)
+    expect(body.step.data.acuities).toHaveLength(5)
+    expect(
+      body.step.data.acuities
+        .filter((row) => row.distance === 'FAR')
+        .every((row) => row.scale_id === SCALE_TENTHS),
+    ).toBe(true)
+    expect(body.step.data.acuities.find((row) => row.distance === 'NEAR')).toMatchObject({
+      eye: 'OU',
+      scale_id: SCALE_NEAR,
+      raw_value: 'P2',
+    })
+    unmount()
+  })
+
+  it('acuité : « Appliquer aux autres tableaux » propage l’échelle choisie entre tableaux compatibles quand plusieurs échelles de loin existent', async () => {
+    stubConsultationApi({
+      scales: [
+        ...scales(),
+        {
+          id: '01J9ZXK4M2Q8R7S6T5V4W30703',
+          code: 'SNELLEN',
+          label: 'Snellen (6/6)',
+          description: null,
+          active: true,
+        },
+      ],
+    })
+    const { root, unmount } = await openConsultation()
+
+    await choice(root, 'Acuité de loin : échelle utilisée', 'Dixièmes (X/10)')
+    await click(buttonByName(root, 'Appliquer aux autres tableaux'))
+
+    expect(
+      box(group(root, 'Acuité après correction : échelle utilisée'), 'Dixièmes (X/10)').checked,
+    ).toBe(true)
     unmount()
   })
 
@@ -282,8 +327,7 @@ describe('fiche unique et saisie rapide', () => {
     await click(buttonByName(postSection, '10/10'))
     expect(field(root, 'Acuité après correction, avec correction, OU').value).toBe('10/10')
 
-    // Acuité de loin : 1 clic sur 10/10 OD & OG après choix de l'échelle dixièmes.
-    await choice(root, 'Acuité de loin : échelle utilisée', 'Dixièmes (X/10)')
+    // Acuité de loin : Dixièmes imposé, 1 clic sur 10/10 OD & OG directement sans choisir de radio.
     await click(buttonByName(root, '10/10 OD & OG'))
     expect(field(root, 'Acuité de loin, sans correction, OD').value).toBe('10/10')
     expect(field(root, 'Acuité de loin, sans correction, OG').value).toBe('10/10')

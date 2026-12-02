@@ -114,12 +114,12 @@ test.describe('consultation (C01) sur la vraie application', () => {
       .getByLabel('Aucun connu')
       .check()
 
-    // Rubrique 3 : acuité visuelle, avec une échelle de démonstration choisie (aucune conversion entre échelles).
+    // Rubrique 3 : acuité visuelle (loin : dixièmes imposé, OD/OG ; près : Parinaud, OU ; après correction : dixièmes, OU).
     await expect(page.getByRole('main')).toContainText('Échelles de démonstration')
-    await page
-      .getByRole('group', { name: 'Acuité de loin : échelle utilisée' })
-      .getByLabel('Dixièmes (X/10) — DÉMONSTRATION')
-      .check()
+    const farScaleGroup = page.getByRole('group', { name: 'Acuité de loin : échelle utilisée' })
+    if ((await farScaleGroup.count()) > 0) {
+      await farScaleGroup.getByLabel('Dixièmes (X/10) — DÉMONSTRATION').check()
+    }
     await page.getByLabel('Acuité de loin, sans correction, OD').fill('8/10')
     await page.getByLabel('Acuité de loin, sans correction, OG').fill('0')
 

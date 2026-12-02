@@ -71,13 +71,16 @@ const hasDemo = computed(() => props.scales.some((scale) => isDemoScale(scale.co
 /** Case visée par les boutons de valeurs usuelles, par groupe (dernière case touchée, puis la suivante). */
 const targets = ref<Record<string, string>>({})
 
-/** Échelle de près (Parinaud) : retirée du groupe « Acuité après correction » (où seuls les dixièmes s'appliquent). */
+/** Échelle de près (Parinaud) : utilisée pour « Acuité de près » uniquement, retirée de loin et après correction. */
 function isNearScale(scale: VisualAcuityScale): boolean {
   return /parinaud|\bp2\b|near|pr[eè]s/i.test(`${scale.code} ${scale.label}`)
 }
 
 function activeScalesFor(group: AcuityGroup): VisualAcuityScale[] {
-  if (group.context !== 'POST_REFRACTION') return activeScales.value
+  if (group.distance === 'NEAR') {
+    const near = activeScales.value.filter((scale) => isNearScale(scale))
+    return near.length > 0 ? near : activeScales.value
+  }
   const distance = activeScales.value.filter((scale) => !isNearScale(scale))
   return distance.length > 0 ? distance : activeScales.value
 }
@@ -120,19 +123,27 @@ function scaleOptions(group: AcuityGroup): { value: string; label: string }[] {
 }
 
 /**
- * Yeux affichés pour un groupe : « Acuité après correction » n'affiche que « Les deux yeux (OU) »,
- * sauf si un dossier déjà enregistré porte des valeurs OD/OG (ou une erreur sur OD/OG).
+ * Yeux affichés par groupe :
+ * - « Acuité de loin » : OD et OG uniquement (sans « Les deux yeux ») ;
+ * - « Acuité de près » et « Acuité après correction » : « Les deux yeux (OU) » uniquement (sans OD ni OG).
+ * Si un dossier déjà enregistré porte des valeurs (ou une erreur) sur un œil masqué, toutes les lignes
+ * restent affichées afin de ne jamais perdre ni masquer une donnée existante.
  */
-function eyesFor(group: AcuityGroup): readonly AcuityEye[] {
-  if (group.context !== 'POST_REFRACTION') return EYES
-  const hasMono = (['OD', 'OG'] as const).some((eye) =>
+function hasEyeContent(group: AcuityGroup, eyes: readonly AcuityEye[]): boolean {
+  return eyes.some((eye) =>
     group.corrections.some(
       (correction) =>
         valueOf(group, correction, eye).trim() !== '' ||
         props.errors[CONTROL_IDS.acuityValue(slotKey(group, correction, eye))] !== undefined,
     ),
   )
-  return hasMono ? EYES : (['OU'] as const)
+}
+
+function eyesFor(group: AcuityGroup): readonly AcuityEye[] {
+  if (group.distance === 'FAR') {
+    return hasEyeContent(group, ['OU']) ? EYES : (['OD', 'OG'] as const)
+  }
+  return hasEyeContent(group, ['OD', 'OG']) ? EYES : (['OU'] as const)
 }
 
 function columns(group: AcuityGroup): OpticalColumn[] {

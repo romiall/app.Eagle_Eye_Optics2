@@ -5,7 +5,6 @@ import {
   apiError,
   buttonByName,
   callsTo,
-  choice,
   choose,
   click,
   consultation,
@@ -15,6 +14,7 @@ import {
   patchCalls,
   PATHS,
   resetEverything,
+  SCALE_NEAR,
   SCALE_TENTHS,
   scales,
   stubConsultationApi,
@@ -56,49 +56,52 @@ function sentData(api: ReturnType<typeof stubConsultationApi>): Record<string, u
 }
 
 describe('étape 3 : acuité visuelle', () => {
-  it('lit les échelles du cabinet et envoie la valeur lue telle que saisie, avec l’échelle choisie', async () => {
+  it('lit les échelles du cabinet et envoie la valeur lue telle que saisie (loin : Dixièmes OD/OG ; près : Parinaud OU)', async () => {
     const api = stubConsultationApi()
     const { root, unmount } = await openConsultation()
     await goToStep(root, 3)
 
     expect(callsTo(api, 'GET', PATHS.scales)).toHaveLength(1)
     expect(textOf(root)).toContain('Échelles de démonstration : non validées cliniquement')
-    await choice(root, 'Acuité de loin : échelle utilisée', 'Dixièmes (X/10)')
+    // Acuité de loin : Dixièmes uniquement, OD et OG uniquement (sans OU ni Parinaud).
     await type(root, 'Acuité de loin, sans correction, OD', ' 8/10 ')
     await type(root, 'Acuité de loin, sans correction, OG', '0')
+    // Acuité de près : Parinaud uniquement, OU uniquement (sans OD, OG ni Dixièmes).
+    await type(root, 'Acuité de près, avec correction, OU', 'P2')
     await click(buttonByName(root, 'Enregistrer'))
 
     expect(patchCalls(api)[0]?.path).toContain('/steps/VISUAL_ACUITY')
     const acuities = sentData(api)['acuities'] as Record<string, unknown>[]
     expect(
       acuities.map((row) => [
+        row['distance'],
         row['eye'],
         row['raw_value'],
         row['scale_id'],
         row['normalized_value'],
       ]),
     ).toEqual([
-      ['OD', '8/10', SCALE_TENTHS, null],
-      ['OG', '0', SCALE_TENTHS, null],
+      ['FAR', 'OD', '8/10', SCALE_TENTHS, null],
+      ['FAR', 'OG', '0', SCALE_TENTHS, null],
+      ['NEAR', 'OU', 'P2', SCALE_NEAR, null],
     ])
-    expect(
-      acuities.every(
-        (row) =>
-          row['context'] === 'PRELIMINARY' &&
-          row['distance'] === 'FAR' &&
-          row['correction'] === 'WITHOUT',
-      ),
-    ).toBe(true)
     expect(textOf(root)).toContain('Enregistré sur le serveur à 10h42')
     unmount()
   })
 
-  it('une valeur sans échelle n’est pas envoyée', async () => {
-    const api = stubConsultationApi()
+  it('une valeur sans échelle n’est pas envoyée lorsque plusieurs échelles compatibles existent', async () => {
+    const snellenScale = {
+      id: '01J9ZXK4M2Q8R7S6T5V4W30703',
+      code: 'SNELLEN',
+      label: 'Snellen (6/6)',
+      description: null,
+      active: true,
+    }
+    const api = stubConsultationApi({ scales: [...scales(), snellenScale] })
     const { root, unmount } = await openConsultation()
     await goToStep(root, 3)
 
-    await type(root, 'Acuité de près, avec correction, OU', 'P2')
+    await type(root, 'Acuité de loin, sans correction, OD', '8/10')
     await click(buttonByName(root, 'Enregistrer'))
 
     expect(patchCalls(api)).toHaveLength(0)
@@ -361,9 +364,9 @@ describe('étape 3 : valeurs usuelles de l’acuité', () => {
     await goToStep(root, 3)
 
     const farSection = root.querySelector('#section-VISUAL_ACUITY section') as HTMLElement
-    // Tant qu'aucune échelle n'est choisie pour Acuité de loin, aucune valeur n'est proposée dans ce groupe.
-    expect(buttonByName(farSection, '10/10')).toBeNull()
-    await choice(root, 'Acuité de loin : échelle utilisée', 'Dixièmes (X/10)')
+    // Acuité de loin : Dixièmes imposé d'office, OD et OG uniquement (sans Parinaud ni Les deux yeux).
+    expect(textOf(farSection)).not.toContain('Parinaud')
+    expect(textOf(farSection)).not.toContain('Les deux yeux')
     expect(textOf(farSection)).toContain('touchez une valeur pour remplir sans correction, OD')
 
     await click(buttonByName(farSection, '10/10'))
@@ -389,6 +392,36 @@ describe('étape 3 : valeurs usuelles de l’acuité', () => {
       ['WITHOUT', 'OG', '9/10', SCALE_TENTHS],
       ['WITH', 'OG', 'CLD', SCALE_TENTHS],
     ])
+    unmount()
+  })
+
+  it('acuité de près : laisse Parinaud et les deux yeux (OU) uniquement, sans Dixièmes ni OD/OG', async () => {
+    const api = stubConsultationApi()
+    const { root, unmount } = await openConsultation()
+    await goToStep(root, 3)
+
+    const nearSection = [...root.querySelectorAll('#section-VISUAL_ACUITY section')].find(
+      (el) => el.querySelector('section') !== null && textOf(el).includes('Acuité de près'),
+    ) as HTMLElement
+    expect(textOf(nearSection)).toContain('Parinaud')
+    expect(textOf(nearSection)).not.toContain('Dixièmes')
+    expect(textOf(nearSection)).not.toContain('Œil droit')
+    expect(textOf(nearSection)).not.toContain('Œil gauche')
+    expect(textOf(nearSection)).toContain('Les deux yeux')
+    await click(buttonByName(nearSection, 'P2'))
+    await click(buttonByName(root, 'Enregistrer'))
+
+    const acuities = sentData(api)['acuities'] as Record<string, unknown>[]
+    expect(
+      acuities.map((row) => [
+        row['context'],
+        row['distance'],
+        row['correction'],
+        row['eye'],
+        row['raw_value'],
+        row['scale_id'],
+      ]),
+    ).toEqual([['PRELIMINARY', 'NEAR', 'WITHOUT', 'OU', 'P2', SCALE_NEAR]])
     unmount()
   })
 
