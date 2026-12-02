@@ -4,9 +4,11 @@ namespace App\Http\Controllers\Api\V1;
 
 use App\Application\Command;
 use App\Domain\Scheduling\AgendaReader;
+use App\Domain\Scheduling\CalendarReconciliation;
 use App\Domain\Scheduling\SchedulingInput;
 use App\Domain\Shared\BusinessError;
 use App\Http\Controllers\CommandController;
+use App\Http\Middleware\AssignCorrelationId;
 use App\Http\Resources\SchedulingPresenter;
 use App\Models\Clinic;
 use App\Models\User;
@@ -58,7 +60,7 @@ final class AppointmentController extends CommandController
         return new JsonResponse(['data' => array_map(static fn (stdClass $row): array => SchedulingPresenter::appointment($row), $rows)]);
     }
 
-    public function store(Request $request, AgendaReader $reader): JsonResponse
+    public function store(Request $request, AgendaReader $reader, CalendarReconciliation $reconciliation): JsonResponse
     {
         [$payload, $expected] = $this->directBody($request);
         if ($expected !== null) {
@@ -66,34 +68,55 @@ final class AppointmentController extends CommandController
         }
         $id = is_string($payload['appointment_id'] ?? null) ? $payload['appointment_id'] : null;
         $result = $this->dispatchCommand($request, new Command('CreateAppointment', $payload, $id, null));
+        $data = $this->appointmentData($request, (string) $result->resultId, $reader);
+        $this->autoSyncGoogle($request, $data, $reconciliation);
 
-        return new JsonResponse(['data' => $this->appointmentData($request, (string) $result->resultId, $reader)], 201);
+        return new JsonResponse(['data' => $data], 201);
     }
 
-    public function reschedule(Request $request, AgendaReader $reader, string $id): JsonResponse
+    public function reschedule(Request $request, AgendaReader $reader, CalendarReconciliation $reconciliation, string $id): JsonResponse
     {
-        return $this->transition($request, $reader, 'RescheduleAppointment', $id);
+        return $this->transition($request, $reader, $reconciliation, 'RescheduleAppointment', $id);
     }
 
-    public function cancel(Request $request, AgendaReader $reader, string $id): JsonResponse
+    public function cancel(Request $request, AgendaReader $reader, CalendarReconciliation $reconciliation, string $id): JsonResponse
     {
-        return $this->transition($request, $reader, 'CancelAppointment', $id);
+        return $this->transition($request, $reader, $reconciliation, 'CancelAppointment', $id);
     }
 
-    public function noShow(Request $request, AgendaReader $reader, string $id): JsonResponse
+    public function noShow(Request $request, AgendaReader $reader, CalendarReconciliation $reconciliation, string $id): JsonResponse
     {
-        return $this->transition($request, $reader, 'MarkAppointmentNoShow', $id);
+        return $this->transition($request, $reader, $reconciliation, 'MarkAppointmentNoShow', $id);
     }
 
-    private function transition(Request $request, AgendaReader $reader, string $command, string $id): JsonResponse
+    private function transition(Request $request, AgendaReader $reader, CalendarReconciliation $reconciliation, string $command, string $id): JsonResponse
     {
         [$payload, $expected, $present] = $this->directBody($request);
         if (! $present || $expected === null) {
             throw BusinessError::validation(['expected_version' => ['Champ obligatoire (version du rendez-vous).']]);
         }
         $this->dispatchCommand($request, new Command($command, $payload, $id, $expected));
+        $data = $this->appointmentData($request, $id, $reader);
+        $this->autoSyncGoogle($request, $data, $reconciliation);
 
-        return new JsonResponse(['data' => $this->appointmentData($request, $id, $reader)]);
+        return new JsonResponse(['data' => $data]);
+    }
+
+    /**
+     * @param  array<string, mixed>  $appointmentData
+     */
+    private function autoSyncGoogle(Request $request, array $appointmentData, CalendarReconciliation $reconciliation): void
+    {
+        $resourceId = $appointmentData['resource_id'] ?? null;
+        if (! is_string($resourceId) || $resourceId === '') {
+            return;
+        }
+
+        $reconciliation->syncResourceIfAutoSyncEnabled(
+            clinicId: (string) $this->actor($request)->clinic_id,
+            resourceId: $resourceId,
+            correlationId: AssignCorrelationId::current($request),
+        );
     }
 
     /**

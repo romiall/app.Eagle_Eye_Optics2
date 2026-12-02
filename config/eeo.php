@@ -251,6 +251,7 @@ return [
         'google' => [
             'client_id' => env('EEO_GOOGLE_CLIENT_ID', ''),
             'client_secret' => env('EEO_GOOGLE_CLIENT_SECRET', ''),
+            'redirect_uri' => env('EEO_GOOGLE_REDIRECT_URI', ''),
             'webhook_token' => env('EEO_GOOGLE_WEBHOOK_TOKEN', ''),
         ],
         'kommo' => [

@@ -30,12 +30,13 @@ final class OperationRoutesGuardTest extends TestCase
         'app/Domain/Operations/OutboxProcessor.php',
         'app/Domain/Operations/IntegrationReconciler.php',
         'app/Domain/Scheduling/CalendarReconciliation.php',
+        'app/Domain/Scheduling/GoogleCalendarConnection.php',
     ];
 
     /**
      * Appels qui sortent de l'application : le client d'un fournisseur obtenu de sa fabrique, une sonde réseau ou le moteur d'assistant.
      */
-    private const PROVIDER_CALL = '/->(?:forAccount|probeProvider)\(|\$client->|\$this->clients->|\$this->httpClient->|\$engine->respond\(/';
+    private const PROVIDER_CALL = '/->(?:forAccount|probeProvider)\(|\$client->|\$oauthClient->|\$this->clients->|\$this->oauthClients->|\$this->httpClient->|\$engine->respond\(/';
 
     public function test_chaque_operation_a_appel_fournisseur_exige_un_compte_connecte_et_un_droit(): void
     {

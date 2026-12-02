@@ -14,6 +14,8 @@ use App\Domain\Shared\Ulid;
 use App\Models\User;
 use App\Support\Integrations\GoogleCalendar\CalendarTokenCipher;
 use App\Support\Integrations\GoogleCalendar\GoogleCalendarClientFactory;
+use App\Support\Integrations\GoogleCalendar\GoogleOAuthClientFactory;
+use App\Support\Integrations\IntegrationCrypto;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\DB;
 use stdClass;
@@ -23,6 +25,7 @@ use Throwable;
  * Réconciliation bidirectionnelle Google Calendar (L2D02) :
  * - associe une ressource du cabinet à un agenda Google (`calendar_sync_states`, verrou rang 37) ;
  * - chiffre le `syncToken` localement via libsodium (`sync_token_ciphertext`, jamais exposé) ;
+ * - rafraîchit automatiquement les jetons OAuth 2.0 expirés hors transaction ;
  * - pousse les rendez-vous actifs sous forme assainie (référence + libellé de prestation + UTC, zéro donnée
  *   clinique ni note patient) et suit l'état dans `external_links` ;
  * - importe les plages occupées Google distantes dans `calendar_blocks` (`origin = 'GOOGLE'`) ;
@@ -34,7 +37,9 @@ final class CalendarReconciliation
     public function __construct(
         private readonly TransactionRunner $transactions,
         private readonly GoogleCalendarClientFactory $clients,
+        private readonly GoogleOAuthClientFactory $oauthClients,
         private readonly CalendarTokenCipher $cipher,
+        private readonly IntegrationCrypto $crypto,
         private readonly AuditRecorder $audit,
         private readonly ContractValidator $contracts,
         private readonly IdempotencyStore $idempotency,
@@ -270,6 +275,56 @@ final class CalendarReconciliation
     }
 
     /**
+     * Synchronise immédiatement la ressource après une mutation d'agenda lorsque le compte Google
+     * a été connecté en un clic (`public_configuration.auto_sync = true`). Exécuté hors transaction
+     * en mode best-effort : une panne Google n'empêche jamais l'enregistrement d'un rendez-vous.
+     */
+    public function syncResourceIfAutoSyncEnabled(
+        string $clinicId,
+        string $resourceId,
+        string $correlationId,
+        ?CarbonImmutable $now = null,
+    ): void {
+        $mode = strtolower(trim((string) config('eeo.integrations.mode', 'fake')));
+        if ($mode === 'disabled') {
+            return;
+        }
+
+        $row = DB::table('calendar_sync_states as s')
+            ->join('integration_accounts as a', static function ($join): void {
+                $join->on('a.clinic_id', '=', 's.clinic_id')->on('a.id', '=', 's.integration_account_id');
+            })
+            ->where('s.clinic_id', $clinicId)
+            ->where('s.resource_id', $resourceId)
+            ->where('s.status', '<>', 'NOT_CONFIGURED')
+            ->whereIn('a.status', ['ACTIVE', 'TEST'])
+            ->select('a.public_configuration')
+            ->first();
+
+        if ($row === null || ! is_string($row->public_configuration) || $row->public_configuration === '') {
+            return;
+        }
+
+        $publicConfig = json_decode($row->public_configuration, true);
+        if (! is_array($publicConfig) || ($publicConfig['auto_sync'] ?? false) !== true) {
+            return;
+        }
+
+        try {
+            $this->syncAutomated(
+                clinicId: $clinicId,
+                jobName: 'AppointmentAutoSync',
+                correlationId: $correlationId,
+                resourceId: $resourceId,
+                fullResync: false,
+                now: $now,
+            );
+        } catch (Throwable) {
+            // L'erreur éventuelle est déjà tracée sur `calendar_sync_states` ; le rendez-vous local reste valide.
+        }
+    }
+
+    /**
      * @param  array<string, mixed>  $rawPayload
      * @return array<string, mixed>
      */
@@ -311,6 +366,8 @@ final class CalendarReconciliation
 
         /** @var list<array<string, mixed>> $plans */
         $plans = [];
+        /** @var array<string, array{credentials: array<string, mixed>, token_expires_at: string}> $refreshedAccounts */
+        $refreshedAccounts = [];
 
         foreach ($states as $state) {
             $account = DB::table('integration_accounts')
@@ -336,7 +393,37 @@ final class CalendarReconciliation
                 continue;
             }
 
+            $accountId = (string) $account->id;
             $accountInput = $this->accountPayload($account);
+            $refreshedInThisRun = false;
+
+            if (isset($refreshedAccounts[$accountId])) {
+                $accountInput['credentials'] = $refreshedAccounts[$accountId]['credentials'];
+                $refreshedInThisRun = true;
+            } elseif ($this->shouldRefreshAccessToken($account, $accountInput['credentials'], $nowUtc)) {
+                $refreshOutcome = $this->attemptTokenRefresh($accountInput['credentials'], $nowUtc);
+                if (! $refreshOutcome['ok']) {
+                    $plans[] = [
+                        'state' => $state,
+                        'failed' => true,
+                        'error_code' => $refreshOutcome['error_code'] ?? 'GOOGLE_TOKEN_EXPIRED',
+                        'pushed' => [],
+                        'deleted_links' => [],
+                        'remote_events' => [],
+                        'next_sync_token' => null,
+                        'used_full_sync' => $fullResync,
+                    ];
+
+                    continue;
+                }
+                $accountInput['credentials'] = $refreshOutcome['credentials'];
+                $refreshedAccounts[$accountId] = [
+                    'credentials' => $refreshOutcome['credentials'],
+                    'token_expires_at' => $refreshOutcome['token_expires_at'],
+                ];
+                $refreshedInThisRun = true;
+            }
+
             $syncToken = null;
             if (! $fullResync && is_string($state->sync_token_ciphertext) && $state->sync_token_ciphertext !== '') {
                 try {
@@ -354,6 +441,27 @@ final class CalendarReconciliation
                 $syncToken === null ? $timeMinIso : null,
                 $syncToken === null ? $timeMaxIso : null,
             );
+
+            // Si Google répond 401 avant l'expiration prévue, tenter un rafraîchissement unique hors transaction.
+            if (! $listResult['ok'] && ($listResult['error_code'] ?? null) === 'GOOGLE_HTTP_401' && ! $refreshedInThisRun && $this->hasRefreshToken($accountInput['credentials'])) {
+                $refreshOutcome = $this->attemptTokenRefresh($accountInput['credentials'], $nowUtc);
+                if ($refreshOutcome['ok']) {
+                    $accountInput['credentials'] = $refreshOutcome['credentials'];
+                    $refreshedAccounts[$accountId] = [
+                        'credentials' => $refreshOutcome['credentials'],
+                        'token_expires_at' => $refreshOutcome['token_expires_at'],
+                    ];
+                    $listResult = $client->listEvents(
+                        $accountInput,
+                        (string) $state->external_calendar_id,
+                        $syncToken,
+                        $syncToken === null ? $timeMinIso : null,
+                        $syncToken === null ? $timeMaxIso : null,
+                    );
+                } else {
+                    $listResult['error_code'] = $refreshOutcome['error_code'] ?? 'GOOGLE_TOKEN_EXPIRED';
+                }
+            }
 
             if (! $listResult['ok'] && ($listResult['sync_token_expired'] ?? false)) {
                 $usedFullSync = true;
@@ -470,8 +578,8 @@ final class CalendarReconciliation
             ];
         }
 
-        // Validation atomique en base sous verrous ordonnés (`Clinic` 10 -> `Idempotency` -> `CalendarSyncState` 37).
-        return $this->transactions->run(function () use ($context, $clinicId, $plans, $idempotencyKey, $rawPayload): array {
+        // Validation atomique en base sous verrous ordonnés (`Clinic` 10 -> `Idempotency` -> `IntegrationAccount` -> `CalendarSyncState` 37).
+        return $this->transactions->run(function () use ($context, $clinicId, $plans, $refreshedAccounts, $idempotencyKey, $rawPayload): array {
             $locks = new TransactionLocks($clinicId);
             $locks->clinic();
 
@@ -497,6 +605,39 @@ final class CalendarReconciliation
             }
 
             $stamp = SchedulingInput::stamp($context->now->utc());
+
+            // Sauvegarde des jetons OAuth rafraîchis (verrous IntegrationAccount pris par identifiant croissant).
+            if ($refreshedAccounts !== []) {
+                ksort($refreshedAccounts, SORT_STRING);
+                foreach ($refreshedAccounts as $refreshedAccountId => $refreshed) {
+                    $lockedAccount = $locks->integrationAccount($refreshedAccountId);
+                    if ($lockedAccount === null) {
+                        continue;
+                    }
+                    $encryptedCreds = $this->crypto->encryptJson($refreshed['credentials']);
+                    DB::table('integration_accounts')
+                        ->where('clinic_id', $clinicId)
+                        ->where('id', $lockedAccount->id)
+                        ->update([
+                            'credentials_ciphertext' => $encryptedCreds['ciphertext'],
+                            'encryption_key_id' => $encryptedCreds['key_id'],
+                            'token_expires_at' => $refreshed['token_expires_at'],
+                            'version' => (int) $lockedAccount->version + 1,
+                            'updated_at' => $stamp,
+                        ]);
+                }
+            }
+
+            // Tri par identifiant croissant avant d'acquérir les verrous CalendarSyncState (rang 37).
+            usort($plans, static function (array $a, array $b): int {
+                /** @var stdClass $sa */
+                $sa = $a['state'];
+                /** @var stdClass $sb */
+                $sb = $b['state'];
+
+                return strcmp((string) $sa->id, (string) $sb->id);
+            });
+
             $pushedCount = 0;
             $pulledBlocksCount = 0;
             $conflictsCount = 0;
@@ -853,18 +994,28 @@ final class CalendarReconciliation
 
         $credentials = null;
         if (is_string($account->credentials_ciphertext) && $account->credentials_ciphertext !== '') {
-            $decodedCreds = json_decode($account->credentials_ciphertext, true);
-            if (is_array($decodedCreds)) {
-                $credentials = $decodedCreds;
-            } else {
+            if (str_starts_with($account->credentials_ciphertext, 'v1:')) {
                 try {
-                    $decrypted = $this->cipher->decrypt($account->credentials_ciphertext);
-                    $parsed = json_decode($decrypted, true);
-                    if (is_array($parsed)) {
-                        $credentials = $parsed;
-                    }
+                    $credentials = $this->crypto->decryptJson($account->credentials_ciphertext);
                 } catch (Throwable) {
                     $credentials = null;
+                }
+            }
+
+            if ($credentials === null) {
+                $decodedCreds = json_decode($account->credentials_ciphertext, true);
+                if (is_array($decodedCreds)) {
+                    $credentials = $decodedCreds;
+                } else {
+                    try {
+                        $decrypted = $this->cipher->decrypt($account->credentials_ciphertext);
+                        $parsed = json_decode($decrypted, true);
+                        if (is_array($parsed)) {
+                            $credentials = $parsed;
+                        }
+                    } catch (Throwable) {
+                        $credentials = null;
+                    }
                 }
             }
         }
@@ -875,6 +1026,86 @@ final class CalendarReconciliation
             'status' => (string) $account->status,
             'credentials' => $credentials,
             'public_configuration' => $publicConfig,
+        ];
+    }
+
+    /**
+     * @param  array<string, mixed>|null  $credentials
+     */
+    private function hasRefreshToken(?array $credentials): bool
+    {
+        return is_array($credentials)
+            && is_string($credentials['refresh_token'] ?? null)
+            && trim($credentials['refresh_token']) !== '';
+    }
+
+    /**
+     * @param  array<string, mixed>|null  $credentials
+     */
+    private function shouldRefreshAccessToken(stdClass $account, ?array $credentials, CarbonImmutable $nowUtc): bool
+    {
+        if (! $this->hasRefreshToken($credentials)) {
+            return false;
+        }
+
+        $accessToken = is_string($credentials['access_token'] ?? null) ? trim($credentials['access_token']) : '';
+        if ($accessToken === '') {
+            return true;
+        }
+
+        if (! is_string($account->token_expires_at) || trim($account->token_expires_at) === '') {
+            return false;
+        }
+
+        try {
+            $expiresAt = CarbonImmutable::parse($account->token_expires_at, 'UTC')->utc();
+
+            return $expiresAt->lessThanOrEqualTo($nowUtc->addSeconds(120));
+        } catch (Throwable) {
+            return false;
+        }
+    }
+
+    /**
+     * @param  array<string, mixed>|null  $credentials
+     * @return array{ok: bool, error_code: string|null, credentials: array<string, mixed>, token_expires_at: string}
+     */
+    private function attemptTokenRefresh(?array $credentials, CarbonImmutable $nowUtc): array
+    {
+        $base = is_array($credentials) ? $credentials : [];
+        $refreshToken = is_string($base['refresh_token'] ?? null) ? trim($base['refresh_token']) : '';
+        if ($refreshToken === '') {
+            return [
+                'ok' => false,
+                'error_code' => 'GOOGLE_TOKEN_EXPIRED',
+                'credentials' => $base,
+                'token_expires_at' => SchedulingInput::stamp($nowUtc),
+            ];
+        }
+
+        $oauthClient = $this->oauthClients->make();
+        $refreshed = $oauthClient->refreshAccessToken($refreshToken);
+        if (! $refreshed['ok'] || ! is_string($refreshed['access_token']) || $refreshed['access_token'] === '') {
+            return [
+                'ok' => false,
+                'error_code' => $refreshed['error_code'] ?? 'GOOGLE_TOKEN_EXPIRED',
+                'credentials' => $base,
+                'token_expires_at' => SchedulingInput::stamp($nowUtc),
+            ];
+        }
+
+        $updated = $base;
+        $updated['access_token'] = $refreshed['access_token'];
+        if (is_string($refreshed['refresh_token']) && trim($refreshed['refresh_token']) !== '') {
+            $updated['refresh_token'] = trim($refreshed['refresh_token']);
+        }
+        $expiresIn = $refreshed['expires_in'] ?? 3600;
+
+        return [
+            'ok' => true,
+            'error_code' => null,
+            'credentials' => $updated,
+            'token_expires_at' => SchedulingInput::stamp($nowUtc->addSeconds(max(60, $expiresIn))),
         ];
     }
 

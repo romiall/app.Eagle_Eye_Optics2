@@ -323,6 +323,85 @@ export async function reconcileIntegrations(
 // Google Calendar & demandes publiques de rendez-vous
 // ============================================================================
 
+export interface GoogleCalendarOption {
+  id: string
+  summary: string
+  primary: boolean
+}
+
+export interface GoogleCalendarAccountSummary {
+  id: string
+  email: string
+  display_name: string
+  status: string
+  calendar_id: string
+  calendar_label: string
+  available_calendars: GoogleCalendarOption[]
+  auto_sync: boolean
+  token_expires_at: string | null
+  updated_at: string
+}
+
+export interface GoogleCalendarStateItem extends CalendarSyncState {
+  resource_name?: string | null
+}
+
+export interface GoogleCalendarStatus {
+  mode: 'fake' | 'live' | 'disabled'
+  oauth_configured: boolean
+  connected: boolean
+  redirect_uri: string
+  account: GoogleCalendarAccountSummary | null
+  linked_resources_count: number
+  active_resources_count: number
+  last_sync_at: string | null
+  last_error_code: string | null
+  has_conflicts: boolean
+  states: GoogleCalendarStateItem[]
+}
+
+export interface GoogleOAuthStartResult {
+  authorization_url: string
+  mode: string
+}
+
+export async function getGoogleCalendarStatus(): Promise<ReadOutcome<GoogleCalendarStatus>> {
+  const response = await apiRequest<{ data: GoogleCalendarStatus }>(
+    'GET',
+    '/api/v1/integrations/google/status',
+  )
+  return answered(requireResponse(response).data)
+}
+
+export async function startGoogleCalendarOAuth(
+  returnTo = '/agenda',
+): Promise<GoogleOAuthStartResult> {
+  const response = await apiRequest<{ data: GoogleOAuthStartResult }>(
+    'POST',
+    '/api/v1/integrations/google/oauth/start',
+    { return_to: returnTo },
+  )
+  return requireResponse(response).data
+}
+
+export async function selectGoogleCalendar(calendarId: string): Promise<GoogleCalendarStatus> {
+  const response = await apiRequest<{ data: GoogleCalendarStatus }>(
+    'POST',
+    '/api/v1/integrations/google/calendar',
+    { calendar_id: calendarId },
+  )
+  return requireResponse(response).data
+}
+
+export async function disconnectGoogleCalendar(): Promise<GoogleCalendarStatus> {
+  const response = await apiRequest<{ data: GoogleCalendarStatus }>(
+    'POST',
+    '/api/v1/integrations/google/disconnect',
+    {},
+  )
+  return requireResponse(response).data
+}
+
 export async function listCalendarSyncStates(): Promise<ReadOutcome<CalendarSyncState[]>> {
   const response = await apiRequest<CalendarSyncStateList>(
     'GET',

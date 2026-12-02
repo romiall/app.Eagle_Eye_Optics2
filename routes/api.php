@@ -78,6 +78,11 @@ Route::prefix('v1')->group(function (): void {
         ->middleware('throttle:eeo-login-ip')
         ->name('api.auth.login');
 
+    // Retour OAuth 2.0 Google Agenda : authentifié par `state` aléatoire à usage unique + PKCE (sans cookie cross-site).
+    Route::get('integrations/google/oauth/callback', [GoogleCalendarController::class, 'oauthCallback'])
+        ->middleware('throttle:eeo-public-webhook')
+        ->name('api.integrations.google.oauth.callback');
+
     Route::middleware(['auth:sanctum', 'active'])->group(function (): void {
         Route::post('auth/logout', [AuthController::class, 'logout'])->name('api.auth.logout');
         Route::get('auth/me', [AuthController::class, 'me'])->name('api.auth.me');
@@ -884,7 +889,19 @@ Route::prefix('v1')->group(function (): void {
                 ->name('api.integrations.reconcile');
         });
 
-        // Synchronisation Google Calendar par ressource (L2D02).
+        // Synchronisation Google Calendar par ressource et connexion OAuth 2.0 en un clic (L2D02).
+        Route::get('integrations/google/status', [GoogleCalendarController::class, 'status'])
+            ->middleware('any-permission:integration.manage,agenda.read')
+            ->name('api.integrations.google.status');
+        Route::post('integrations/google/oauth/start', [GoogleCalendarController::class, 'startOAuth'])
+            ->middleware('any-permission:integration.manage,agenda.write')
+            ->name('api.integrations.google.oauth.start');
+        Route::post('integrations/google/calendar', [GoogleCalendarController::class, 'selectCalendar'])
+            ->middleware('any-permission:integration.manage,agenda.write')
+            ->name('api.integrations.google.calendar.select');
+        Route::post('integrations/google/disconnect', [GoogleCalendarController::class, 'disconnect'])
+            ->middleware('any-permission:integration.manage,agenda.write')
+            ->name('api.integrations.google.disconnect');
         Route::get('integrations/google/states', [GoogleCalendarController::class, 'states'])
             ->middleware('any-permission:integration.manage,agenda.read')
             ->name('api.integrations.google.states.index');

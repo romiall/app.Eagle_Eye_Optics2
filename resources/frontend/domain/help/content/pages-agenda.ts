@@ -66,6 +66,24 @@ export const PAGES_AGENDA: readonly PageHelp[] = [
         effect: 'Ouvre le réglage des professionnels, des salles, des horaires et des prestations.',
         anyPermission: ['users.manage'],
       },
+      {
+        label: 'Connecter Google Agenda',
+        effect:
+          'Connecte un compte Google personnel en un clic pour synchroniser les rendez-vous avec Google Agenda, sans envoyer aucune donnée médicale.',
+        anyPermission: ['agenda.write', 'integration.manage'],
+      },
+      {
+        label: 'Synchroniser',
+        effect:
+          'Relance immédiatement la synchronisation bidirectionnelle entre l’agenda du cabinet et le compte Google Agenda connecté.',
+        anyPermission: ['agenda.write', 'integration.manage'],
+      },
+      {
+        label: 'Déconnecter',
+        effect:
+          'Coupe le lien avec le compte Google Agenda après confirmation, tout en conservant tous les rendez-vous du cabinet.',
+        anyPermission: ['agenda.write', 'integration.manage'],
+      },
     ],
     tasks: [
       {
@@ -109,6 +127,20 @@ export const PAGES_AGENDA: readonly PageHelp[] = [
           'Attendez le message de confirmation affiché au-dessus de la liste : le changement n’est acquis qu’à la réponse du serveur.',
         ],
         result: 'La carte affiche son nouveau statut ou sa nouvelle heure, et l’agenda a été relu.',
+      },
+      {
+        id: 'synchroniser-google-agenda',
+        title: 'Connecter et synchroniser votre compte Google Agenda',
+        anyPermission: ['agenda.write', 'integration.manage'],
+        steps: [
+          'En haut de l’agenda, dans l’encadré « Google Agenda », cliquez sur « Connecter Google Agenda ».',
+          'Choisissez votre compte Google et autorisez l’accès à votre agenda : vous revenez automatiquement sur l’agenda du cabinet.',
+          'Si votre compte possède plusieurs calendriers, choisissez le calendrier voulu dans « Agenda Google cible ».',
+          'À chaque création, déplacement ou annulation d’un rendez-vous, la synchronisation se fait automatiquement ; cliquez sur « Synchroniser » pour forcer une mise à jour immédiate.',
+          'Pour arrêter la synchronisation, cliquez sur « Déconnecter », puis confirmez sur « Déconnecter Google Agenda ».',
+        ],
+        result:
+          'Les rendez-vous clients apparaissent dans votre Google Agenda (horaire, prestation et référence uniquement, sans aucune donnée médicale) et vos indisponibilités Google bloquent les créneaux du cabinet.',
       },
     ],
     rules: [

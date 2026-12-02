@@ -22,6 +22,7 @@ use App\Support\Integrations\Assistant\DeterministicAssistantEngine;
 use App\Support\Integrations\Contracts\OutboxConsumerInterface;
 use App\Support\Integrations\Contracts\WebhookConsumerInterface;
 use App\Support\Integrations\GoogleCalendar\FakeGoogleCalendarClient;
+use App\Support\Integrations\GoogleCalendar\FakeGoogleOAuthClient;
 use App\Support\Integrations\IntegrationCrypto;
 use App\Support\Integrations\IntegrationMode;
 use App\Support\Integrations\Kommo\FakeKommoClient;
@@ -53,6 +54,7 @@ class AppServiceProvider extends ServiceProvider
 
         // Doublons en mémoire partagés sur la durée de vie de l'application en mode `fake`.
         $this->app->singleton(FakeGoogleCalendarClient::class);
+        $this->app->singleton(FakeGoogleOAuthClient::class);
         $this->app->singleton(FakeKommoClient::class);
         $this->app->singleton(FakeMessagingClient::class);
 

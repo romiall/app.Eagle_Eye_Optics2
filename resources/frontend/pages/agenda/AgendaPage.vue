@@ -44,6 +44,7 @@ import SalesReadMessage from '@/pages/sales/SalesReadMessage.vue'
 import { useServerRead } from '@/pages/today/useServerRead'
 
 import AppointmentCard from './AppointmentCard.vue'
+import GoogleCalendarSyncPanel from './GoogleCalendarSyncPanel.vue'
 
 const route = useRoute()
 const timeZone = clinicTimeZone()
@@ -274,6 +275,8 @@ const WEEKDAY_SHORT = ['Lun', 'Mar', 'Mer', 'Jeu', 'Ven', 'Sam', 'Dim'] as const
 
     <StateMessage v-if="flash" state="success" :title="flash" />
     <StateMessage v-if="stale" state="conflict" :title="stale" />
+
+    <GoogleCalendarSyncPanel @synced="read.reload()" />
 
     <div role="group" aria-label="Choisir les jours affichés" class="card space-y-4 p-4 sm:p-5">
       <div class="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">

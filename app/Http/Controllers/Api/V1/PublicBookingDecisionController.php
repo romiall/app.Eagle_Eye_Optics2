@@ -2,8 +2,11 @@
 
 namespace App\Http\Controllers\Api\V1;
 
+use App\Domain\Scheduling\CalendarReconciliation;
 use App\Domain\Scheduling\Handlers\DecidePublicBookingHandler;
 use App\Http\Controllers\CommandController;
+use App\Http\Middleware\AssignCorrelationId;
+use App\Models\User;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
@@ -14,9 +17,21 @@ use Illuminate\Http\Request;
  */
 final class PublicBookingDecisionController extends CommandController
 {
-    public function confirm(Request $request, string $id): JsonResponse
+    public function confirm(Request $request, CalendarReconciliation $reconciliation, string $id): JsonResponse
     {
         $result = $this->dispatchBody($request, DecidePublicBookingHandler::CONFIRM, $id);
+
+        $user = $request->user();
+        $resourceId = is_string($result->result['resource_id'] ?? null)
+            ? $result->result['resource_id']
+            : null;
+        if ($user instanceof User && $resourceId !== null) {
+            $reconciliation->syncResourceIfAutoSyncEnabled(
+                clinicId: (string) $user->clinic_id,
+                resourceId: $resourceId,
+                correlationId: AssignCorrelationId::current($request),
+            );
+        }
 
         return new JsonResponse(['data' => $result->result]);
     }

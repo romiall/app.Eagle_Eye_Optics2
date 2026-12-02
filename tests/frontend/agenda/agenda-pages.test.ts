@@ -484,3 +484,139 @@ describe('configuration de l’agenda', () => {
     unmount()
   })
 })
+
+describe('synchronisation Google Agenda', () => {
+  it('propose le bouton 1-clic « Connecter Google Agenda » et masque les actions pour la caissière', async () => {
+    const disconnectedStatus = {
+      mode: 'live',
+      oauth_configured: true,
+      connected: false,
+      redirect_uri: 'https://app-eagleseye.com/api/v1/integrations/google/oauth/callback',
+      account: null,
+      linked_resources_count: 0,
+      active_resources_count: 1,
+      last_sync_at: null,
+      last_error_code: null,
+      has_conflicts: false,
+      states: [],
+    }
+
+    const api = stubSettingsApi({
+      permissions: RECEPTION,
+      handlers: {
+        'GET /api/v1/agenda/configuration': () => json(200, { data: configuration() }),
+        'GET /api/v1/appointments': () => json(200, { data: [] }),
+        'GET /api/v1/integrations/google/status': () => json(200, { data: disconnectedStatus }),
+        'POST /api/v1/integrations/google/oauth/start': () =>
+          json(200, {
+            data: {
+              authorization_url: 'https://accounts.google.com/o/oauth2/v2/auth?state=abc',
+              mode: 'live',
+            },
+          }),
+      },
+    })
+
+    const { root, unmount } = await openApp('/agenda')
+    await settle()
+
+    expect(textOf(root)).toContain('Google Agenda')
+    const connectBtn = buttonByName(root, 'Connecter Google Agenda')
+    expect(connectBtn).not.toBeNull()
+    await click(connectBtn)
+    expect(callsTo(api, 'POST', /\/integrations\/google\/oauth\/start$/)).toHaveLength(1)
+    unmount()
+
+    // Caissière (agenda.read uniquement) : ne voit pas le bouton de connexion.
+    vi.unstubAllGlobals()
+    resetEverything()
+    stubSettingsApi({
+      permissions: CASHIER,
+      handlers: {
+        'GET /api/v1/agenda/configuration': () => json(200, { data: configuration() }),
+        'GET /api/v1/appointments': () => json(200, { data: [] }),
+        'GET /api/v1/integrations/google/status': () => json(200, { data: disconnectedStatus }),
+      },
+    })
+    const readOnly = await openApp('/agenda')
+    await settle()
+    expect(buttonByName(readOnly.root, 'Connecter Google Agenda')).toBeNull()
+    readOnly.unmount()
+  })
+
+  it('affiche le compte connecté, synchronise manuellement et déconnecte après confirmation', async () => {
+    const connectedStatus = {
+      mode: 'live',
+      oauth_configured: true,
+      connected: true,
+      redirect_uri: 'https://app-eagleseye.com/api/v1/integrations/google/oauth/callback',
+      account: {
+        id: '01J9ZXK4M2Q8R7S6T5V4W30G01',
+        email: 'praticienne@gmail.com',
+        display_name: 'Google Agenda (praticienne@gmail.com)',
+        status: 'ACTIVE',
+        calendar_id: 'primary',
+        calendar_label: 'Agenda principal (praticienne@gmail.com)',
+        available_calendars: [
+          { id: 'primary', summary: 'Agenda principal (praticienne@gmail.com)', primary: true },
+          { id: 'cabinet@group.calendar.google.com', summary: 'Cabinet optique', primary: false },
+        ],
+        auto_sync: true,
+        token_expires_at: '2026-10-23T08:00:00.000Z',
+        updated_at: '2026-10-23T06:00:00.000Z',
+      },
+      linked_resources_count: 1,
+      active_resources_count: 1,
+      last_sync_at: '2026-10-23T06:00:00.000Z',
+      last_error_code: null,
+      has_conflicts: false,
+      states: [],
+    }
+
+    const api = stubSettingsApi({
+      permissions: RECEPTION,
+      handlers: {
+        'GET /api/v1/agenda/configuration': () => json(200, { data: configuration() }),
+        'GET /api/v1/appointments': () => json(200, { data: [appointment()] }),
+        'GET /api/v1/integrations/google/status': () => json(200, { data: connectedStatus }),
+        'POST /api/v1/integrations/google/sync': () =>
+          json(200, {
+            data: {
+              synced_states: 1,
+              pushed_appointments: 2,
+              pulled_blocks: 1,
+              conflicts: 0,
+              states: [],
+            },
+          }),
+        'POST /api/v1/integrations/google/disconnect': () =>
+          json(200, {
+            data: {
+              ...connectedStatus,
+              connected: false,
+              account: null,
+              linked_resources_count: 0,
+            },
+          }),
+      },
+    })
+
+    const { root, unmount } = await openApp('/agenda?google=connected&synced=2')
+    await settle()
+
+    expect(textOf(root)).toContain('Google Agenda connecté')
+    expect(textOf(root)).toContain('2 rendez-vous déjà synchronisé(s)')
+    expect(textOf(root)).toContain('praticienne@gmail.com')
+
+    await click(buttonByLabel(root, /^Synchroniser Google Agenda$/))
+    expect(callsTo(api, 'POST', /\/integrations\/google\/sync$/)).toHaveLength(1)
+    expect(textOf(root)).toContain('2 rendez-vous envoyé(s), 1 plage(s) Google importée(s)')
+
+    await click(buttonByLabel(root, /^Déconnecter Google Agenda$/))
+    expect(textOf(root)).toContain('Déconnecter Google Agenda ?')
+    await click(buttonByName(root, 'Déconnecter Google Agenda'))
+    expect(callsTo(api, 'POST', /\/integrations\/google\/disconnect$/)).toHaveLength(1)
+    expect(textOf(root)).toContain('Google Agenda déconnecté')
+    unmount()
+  })
+})
