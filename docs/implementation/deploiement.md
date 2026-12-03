@@ -202,6 +202,21 @@ Aucune commande de démonstration (`eeo:demo:accounts`, `eeo:demo:sales`, `eeo:c
 en production : elles le refusent et le disent. Aucun prix, taxe, échelle ni identité n'est fourni par l'application :
 tout est saisi par la gérante ou choisi par la cliente.
 
+**Reprise des fiches papier du cabinet** (une fois, sur demande du demandeur ; détail dans `progress.md`, section
+« Reprise des fiches du cabinet ») : `tools/import/normaliser-fiches.py` lit les fiches Excel et écrit un JSON HORS dépôt
+(noms et téléphones réels), puis, sur le serveur :
+
+```bash
+scp fiches-normalisees.json eagleseye:~/                 # hors de ~/eeo, supprimé après usage
+php artisan eeo:fiches:import ~/fiches-normalisees.json --login=<gérante>             # simulation : rien n'est écrit
+php artisan eeo:fiches:import ~/fiches-normalisees.json --login=<gérante> --appliquer # écriture, relançable sans doublon
+```
+
+La commande passe par le chemin central de commandes au nom de la gérante (catalogue réel, stock d'ouverture, patients
+repris comme dossiers historiques, catégories de dépenses) ; les articles absents des fiches sont désactivés, jamais
+supprimés, sauf l'article des frais d'examen désigné par `EEO_EXAM_FEE_ITEM_REFERENCE`. Elle ne reprend ni ventes, ni
+dépenses, ni visites passées (journal immuable, caisse et rapports).
+
 ## 5. Ouvrir le site et contrôle de fumée
 
 Depuis le poste (jamais depuis un site tiers), par la personne qui connaît le mot de passe de la gérante :
