@@ -83,17 +83,37 @@ const expenseFailure = computed(() => salesFailureView(expenseMutation.state.val
 
 const MODE_TABS: readonly { kind: CashMovementKind; label: string; badge: string }[] = [
   { kind: 'EXPENSE', label: 'Dépense (tiroir)', badge: 'Directe · motif facultatif' },
-  { kind: 'DEPOSIT', label: 'Entrée motivée', badge: 'Motif obligatoire' },
-  { kind: 'WITHDRAWAL', label: 'Sortie motivée', badge: 'Motif obligatoire' },
+  { kind: 'DEPOSIT', label: 'Entrée d’espèces hors vente', badge: 'Motif obligatoire' },
+  { kind: 'WITHDRAWAL', label: 'Sortie d’espèces hors vente', badge: 'Motif obligatoire' },
   { kind: 'OPENING_CORRECTION', label: 'Correction d’ouverture', badge: 'Motif obligatoire' },
 ]
 
 const FILTER_TABS: readonly { value: MovementFilter; label: string }[] = [
   { value: 'ALL', label: 'Tous' },
   { value: 'EXPENSE', label: 'Dépenses' },
-  { value: 'DEPOSIT', label: 'Entrées motivées' },
-  { value: 'WITHDRAWAL', label: 'Sorties motivées' },
+  { value: 'DEPOSIT', label: 'Entrées d’espèces hors vente' },
+  { value: 'WITHDRAWAL', label: 'Sorties d’espèces hors vente' },
 ]
+
+const submitButtonLabel = computed(() => {
+  switch (kind.value) {
+    case 'EXPENSE':
+      return 'Enregistrer une dépense depuis le tiroir'
+    case 'DEPOSIT':
+      return requestOnly.value
+        ? 'Demander l’autorisation d’une entrée d’espèces hors vente'
+        : 'Enregistrer une entrée d’espèces hors vente'
+    case 'WITHDRAWAL':
+      return requestOnly.value
+        ? 'Demander l’autorisation d’une sortie d’espèces hors vente'
+        : 'Enregistrer une sortie d’espèces hors vente'
+    case 'OPENING_CORRECTION':
+    default:
+      return requestOnly.value
+        ? 'Demander l’autorisation d’une correction d’ouverture'
+        : 'Enregistrer une correction d’ouverture'
+  }
+})
 
 async function load(): Promise<void> {
   loading.value = true
@@ -364,13 +384,13 @@ function approvalLabel(mode: 'DIRECT' | 'APPROVED' | null): string {
         class="grid gap-3 rounded-xl border border-line bg-surface p-4 shadow-card sm:grid-cols-3"
       >
         <div>
-          <dt class="text-sm text-muted">Entrées motivées</dt>
+          <dt class="text-sm text-muted">Entrées d’espèces hors vente</dt>
           <dd class="text-base font-semibold tabular-nums text-accent">
             + {{ formatMoney(drawerTotals.deposits) }}
           </dd>
         </div>
         <div>
-          <dt class="text-sm text-muted">Sorties motivées</dt>
+          <dt class="text-sm text-muted">Sorties d’espèces hors vente</dt>
           <dd class="text-base font-semibold tabular-nums text-danger">
             − {{ formatMoney(drawerTotals.withdrawals) }}
           </dd>
@@ -597,13 +617,7 @@ function approvalLabel(mode: 'DIRECT' | 'APPROVED' | null): string {
           peut pas les dépasser.
         </p>
         <AppButton type="submit" :pending="saving" pending-label="Enregistrement…">
-          {{
-            kind === 'EXPENSE'
-              ? 'Enregistrer la dépense'
-              : requestOnly
-                ? 'Demander l’autorisation'
-                : 'Enregistrer le mouvement'
-          }}
+          {{ submitButtonLabel }}
         </AppButton>
       </form>
     </template>

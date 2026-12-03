@@ -417,6 +417,8 @@ export class LocalCommandBus {
     let reservations: PlannedReservation[] = []
     let ownerId: string | null = null
     if (request.name === 'IssueInvoice') {
+      // Encaissement initial choisi en route directe : sur un poste préparé, RegisterPayment part séparément.
+      delete payload['initial_payment']
       ownerId =
         typeof payload['write_owner_id'] === 'string' ? payload['write_owner_id'] : this.newId()
       payload['write_owner_id'] = ownerId

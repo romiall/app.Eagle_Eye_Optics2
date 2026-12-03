@@ -720,4 +720,85 @@ final class IssueInvoiceTest extends TestCase
         $this->app->instance(CommandBusProbe::class, new RecordingProbe);
         $this->write('POST', '/api/v1/invoices/'.$id.'/issue', $this->issueBody($id, $version, $total), $this->cashier)->assertOk()->assertJsonPath('data.number', 'TEST-FAC-2026-000001');
     }
+
+    public function test_emission_avec_encaissement_partiel_et_reste_a_encaisser(): void
+    {
+        $this->seedPosition($this->item['frame'], '5');
+        [$id, $total, $version] = $this->draft([
+            $this->line($this->item['frame'], '1', 1),
+            $this->line($this->item['exam'], '1', 2),
+        ]);
+        $this->assertSame(55000, $total);
+
+        $sessionId = (string) DB::table('cash_sessions')
+            ->where('clinic_id', $this->clinicId)
+            ->where('cashier_id', $this->cashier->id)
+            ->whereNull('closed_at')
+            ->value('id');
+        $body = $this->issueBody($id, $version, $total);
+        $body['initial_payment'] = [
+            'amount' => 15000,
+            'method' => 'CASH',
+            'reference' => null,
+            'cash_session_id' => $sessionId,
+        ];
+
+        $response = $this->write('POST', '/api/v1/invoices/'.$id.'/issue', $body, $this->cashier)->assertOk();
+        $this->assertMatchesContract($response, 'schemas/resources/billing.json#/$defs/InvoiceResponse');
+        $response->assertJsonPath('data.balance.total_gross', 55000)
+            ->assertJsonPath('data.balance.paid_net', 15000)
+            ->assertJsonPath('data.balance.balance_due', 40000)
+            ->assertJsonPath('data.payments.0.amount', 15000)
+            ->assertJsonPath('data.payments.0.method', 'CASH')
+            ->assertJsonPath('data.payments.0.receipt_kind', 'DEPOSIT');
+    }
+
+    public function test_emission_mobile_money_et_encaissement_differe_sans_session_de_caisse(): void
+    {
+        // Ferme toute session de caisse ouverte : ni Mobile Money ni 0 FCFA n'en exigent une.
+        DB::table('cash_sessions')->where('clinic_id', $this->clinicId)->update([
+            'closed_at' => '2026-10-22 08:00:00',
+            'counted_amount' => 0,
+            'expected_amount' => 0,
+            'variance' => 0,
+        ]);
+
+        // 1. Mobile Money sans référence -> 422.
+        [$idMomo, $totalMomo, $versionMomo] = $this->draft([$this->line($this->item['exam'], '1', 1)]);
+        $badMomo = $this->issueBody($idMomo, $versionMomo, $totalMomo);
+        $badMomo['initial_payment'] = [
+            'amount' => $totalMomo,
+            'method' => 'MTN_MOMO',
+            'reference' => null,
+            'cash_session_id' => null,
+        ];
+        $this->write('POST', '/api/v1/invoices/'.$idMomo.'/issue', $badMomo, $this->cashier)
+            ->assertStatus(422)
+            ->assertJsonStructure(['error' => ['fields' => ['initial_payment.reference']]]);
+
+        // 2. Mobile Money avec référence -> OK sans session de caisse ouverte.
+        $goodMomo = $this->issueBody($idMomo, $versionMomo, $totalMomo);
+        $goodMomo['initial_payment'] = [
+            'amount' => $totalMomo,
+            'method' => 'MTN_MOMO',
+            'reference' => 'MOMO-TEST-2026-01',
+            'cash_session_id' => null,
+        ];
+        $this->write('POST', '/api/v1/invoices/'.$idMomo.'/issue', $goodMomo, $this->cashier)
+            ->assertOk()
+            ->assertJsonPath('data.balance.paid_net', $totalMomo)
+            ->assertJsonPath('data.balance.balance_due', 0)
+            ->assertJsonPath('data.payments.0.method', 'MTN_MOMO')
+            ->assertJsonPath('data.payments.0.reference', 'MOMO-TEST-2026-01');
+
+        // 3. Encaissement différé (initial_payment: null) -> émise avec tout en reste à encaisser.
+        [$idLater, $totalLater, $versionLater] = $this->draft([$this->line($this->item['exam'], '1', 1)]);
+        $deferred = $this->issueBody($idLater, $versionLater, $totalLater);
+        $deferred['initial_payment'] = null;
+        $this->write('POST', '/api/v1/invoices/'.$idLater.'/issue', $deferred, $this->cashier)
+            ->assertOk()
+            ->assertJsonPath('data.balance.paid_net', 0)
+            ->assertJsonPath('data.balance.balance_due', $totalLater)
+            ->assertJsonCount(0, 'data.payments');
+    }
 }

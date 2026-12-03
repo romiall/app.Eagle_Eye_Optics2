@@ -11,30 +11,30 @@ export const PAGES_FACTURES: readonly PageHelp[] = [
     module: 'sales',
     anyPermission: ['invoice.read', 'payment.collect', 'cash.own_session', 'exam_fee.collect'],
     purpose:
-      'Point de départ des ventes : chaque carte ouvre un écran de travail (caisse, factures, devis…). Seules les cartes que votre compte peut utiliser s’affichent. Rien ne s’enregistre ici.',
+      'Point de départ des ventes et de la caisse : les cartes sont rangées par intention (« Vendre », « Encaisser un reste », « Caisse », « Catalogue et stock »). Pour démarrer une vente immédiatement, utilisez aussi l’entrée « Vente » dans le menu principal. Rien ne s’enregistre ici.',
     actions: [
+      {
+        label: 'Nouvelle vente',
+        effect:
+          'Première action de l’écran : ouvre la création d’une vente (1. Qui achète, 2. Quoi, 3. Encaissement, 4. Reçu).',
+        anyPermission: ['invoice.create', 'exam_fee.collect'],
+      },
       {
         label: 'Caisse',
         effect:
-          'Ouvre l’écran de la session de caisse : ouverture avec le fond de caisse, clôture avec le montant compté.',
+          'Ouvre l’écran de la session de caisse : ouverture avec le fond de caisse, lecture des « Entrées » et « Sorties », dépenses et mouvements hors vente, clôture.',
         anyPermission: ['cash.own_session'],
       },
       {
         label: 'Caisse du jour',
         effect:
-          'Ouvre le bilan des encaissements du jour par mode : la caissière voit les siens, la gérante ceux de tout le cabinet.',
+          'Ouvre le bilan des entrées, sorties et encaissements du jour par mode : la caissière voit les siens, la gérante ceux de tout le cabinet.',
         anyPermission: ['finance.global.read', 'cash.own_session'],
-      },
-      {
-        label: 'Nouvelle facture',
-        effect:
-          'Prépare le brouillon d’une facture pour un patient, que vous pourrez ensuite émettre.',
-        anyPermission: ['invoice.create', 'exam_fee.collect'],
       },
       {
         label: 'Factures',
         effect:
-          'Liste les brouillons et les factures émises ; une facture s’y ouvre pour être poursuivie, encaissée ou imprimée.',
+          'Liste les brouillons et les factures émises ; une facture s’y ouvre pour encaisser un reste, poursuivre un brouillon ou imprimer ses PDF.',
         anyPermission: ['invoice.read'],
       },
       {
@@ -76,14 +76,16 @@ export const PAGES_FACTURES: readonly PageHelp[] = [
       },
       {
         id: 'facturer-un-patient',
-        title: 'Facturer un patient',
+        title: 'Démarrer une vente',
         anyPermission: ['invoice.create', 'exam_fee.collect'],
         steps: [
-          'Le plus simple : ouvrez la fiche du patient et cliquez sur « Créer une facture ». Le patient est alors déjà choisi.',
-          'Sinon, cliquez sur la carte « Nouvelle facture » et cherchez le patient dans « Patient ».',
-          'Suivez ensuite l’aide de l’écran « Nouvelle facture » : lignes, enregistrement du brouillon, puis émission.',
+          'Depuis n’importe quel écran, cliquez sur « Vente » dans le menu principal, ou sur « Nouvelle vente » en haut de « Ventes et caisse » (ou sur « Créer une facture » depuis la fiche du patient).',
+          'Étape 1 — Qui achète : cherchez le patient dans « Patient », ou cliquez sur « Créer un nouveau patient » s’il n’a pas encore de dossier.',
+          'Étape 2 — Quoi : ajoutez les articles du catalogue (stockés ou hors stock), vérifiez la quantité et le prix.',
+          'Étape 3 — Encaissement : cliquez sur « Enregistrer et émettre… » ou « Émettre la facture », choisissez le montant encaissé maintenant (totalité, acompte ou 0 FCFA) et le mode de règlement, puis confirmez.',
         ],
-        result: 'La facture émise porte son numéro définitif et attend son encaissement.',
+        result:
+          'Étape 4 — Reçu : la facture émise porte son numéro définitif, le reçu est prêt et l’éventuel reste à encaisser s’affiche clairement.',
       },
       {
         id: 'retrouver-une-facture',
@@ -292,19 +294,25 @@ export const PAGES_FACTURES: readonly PageHelp[] = [
     route: 'facture-nouvelle',
     title: 'Nouvelle facture',
     module: 'sales',
-    anyPermission: ['invoice.create', 'exam_fee.collect'],
+    anyPermission: ['invoice.create', 'exam_fee.collect', 'payment.collect'],
     purpose:
-      'Préparez la facture d’un patient : choisissez le patient, ajoutez des articles du catalogue, indiquez les quantités et la remise, puis enregistrez le brouillon et émettez-le. L’identité vient de la fiche, jamais ressaisie.',
+      'Accessible directement par « Vente » dans le menu principal ou « Nouvelle vente » dans « Ventes et caisse ». Le parcours suit quatre étapes : 1. Qui achète (patient existant ou nouveau, jamais sans dossier), 2. Quoi (articles du catalogue, quantité, prix), 3. Encaissement (montant encaissé maintenant et mode de règlement), 4. Reçu.',
     actions: [
       {
         label: 'Patient',
         effect:
-          'Cherche le patient par nom, téléphone ou numéro de dossier (2 caractères au moins). Le champ disparaît quand le patient est déjà choisi.',
+          'Étape 1 — cherche le patient par nom, téléphone ou numéro de dossier (2 caractères au moins). Le champ disparaît quand le patient est déjà choisi.',
+      },
+      {
+        label: 'Créer un nouveau patient',
+        effect:
+          'Ouvre la création d’une fiche patient si la personne n’a pas encore de dossier (une vente est toujours rattachée à un patient).',
+        anyPermission: ['patient.create'],
       },
       {
         label: 'Ajouter un article du catalogue',
         effect:
-          'Cherche un article par référence, nom, marque ou modèle ; Entrée l’ajoute en nouvelle ligne, quantité 1, au prix du catalogue.',
+          'Étape 2 — cherche un article (stocké ou hors stock) par référence, nom, marque ou modèle ; Entrée l’ajoute en nouvelle ligne, quantité 1, au prix du catalogue.',
       },
       {
         label: 'Ajouter une ligne hors catalogue',
@@ -323,6 +331,12 @@ export const PAGES_FACTURES: readonly PageHelp[] = [
           'Contrôle les lignes puis enregistre le brouillon sur le serveur, sans numéro définitif. Un nouveau brouillon ouvre ensuite l’écran de la facture.',
       },
       {
+        label: 'Enregistrer et émettre…',
+        effect:
+          'Enregistre le brouillon puis ouvre directement la fenêtre de confirmation d’émission pour choisir l’encaissement immédiat.',
+        anyPermission: ['invoice.issue', 'exam_fee.collect'],
+      },
+      {
         label: 'Demander une autorisation',
         effect:
           'Apparaît quand un prix ou une remise dépasse vos droits : envoie à la gérante une demande pour exactement ces lignes.',
@@ -331,7 +345,7 @@ export const PAGES_FACTURES: readonly PageHelp[] = [
       {
         label: 'Émettre la facture',
         effect:
-          'Sur l’écran du brouillon enregistré, après confirmation : fige la facture, lui donne son numéro et réserve le stock des articles gérés en stock.',
+          'Fige la facture après confirmation, choisit le montant encaissé et le mode de règlement, réserve le stock et produit le reçu.',
         anyPermission: ['invoice.issue', 'exam_fee.collect'],
       },
       {
@@ -349,19 +363,17 @@ export const PAGES_FACTURES: readonly PageHelp[] = [
     tasks: [
       {
         id: 'creer-le-brouillon',
-        title: 'Créer le brouillon d’une facture',
+        title: 'Réaliser une vente en quatre étapes',
         steps: [
-          'Ouvrez l’écran avec « Créer une facture » depuis la fiche du patient ou la file du jour : le patient est alors déjà choisi.',
-          'Sinon, tapez son nom, son téléphone ou son numéro de dossier dans « Patient », puis cliquez sur son nom dans la liste.',
+          'Cliquez sur « Vente » dans le menu principal, sur « Nouvelle vente » dans « Ventes et caisse », ou sur « Créer une facture » depuis la fiche du patient.',
+          'Étape 1 (Qui achète) : si le patient n’est pas encore choisi, tapez son nom, téléphone ou numéro de dossier dans « Patient », ou cliquez sur « Créer un nouveau patient ».',
           'Vérifiez l’identité affichée en haut : nom, numéro de dossier, sexe et âge. Elle vient de la fiche du patient.',
-          'Dans « Ajouter un article du catalogue », tapez 2 caractères au moins, parcourez la liste avec les flèches et appuyez sur Entrée.',
-          'Sur chaque ligne, changez « Quantité » si besoin. « Prix unitaire TTC » est celui du catalogue ; seule la gérante peut le modifier.',
-          'Laissez « Remise TTC » vide s’il n’y a pas de remise. Sinon, respectez la limite écrite sous le champ.',
-          'Ajoutez les autres articles de la même façon. « Retirer la ligne » enlève une ligne ajoutée par erreur.',
-          'Lisez « Total TTC » en bas de la liste, puis cliquez sur « Enregistrer le brouillon ».',
+          'Étape 2 (Quoi) : dans « Ajouter un article du catalogue », tapez 2 caractères au moins, parcourez la liste et appuyez sur Entrée (articles stockés ou hors stock).',
+          'Sur chaque ligne, ajustez « Quantité » et, si autorisé, « Remise TTC ». « Prix unitaire TTC » est celui du catalogue ; seule la gérante peut le modifier.',
+          'Lisez « Total TTC » en bas de la liste, puis cliquez sur « Enregistrer le brouillon » (ou « Enregistrer et émettre… » pour passer tout de suite à l’étape 3).',
         ],
         result:
-          'L’écran de la facture s’ouvre avec le message « Brouillon de facture enregistré sur le serveur. » La facture n’a pas encore de numéro.',
+          'Le brouillon est enregistré sur le serveur. Cliquez ensuite sur « Émettre la facture » pour enregistrer l’encaissement et produire le reçu.',
       },
       {
         id: 'demander-une-autorisation',
@@ -381,17 +393,17 @@ export const PAGES_FACTURES: readonly PageHelp[] = [
       },
       {
         id: 'emettre-la-facture',
-        title: 'Émettre la facture',
+        title: 'Émettre la facture, choisir l’encaissement et obtenir le reçu',
         anyPermission: ['invoice.issue', 'exam_fee.collect'],
         steps: [
           'Après « Enregistrer le brouillon », l’écran de la facture s’ouvre sur le brouillon. Relisez les lignes et « Total TTC ».',
           'Si vous modifiez une ligne, cliquez d’abord sur « Enregistrer le brouillon » : « Émettre la facture » reste inactif tant que des changements ne sont pas enregistrés.',
-          'Cliquez sur « Émettre la facture ». Si le bouton reste inactif, la raison est écrite juste dessous.',
-          'Dans la fenêtre « Émettre la facture ? », relisez le total puis cliquez sur « Émettre la facture » pour confirmer, ou sur « Annuler ».',
-          'Attendez la réponse du serveur sans fermer l’écran : le numéro définitif de la facture s’affiche alors en titre.',
+          'Cliquez sur « Émettre la facture ». Dans « Émettre la facture ? », indiquez le « Montant encaissé maintenant » (totalité, acompte, ou « Encaisser plus tard (0 FCFA) ») et le « Mode de règlement ».',
+          'Vérifiez le « Reste à encaisser » annoncé, puis cliquez sur « Émettre la facture » pour confirmer, ou sur « Annuler ».',
+          'Attendez la réponse du serveur sans fermer l’écran : le numéro définitif de la facture, le reçu et le reste à encaisser s’affichent.',
         ],
         result:
-          'La facture est émise et ne se modifie plus. Son reste à encaisser s’affiche : elle est prête à être encaissée.',
+          'La facture est émise et ne se modifie plus. Si un montant a été encaissé, le reçu est prêt ; sinon ou en cas d’acompte, le reste à encaisser apparaît clairement.',
       },
     ],
     rules: [

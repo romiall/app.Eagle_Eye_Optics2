@@ -17,6 +17,7 @@ interface Entry {
   text: string
   icon: string
   visible: boolean
+  primary?: boolean
 }
 
 interface EntryGroup {
@@ -28,29 +29,19 @@ interface EntryGroup {
 const groups = computed<EntryGroup[]>(() =>
   [
     {
-      id: 'caisse-facturation',
-      title: 'Caisse et facturation',
+      id: 'vendre',
+      title: 'Vendre',
       items: [
         {
-          name: 'caisse',
-          label: 'Caisse',
-          icon: 'cash',
-          text: 'Ouvrir la session du jour avec son fond, la clôturer avec le compté.',
-          visible: canOnScreen('cash.own_session'),
-        },
-        {
           name: 'facture-nouvelle',
-          label: 'Nouvelle facture',
+          label: 'Nouvelle vente',
           icon: 'file-plus',
-          text: 'Préparer un brouillon pour un patient, puis l’émettre.',
-          visible: canOnScreen('invoice.create') || canOnScreen('exam_fee.collect'),
-        },
-        {
-          name: 'factures',
-          label: 'Factures',
-          icon: 'file',
-          text: 'Brouillons et factures émises, encaissements et reçus.',
-          visible: canOnScreen('invoice.read'),
+          text: 'Choisir le patient, ajouter les articles, encaisser tout ou partie et remettre le reçu.',
+          visible:
+            canOnScreen('invoice.create') ||
+            canOnScreen('exam_fee.collect') ||
+            canOnScreen('payment.collect'),
+          primary: true,
         },
         {
           name: 'devis',
@@ -59,34 +50,18 @@ const groups = computed<EntryGroup[]>(() =>
           text: 'Propositions remises au client, révisions réimprimables et conversion en facture.',
           visible: canOnScreen('invoice.read'),
         },
-        {
-          name: 'depenses',
-          label: 'Dépenses',
-          icon: 'wallet',
-          text: 'Enregistrer une dépense (tiroir espèces ou autre canal), sans ouverture de caisse exigée hors espèces.',
-          visible: canOnScreen('cash.own_session') || canOnScreen('cash.manage'),
-        },
       ],
     },
     {
-      id: 'pilotage',
-      title: 'Pilotage et contrôle',
+      id: 'encaisser-un-reste',
+      title: 'Encaisser un reste',
       items: [
         {
-          name: 'caisse-du-jour',
-          label: 'Caisse du jour',
-          icon: 'receipt',
-          text: canOnScreen('finance.global.read')
-            ? 'Encaissements du jour par mode, ventes émises et reste à encaisser.'
-            : 'Vos encaissements du jour par mode et vos sessions.',
-          visible: canOnScreen('finance.global.read') || canOnScreen('cash.own_session'),
-        },
-        {
-          name: 'finance',
-          label: 'Finance du cabinet',
-          icon: 'chart',
-          text: 'Chiffre d’affaires, encaissements, créances et caisse sur une période, avec la fraîcheur des postes (gérante).',
-          visible: canOnScreen('finance.global.read'),
+          name: 'factures',
+          label: 'Factures',
+          icon: 'file',
+          text: 'Brouillons et factures émises : voir le reste à encaisser, encaisser un acompte ou le solde et réimprimer les reçus.',
+          visible: canOnScreen('invoice.read'),
         },
         {
           name: 'rapprochement',
@@ -94,6 +69,42 @@ const groups = computed<EntryGroup[]>(() =>
           icon: 'check-circle',
           text: 'Pointer Mobile Money, banque, chèque et espèces avec le relevé, joindre le justificatif et valider.',
           visible: canOnScreen('finance.reconcile'),
+        },
+      ],
+    },
+    {
+      id: 'caisse',
+      title: 'Caisse',
+      items: [
+        {
+          name: 'caisse',
+          label: 'Caisse',
+          icon: 'cash',
+          text: 'Ouvrir et clôturer la session du tiroir espèces, lire entrées et sorties, et enregistrer les opérations hors vente.',
+          visible: canOnScreen('cash.own_session'),
+        },
+        {
+          name: 'caisse-du-jour',
+          label: 'Caisse du jour',
+          icon: 'receipt',
+          text: canOnScreen('finance.global.read')
+            ? 'Entrées par mode, sorties, espèces attendues dans le tiroir, ventes émises et reste à encaisser.'
+            : 'Vos entrées par mode, vos sorties et vos sessions du jour.',
+          visible: canOnScreen('finance.global.read') || canOnScreen('cash.own_session'),
+        },
+        {
+          name: 'depenses',
+          label: 'Dépenses',
+          icon: 'wallet',
+          text: 'Enregistrer une dépense (tiroir espèces ou autre canal), sans ouverture de caisse exigée hors espèces.',
+          visible: canOnScreen('cash.own_session') || canOnScreen('cash.manage'),
+        },
+        {
+          name: 'finance',
+          label: 'Finance du cabinet',
+          icon: 'chart',
+          text: 'Chiffre d’affaires, encaissements, créances et caisse sur une période, avec la fraîcheur des postes (gérante).',
+          visible: canOnScreen('finance.global.read'),
         },
         {
           name: 'rapports-gestion',
@@ -111,8 +122,8 @@ const groups = computed<EntryGroup[]>(() =>
       ],
     },
     {
-      id: 'catalogue-atelier',
-      title: 'Catalogue, fiscalité et opérations liées',
+      id: 'catalogue-stock',
+      title: 'Catalogue et stock',
       items: [
         {
           name: 'catalogue',
@@ -156,18 +167,27 @@ const groups = computed<EntryGroup[]>(() =>
       title-id="titre-ventes"
       title="Ventes et caisse"
       icon="sales"
-      subtitle="Écrans en ligne : chaque enregistrement est confirmé par le serveur avant d’être dit enregistré."
+      subtitle="Commencez par « Nouvelle vente » pour facturer et encaisser, puis retrouvez les restes à encaisser, la caisse et le catalogue."
     />
 
     <div v-for="group in groups" :key="group.id" class="space-y-3">
       <h2 class="section-title">{{ group.title }}</h2>
       <ul class="grid gap-3 sm:grid-cols-2">
         <li v-for="entry in group.items" :key="entry.name" class="min-w-0">
-          <RouterLink :to="{ name: entry.name }" class="card card-link h-full p-4">
+          <RouterLink
+            :to="{ name: entry.name }"
+            :class="[
+              'card card-link h-full p-4',
+              entry.primary ? 'border-gold bg-primary-soft' : '',
+            ]"
+          >
             <span class="flex items-start gap-3">
               <span
                 aria-hidden="true"
-                class="flex size-10 shrink-0 items-center justify-center rounded-xl bg-gold-soft text-gold-ink"
+                :class="[
+                  'flex size-10 shrink-0 items-center justify-center rounded-xl',
+                  entry.primary ? 'bg-primary text-primary-contrast' : 'bg-gold-soft text-gold-ink',
+                ]"
               >
                 <AppIcon :name="entry.icon" :size="20" />
               </span>

@@ -4972,7 +4972,7 @@
       }
     },
     "CashDayReport": {
-      "description": "Caisse du jour (jour civil du cabinet) : encaissements nets par mode (encaissés − contre-écritures − remboursements), sessions du jour. Portée CLINIC (finance.global.read) : tout le cabinet, factures et avoirs émis du jour, reste à encaisser des factures ouvertes à l'instant de la lecture. Portée OWN (caissière) : ses encaissements et ses sessions seulement ; issued, credited et outstanding à null.",
+      "description": "Caisse du jour (jour civil du cabinet) : encaissements nets par mode (encaissés − contre-écritures − remboursements), entrées/sorties hors vente et dépenses du jour, sessions du jour. Portée CLINIC (finance.global.read) : tout le cabinet, factures et avoirs émis du jour, reste à encaisser des factures ouvertes à l'instant de la lecture. Portée OWN (caissière) : ses encaissements, ses mouvements et ses sessions seulement ; issued, credited et outstanding à null.",
       "type": "object",
       "additionalProperties": false,
       "required": [
@@ -5036,6 +5036,58 @@
         },
         "net_total": {
           "$ref": "../../schemas/common.json#/$defs/SignedMoneyXaf"
+        },
+        "movements_summary": {
+          "description": "Entrées et sorties d’espèces hors vente et dépenses du jour civil (mêmes bornes et portée que les encaissements).",
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "deposits_total",
+            "deposits_count",
+            "withdrawals_total",
+            "withdrawals_count",
+            "expenses_total",
+            "expenses_count",
+            "expenses_cash_total",
+            "expenses_other_total",
+            "opening_corrections_in",
+            "opening_corrections_out"
+          ],
+          "properties": {
+            "deposits_total": {
+              "$ref": "../../schemas/common.json#/$defs/MoneyXaf"
+            },
+            "deposits_count": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "withdrawals_total": {
+              "$ref": "../../schemas/common.json#/$defs/MoneyXaf"
+            },
+            "withdrawals_count": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "expenses_total": {
+              "$ref": "../../schemas/common.json#/$defs/MoneyXaf"
+            },
+            "expenses_count": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "expenses_cash_total": {
+              "$ref": "../../schemas/common.json#/$defs/MoneyXaf"
+            },
+            "expenses_other_total": {
+              "$ref": "../../schemas/common.json#/$defs/MoneyXaf"
+            },
+            "opening_corrections_in": {
+              "$ref": "../../schemas/common.json#/$defs/MoneyXaf"
+            },
+            "opening_corrections_out": {
+              "$ref": "../../schemas/common.json#/$defs/MoneyXaf"
+            }
+          }
         },
         "sessions": {
           "type": "array",

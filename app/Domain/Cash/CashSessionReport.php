@@ -277,8 +277,8 @@ final class CashSessionReport
     {
         return match ($kind) {
             'EXPENSE' => 'Dépense',
-            'DEPOSIT' => 'Entrée motivée',
-            'WITHDRAWAL' => 'Sortie motivée',
+            'DEPOSIT' => 'Entrée d’espèces hors vente',
+            'WITHDRAWAL' => 'Sortie d’espèces hors vente',
             'OPENING_CORRECTION' => 'Correction d’ouverture',
             default => $kind,
         };

@@ -196,7 +196,7 @@ export const TOPICS_DEMARRER: readonly HandbookTopic[] = [
           ],
           [
             'Menu, à gauche (en bas sur téléphone)',
-            'Seulement les écrans ouverts à votre compte : « Accueil », « Aujourd’hui », « Patients », « Consultations », « Agenda », « Ventes et caisse », « Paramètres ». Sur téléphone, « Aujourd’hui », « Patients » et « Agenda » restent visibles, « Plus » ouvre le reste.',
+            'Seulement les écrans ouverts à votre compte : « Accueil », « Aujourd’hui », « Patients », « Consultations », « Agenda », « Vente », « Ventes et caisse », « Dépenses », « Paramètres ». Sur téléphone, « Aujourd’hui », « Patients », « Agenda » et « Vente » restent visibles, « Plus » ouvre le reste.',
           ],
           [
             'Contenu, au centre',
@@ -378,10 +378,10 @@ export const TOPICS_DEMARRER: readonly HandbookTopic[] = [
         kind: 'points',
         title: 'Ce que chaque profil voit dans le menu',
         items: [
-          'La gérante : tous les écrans ouverts, dont « Paramètres ».',
+          'La gérante : tous les écrans ouverts, dont « Vente », « Ventes et caisse », « Dépenses » et « Paramètres ».',
           'L’accueil : « Aujourd’hui », « Patients » et « Agenda ». Ni examens ni ventes.',
           'Le professionnel : « Aujourd’hui », « Patients », « Consultations » et « Agenda ». Ni caisse ni factures.',
-          'La caissière : « Aujourd’hui », « Patients » (identité seulement), « Agenda » (lecture) et « Ventes et caisse ».',
+          'La caissière : « Aujourd’hui », « Patients » (identité seulement), « Agenda » (lecture), « Vente », « Ventes et caisse » et « Dépenses ».',
         ],
       },
       {
@@ -552,7 +552,7 @@ export const TOPICS_DEMARRER: readonly HandbookTopic[] = [
           },
           {
             label: 'Vente et encaissement',
-            text: 'La caissière clique sur « Créer une facture » depuis la fiche, ajoute les articles, émet la facture puis encaisse : chaque encaissement a son reçu. Parcours : facturer et encaisser ; établir un devis.',
+            text: 'La caissière ouvre « Vente » dans le menu (ou « Créer une facture » depuis la fiche), choisit le patient, ajoute les articles, choisit le montant encaissé et le mode à l’émission, et remet le reçu. Parcours : facturer et encaisser ; établir un devis.',
           },
           {
             label: 'Remise de l’article',

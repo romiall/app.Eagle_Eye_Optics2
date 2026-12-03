@@ -193,6 +193,47 @@
         },
         "document_id": {
           "$ref": "../schemas/common.json#/$defs/Ulid"
+        },
+        "initial_payment": {
+          "description": "Encaissement choisi au moment de l’émission en ligne (facultatif) : absent = encaissement immédiat de 100 % en espèces ; null ou amount = 0 = émission sans encaissement immédiat (reste à encaisser égal au total) ; amount > 0 = acompte ou solde encaissé dans la même transaction selon le mode choisi.",
+          "anyOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "amount",
+                "method",
+                "reference",
+                "cash_session_id"
+              ],
+              "properties": {
+                "amount": {
+                  "$ref": "../schemas/common.json#/$defs/MoneyXaf"
+                },
+                "method": {
+                  "$ref": "../schemas/enums.json#/$defs/payments.method"
+                },
+                "reference": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 180
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "cash_session_id": {
+                  "$ref": "../schemas/common.json#/$defs/NullableUlid"
+                }
+              }
+            }
+          ]
         }
       }
     }

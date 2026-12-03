@@ -500,6 +500,30 @@ NUMBERED = {
 
 SCHEMA_VERSION = '1'
 
+# Propriétés FACULTATIVES ajoutées uniquement à `DirectRequest` (route en ligne) : absentes du cœur signé
+# hors-ligne (`payload`), donc compatibles avec tous les postes préparés et toutes les fixtures existantes.
+DIRECT_OPTIONAL_PROPERTIES = {
+    'IssueInvoice': {
+        'initial_payment': {
+            'description': (
+                'Encaissement choisi au moment de l’émission en ligne (facultatif) : absent = encaissement '
+                'immédiat de 100 % en espèces ; null ou amount = 0 = émission sans encaissement immédiat '
+                '(reste à encaisser égal au total) ; amount > 0 = acompte ou solde encaissé dans la même '
+                'transaction selon le mode choisi.'
+            ),
+            'anyOf': [
+                {'type': 'null'},
+                obj({
+                    'amount': MONEY,
+                    'method': enum('payments.method'),
+                    'reference': nullable(text(180)),
+                    'cash_session_id': N_ULID,
+                }),
+            ],
+        },
+    },
+}
+
 
 def build_command(name, spec):
     entity, permission, version_kind, route, description, properties, rules = spec
@@ -512,6 +536,9 @@ def build_command(name, spec):
     if numbered:
         direct_properties[numbered[2]] = {'description': 'Numéro central attribué par le serveur sous verrou : null dans la requête directe.', 'type': 'null'}
     direct = obj(direct_properties)
+    extra_optional = DIRECT_OPTIONAL_PROPERTIES.get(name)
+    if extra_optional:
+        direct['properties'].update(copy.deepcopy(extra_optional))
     if rules:
         direct['allOf'] = copy.deepcopy(rules)
     annotations = {

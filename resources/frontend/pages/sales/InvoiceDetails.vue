@@ -47,6 +47,7 @@ import DeliveriesPanel from './DeliveriesPanel.vue'
 import { formatMoney, paymentMethodLabel, quantityLabel, rateLabel, unitLabel } from './format'
 import PaymentForm from './PaymentForm.vue'
 import ReceiptPanel from './ReceiptPanel.vue'
+import SaleStepsBar from './SaleStepsBar.vue'
 
 const props = withDefaults(defineProps<{ invoice: Invoice; local?: boolean }>(), {
   local: false,
@@ -304,6 +305,8 @@ async function printLatestReceiptDirect(): Promise<void> {
 
 <template>
   <div class="space-y-6">
+    <SaleStepsBar :current="amountDue > 0 ? 3 : 4" />
+
     <div class="space-y-1">
       <p class="text-base">
         <span aria-hidden="true">✓ </span>Facture émise le

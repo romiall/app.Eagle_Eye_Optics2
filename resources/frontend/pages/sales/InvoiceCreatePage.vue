@@ -23,6 +23,7 @@ import { patientDisplayName } from '@/domain/patients/identity'
 import { isUlid } from '@/domain/values/ulid'
 
 import InvoiceEditor from './InvoiceEditor.vue'
+import SaleStepsBar from './SaleStepsBar.vue'
 
 const route = useRoute()
 const router = useRouter()
@@ -39,7 +40,14 @@ const patientId = ref<string | null>(preselected)
 const patient = shallowRef<Patient | null>(null)
 const loading = ref(false)
 const problem = ref<string | null>(null)
+const canCreateDraft = computed(
+  () => canOnScreen('invoice.create') || canOnScreen('exam_fee.collect'),
+)
 const canSearch = computed(() => canOnScreen('patient.read') && moduleOpenOnScreen('patients'))
+const canCreatePatient = computed(
+  () => canOnScreen('patient.create') && moduleOpenOnScreen('patients'),
+)
+const canListInvoices = computed(() => canOnScreen('invoice.read'))
 
 watch(
   patientId,
@@ -95,44 +103,82 @@ async function onCreated(invoice: Invoice): Promise<void> {
 
 <template>
   <section aria-labelledby="titre-nouvelle-facture" class="max-w-3xl space-y-6">
-    <h1 id="titre-nouvelle-facture" class="text-2xl font-semibold tracking-tight">
-      Nouvelle facture
-    </h1>
+    <div class="space-y-1">
+      <h1 id="titre-nouvelle-facture" class="text-2xl font-semibold tracking-tight">
+        Nouvelle facture
+      </h1>
+      <p class="text-sm text-muted">
+        Parcours de vente en quatre étapes : choisissez le patient, ajoutez les articles, choisissez
+        l’encaissement puis remettez le reçu.
+      </p>
+    </div>
 
-    <template v-if="patientId === null">
-      <ComboboxField
-        v-if="canSearch"
-        v-model="patientId"
-        label="Patient"
-        hint="Nom, téléphone ou numéro de dossier (2 caractères au moins) : l’identité est reprise de la fiche, jamais ressaisie."
-        :search="search"
-        control-id="facture-patient"
-        required
-        unavailable-text="Recherche serveur indisponible : cela ne prouve pas que le patient n’existe pas."
-      />
-      <StateMessage v-else state="forbidden" title="Choix du patient impossible">
-        Ce compte ne peut pas rechercher les patients : ouvrez la facture depuis la fiche du patient
-        ou depuis la file du jour.
+    <SaleStepsBar :current="patient && living ? 2 : 1" />
+
+    <StateMessage v-if="!canCreateDraft" state="empty" title="Encaisser une vente déjà préparée">
+      Ce compte encaisse les factures déjà créées mais ne crée pas de nouvelle facture. Ouvrez la
+      liste des factures pour encaisser un reste à encaisser.
+      <template v-if="canListInvoices" #action>
+        <LinkButton :to="{ name: 'factures' }" variant="primary"
+          >Ouvrir les factures à encaisser</LinkButton
+        >
+      </template>
+    </StateMessage>
+
+    <template v-else>
+      <div v-if="patientId === null" class="card space-y-4 p-4 sm:p-5">
+        <div class="space-y-1">
+          <h2 class="text-lg font-semibold">1. Qui achète ?</h2>
+          <p class="text-sm text-muted">
+            Toute vente est rattachée au dossier d’un patient (jamais de vente sans dossier).
+            Recherchez un patient existant ou créez d’abord sa fiche.
+          </p>
+        </div>
+
+        <ComboboxField
+          v-if="canSearch"
+          v-model="patientId"
+          label="Patient"
+          hint="Nom, téléphone ou numéro de dossier (2 caractères au moins) : l’identité est reprise de la fiche, jamais ressaisie."
+          :search="search"
+          control-id="facture-patient"
+          required
+          unavailable-text="Recherche serveur indisponible : cela ne prouve pas que le patient n’existe pas."
+        />
+        <StateMessage v-else state="forbidden" title="Choix du patient impossible">
+          Ce compte ne peut pas rechercher les patients : ouvrez la facture depuis la fiche du
+          patient ou depuis la file du jour.
+        </StateMessage>
+
+        <div
+          v-if="canCreatePatient"
+          class="flex flex-wrap items-center justify-between gap-2 border-t border-line pt-3"
+        >
+          <p class="text-sm text-muted">Le client n’a pas encore de dossier au cabinet ?</p>
+          <LinkButton :to="{ name: 'patient-nouveau' }" variant="secondary"
+            >Créer un nouveau patient</LinkButton
+          >
+        </div>
+      </div>
+
+      <StateMessage v-if="loading" state="loading" title="Lecture de la fiche du patient…" />
+      <StateMessage v-if="problem" state="offline" title="Fiche du patient non lue">
+        {{ problem }}
       </StateMessage>
+
+      <StateMessage v-if="patient && !living" state="error" title="Fiche archivée ou fusionnée">
+        Cette fiche ne reçoit plus de nouvelle facture. Ouvrez la fiche conservée.
+      </StateMessage>
+
+      <InvoiceEditor
+        v-if="patient && living && patientId"
+        :key="patientId"
+        :patient="patient"
+        :patient-id="patientId"
+        :visit-id="visitId"
+        @created="onCreated"
+      />
     </template>
-
-    <StateMessage v-if="loading" state="loading" title="Lecture de la fiche du patient…" />
-    <StateMessage v-if="problem" state="offline" title="Fiche du patient non lue">
-      {{ problem }}
-    </StateMessage>
-
-    <StateMessage v-if="patient && !living" state="error" title="Fiche archivée ou fusionnée">
-      Cette fiche ne reçoit plus de nouvelle facture. Ouvrez la fiche conservée.
-    </StateMessage>
-
-    <InvoiceEditor
-      v-if="patient && living && patientId"
-      :key="patientId"
-      :patient="patient"
-      :patient-id="patientId"
-      :visit-id="visitId"
-      @created="onCreated"
-    />
 
     <!-- Session locale : la liste des factures demande le serveur, le retour va à la fiche du patient. -->
     <LinkButton v-if="session.status !== 'local'" :to="{ name: 'factures' }" variant="ghost"

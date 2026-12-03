@@ -34,6 +34,7 @@ final class CashDayReport
      *     sessions: list<stdClass>,
      *     collections: list<array{method: string, payments_count: int, payments_amount: int, reversals_amount: int, refunds_amount: int, net_amount: int}>,
      *     net_total: int,
+     *     movements_summary: array{deposits_total: int, deposits_count: int, withdrawals_total: int, withdrawals_count: int, expenses_total: int, expenses_count: int, expenses_cash_total: int, expenses_other_total: int, opening_corrections_in: int, opening_corrections_out: int},
      *     issued: ?array{count: int, total_gross: int},
      *     credited: ?array{count: int, amount_gross: int},
      *     outstanding: ?array{invoices_count: int, amount_due: int, refundable_credit: int}
@@ -84,6 +85,57 @@ final class CashDayReport
             $net += $entry['net_amount'];
         }
 
+        $movementQuery = DB::table('cash_movements')
+            ->where('clinic_id', $clinicId)
+            ->where('occurred_at', '>=', $day->start)
+            ->where('occurred_at', '<', $day->end);
+        if ($own) {
+            $movementQuery->where(static function ($inner) use ($actorId, $sessionIds): void {
+                $inner->where('created_by', $actorId);
+                if ($sessionIds !== []) {
+                    $inner->orWhereIn('cash_session_id', $sessionIds);
+                }
+            });
+        }
+        $movementsSummary = [
+            'deposits_total' => 0,
+            'deposits_count' => 0,
+            'withdrawals_total' => 0,
+            'withdrawals_count' => 0,
+            'expenses_total' => 0,
+            'expenses_count' => 0,
+            'expenses_cash_total' => 0,
+            'expenses_other_total' => 0,
+            'opening_corrections_in' => 0,
+            'opening_corrections_out' => 0,
+        ];
+        foreach ($movementQuery->get(['kind', 'method', 'signed_amount']) as $movement) {
+            $kind = (string) $movement->kind;
+            $signed = (int) $movement->signed_amount;
+            $abs = abs($signed);
+            if ($kind === 'DEPOSIT') {
+                $movementsSummary['deposits_total'] += $abs;
+                $movementsSummary['deposits_count']++;
+            } elseif ($kind === 'WITHDRAWAL') {
+                $movementsSummary['withdrawals_total'] += $abs;
+                $movementsSummary['withdrawals_count']++;
+            } elseif ($kind === 'EXPENSE') {
+                $movementsSummary['expenses_total'] += $abs;
+                $movementsSummary['expenses_count']++;
+                if ((string) ($movement->method ?? 'CASH') === 'CASH') {
+                    $movementsSummary['expenses_cash_total'] += $abs;
+                } else {
+                    $movementsSummary['expenses_other_total'] += $abs;
+                }
+            } elseif ($kind === 'OPENING_CORRECTION') {
+                if ($signed > 0) {
+                    $movementsSummary['opening_corrections_in'] += $signed;
+                } elseif ($signed < 0) {
+                    $movementsSummary['opening_corrections_out'] += $abs;
+                }
+            }
+        }
+
         $issued = null;
         $credited = null;
         $outstanding = null;
@@ -126,6 +178,7 @@ final class CashDayReport
             'sessions' => $sessions,
             'collections' => array_values($byMethod),
             'net_total' => $net,
+            'movements_summary' => $movementsSummary,
             'issued' => $issued,
             'credited' => $credited,
             'outstanding' => $outstanding,

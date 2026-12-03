@@ -19,7 +19,13 @@ import DateField from '@/components/form/DateField.vue'
 import { canOnScreen } from '@/app/session'
 import AppButton from '@/components/ui/AppButton.vue'
 import LinkButton from '@/components/ui/LinkButton.vue'
-import { accountLabel, dayCashNet, dayMethodRows, dayOtherNet } from '@/domain/billing/cashReport'
+import {
+  accountLabel,
+  dayCashNet,
+  dayCashSummary,
+  dayMethodRows,
+  dayOtherNet,
+} from '@/domain/billing/cashReport'
 import type { CashDayReport } from '@/domain/contracts/generated'
 import { CivilDate } from '@/domain/values/civilDate'
 import { formatMoney, paymentMethodLabel } from '@/pages/sales/format'
@@ -39,6 +45,7 @@ const requested = computed(() =>
 const read = useServerRead<CashDayReport>(() => getCashDayReport(requested.value))
 const report = computed(() => read.data.value)
 const rows = computed(() => (report.value === null ? [] : dayMethodRows(report.value)))
+const summary = computed(() => (report.value === null ? null : dayCashSummary(report.value)))
 const clinicScope = computed(() => report.value?.scope === 'CLINIC')
 
 const title = computed(() => {
@@ -103,6 +110,144 @@ function toggleJournal(sessionId: string): void {
         Vos encaissements et vos sessions seulement : le chiffre d’affaires et les créances du
         cabinet sont réservés à la gérante.
       </p>
+
+      <section v-if="summary" aria-labelledby="titre-entrees-sorties-jour" class="space-y-4">
+        <h2 id="titre-entrees-sorties-jour" class="text-lg font-semibold">
+          Entrées, sorties et espèces attendues
+        </h2>
+        <div class="grid gap-4 sm:grid-cols-2">
+          <div class="space-y-3 rounded-xl border border-line bg-surface p-4 shadow-card">
+            <div
+              class="flex flex-wrap items-baseline justify-between gap-2 border-b border-line pb-2"
+            >
+              <h3 class="text-base font-semibold text-ink">Entrées</h3>
+              <strong
+                class="text-xl font-bold tabular-nums text-accent"
+                data-montant="total-entrees-jour"
+                >+ {{ formatMoney(summary.entriesTotal) }}</strong
+              >
+            </div>
+            <dl class="space-y-2 text-sm">
+              <div class="flex flex-wrap justify-between gap-2">
+                <dt class="text-muted">Ventes encaissées (espèces)</dt>
+                <dd class="font-medium tabular-nums">
+                  {{ formatMoney(summary.salesCashCollected) }}
+                </dd>
+              </div>
+              <div class="flex flex-wrap justify-between gap-2">
+                <dt class="text-muted">Ventes encaissées (autres modes)</dt>
+                <dd class="font-medium tabular-nums">
+                  {{ formatMoney(summary.salesOtherCollected) }}
+                </dd>
+              </div>
+              <div class="flex flex-wrap justify-between gap-2">
+                <dt class="text-muted">
+                  Entrées d’espèces hors vente
+                  <template v-if="summary.depositsCount > 0">
+                    ({{ summary.depositsCount }})</template
+                  >
+                </dt>
+                <dd class="font-medium tabular-nums">
+                  {{ formatMoney(summary.depositsTotal) }}
+                </dd>
+              </div>
+              <div
+                v-if="summary.openingCorrectionsIn > 0"
+                class="flex flex-wrap justify-between gap-2"
+              >
+                <dt class="text-muted">Correction d’ouverture (ajout)</dt>
+                <dd class="font-medium tabular-nums">
+                  {{ formatMoney(summary.openingCorrectionsIn) }}
+                </dd>
+              </div>
+            </dl>
+          </div>
+
+          <div class="space-y-3 rounded-xl border border-line bg-surface p-4 shadow-card">
+            <div
+              class="flex flex-wrap items-baseline justify-between gap-2 border-b border-line pb-2"
+            >
+              <h3 class="text-base font-semibold text-ink">Sorties</h3>
+              <strong
+                class="text-xl font-bold tabular-nums text-danger"
+                data-montant="total-sorties-jour"
+                >− {{ formatMoney(summary.exitsTotal) }}</strong
+              >
+            </div>
+            <dl class="space-y-2 text-sm">
+              <div class="flex flex-wrap justify-between gap-2">
+                <dt class="text-muted">
+                  Dépenses
+                  <template v-if="summary.expensesCount > 0">
+                    ({{ summary.expensesCount }})</template
+                  >
+                  <template v-if="summary.expensesOtherTotal > 0 && summary.expensesCashTotal > 0">
+                    · dont {{ formatMoney(summary.expensesCashTotal) }} au tiroir
+                  </template>
+                </dt>
+                <dd class="font-medium tabular-nums">
+                  {{ formatMoney(summary.expensesTotal) }}
+                </dd>
+              </div>
+              <div class="flex flex-wrap justify-between gap-2">
+                <dt class="text-muted">
+                  Sorties d’espèces hors vente
+                  <template v-if="summary.withdrawalsCount > 0">
+                    ({{ summary.withdrawalsCount }})</template
+                  >
+                </dt>
+                <dd class="font-medium tabular-nums">
+                  {{ formatMoney(summary.withdrawalsTotal) }}
+                </dd>
+              </div>
+              <div
+                v-if="summary.openingCorrectionsOut > 0"
+                class="flex flex-wrap justify-between gap-2"
+              >
+                <dt class="text-muted">Correction d’ouverture (retrait)</dt>
+                <dd class="font-medium tabular-nums">
+                  {{ formatMoney(summary.openingCorrectionsOut) }}
+                </dd>
+              </div>
+              <div class="flex flex-wrap justify-between gap-2">
+                <dt class="text-muted">Remboursements</dt>
+                <dd class="font-medium tabular-nums">
+                  {{ formatMoney(summary.refundsTotal) }}
+                </dd>
+              </div>
+            </dl>
+          </div>
+        </div>
+
+        <div class="rounded-xl border border-line bg-surface p-4 shadow-card">
+          <div class="flex flex-wrap items-baseline justify-between gap-2">
+            <span class="text-base font-semibold">Espèces attendues dans le tiroir</span>
+            <strong
+              v-if="summary.openSessionsCount > 0"
+              class="text-2xl font-bold tabular-nums"
+              data-montant="attendu-tiroir-jour"
+              >{{ formatMoney(summary.expectedInOpenDrawers) }}</strong
+            >
+            <span v-else class="text-sm text-muted">Aucune session ouverte</span>
+          </div>
+          <p class="mt-1 text-sm text-muted">
+            <template v-if="summary.openSessionsCount > 0">
+              Somme des espèces attendues dans {{ summary.openSessionsCount }} session{{
+                summary.openSessionsCount > 1 ? 's' : ''
+              }}
+              ouverte{{ summary.openSessionsCount > 1 ? 's' : '' }} (fond + entrées espèces −
+              sorties espèces). Mobile Money, virements et chèques ne sont pas dans le tiroir.
+            </template>
+            <template v-else-if="report.sessions.length > 0">
+              Toutes les sessions de ce jour sont clôturées : consultez le détail par session
+              ci-dessous.
+            </template>
+            <template v-else>
+              Ouvrez une session de caisse pour suivre les espèces du tiroir.
+            </template>
+          </p>
+        </div>
+      </section>
 
       <section aria-labelledby="titre-encaissements" class="space-y-3">
         <h2 id="titre-encaissements" class="text-lg font-semibold">Encaissements nets par mode</h2>

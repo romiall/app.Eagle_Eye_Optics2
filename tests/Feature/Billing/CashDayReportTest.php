@@ -2,7 +2,9 @@
 
 namespace Tests\Feature\Billing;
 
+use App\Domain\Shared\Ulid;
 use Carbon\CarbonImmutable;
+use Illuminate\Support\Facades\DB;
 use Tests\Support\BillingFixtures;
 use Tests\Support\MigratedDatabase;
 use Tests\TestCase;
@@ -123,5 +125,83 @@ final class CashDayReportTest extends TestCase
 
         config(['eeo.enabled_modules' => ['stock']]);
         $this->read('/api/v1/reports/cash-day', $this->manager)->assertNotFound();
+    }
+
+    public function test_movements_summary_separe_entrees_et_sorties_hors_vente(): void
+    {
+        $session = $this->dayOfSales();
+        $categoryId = Ulid::generate();
+        DB::table('expense_categories')->insert([
+            'id' => $categoryId,
+            'clinic_id' => $this->clinicId,
+            'code' => 'FOURN',
+            'name' => 'Fournitures fictives',
+            'active' => 1,
+            'created_by' => $this->manager->id,
+            'created_at' => '2026-10-22 08:00:00',
+            'updated_at' => '2026-10-22 08:00:00',
+        ]);
+        DB::table('cash_movements')->insert([
+            [
+                'id' => Ulid::generate(),
+                'clinic_id' => $this->clinicId,
+                'cash_session_id' => $session,
+                'movement_kind' => 'DEPOSIT',
+                'method' => 'CASH',
+                'signed_amount' => 5000,
+                'expense_category_id' => null,
+                'reason' => 'Appoint monnaie',
+                'reference' => null,
+                'approval_id' => null,
+                'occurred_at' => '2026-10-22 09:00:00',
+                'created_by' => $this->manager->id,
+                'created_at' => '2026-10-22 09:00:00',
+            ],
+            [
+                'id' => Ulid::generate(),
+                'clinic_id' => $this->clinicId,
+                'cash_session_id' => $session,
+                'movement_kind' => 'WITHDRAWAL',
+                'method' => 'CASH',
+                'signed_amount' => -2000,
+                'expense_category_id' => null,
+                'reason' => 'Versement coffre',
+                'reference' => null,
+                'approval_id' => null,
+                'occurred_at' => '2026-10-22 09:10:00',
+                'created_by' => $this->manager->id,
+                'created_at' => '2026-10-22 09:10:00',
+            ],
+            [
+                'id' => Ulid::generate(),
+                'clinic_id' => $this->clinicId,
+                'cash_session_id' => $session,
+                'movement_kind' => 'EXPENSE',
+                'method' => 'CASH',
+                'signed_amount' => -3000,
+                'expense_category_id' => $categoryId,
+                'reason' => 'Papier thermique',
+                'reference' => null,
+                'approval_id' => null,
+                'occurred_at' => '2026-10-22 09:20:00',
+                'created_by' => $this->cashier->id,
+                'created_at' => '2026-10-22 09:20:00',
+            ],
+        ]);
+
+        $response = $this->read('/api/v1/reports/cash-day?date=2026-10-22', $this->manager)->assertOk();
+        $this->assertMatchesContract($response, 'schemas/resources/billing.json#/$defs/CashDayReportResponse');
+        $response->assertJsonPath('data.movements_summary', [
+            'deposits_total' => 5000,
+            'deposits_count' => 1,
+            'withdrawals_total' => 2000,
+            'withdrawals_count' => 1,
+            'expenses_total' => 3000,
+            'expenses_count' => 1,
+            'expenses_cash_total' => 3000,
+            'expenses_other_total' => 0,
+            'opening_corrections_in' => 0,
+            'opening_corrections_out' => 0,
+        ]);
     }
 }

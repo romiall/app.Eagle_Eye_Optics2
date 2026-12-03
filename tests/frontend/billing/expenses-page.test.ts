@@ -324,23 +324,23 @@ describe('caisse enrichie (Expenses.vue dans CashSessionPage)', () => {
     const { root, unmount } = await openApp(CASH_PAGE)
     await vi.waitFor(() => expect(textOf(root)).toContain('Apport monnaie'))
 
-    expect(textOf(root)).toContain('Entrées motivées')
-    expect(textOf(root)).toContain('Sorties motivées')
+    expect(textOf(root)).toContain('Entrées d’espèces hors vente')
+    expect(textOf(root)).toContain('Sorties d’espèces hors vente')
     expect(textOf(root)).toContain('Dépenses au tiroir')
 
     // Dépense directe par la caissière sans motif ni approbation préalable.
     await typeInto(root, 'mouvement-montant', '4 000')
     await selectInto(root, 'mouvement-categorie', CATEGORY_ID)
-    await click(buttonByName(root, 'Enregistrer la dépense'))
+    await click(buttonByName(root, 'Enregistrer une dépense depuis le tiroir'))
 
     expect(callsTo(api, 'POST', /^\/api\/v1\/cash-movements$/)).toHaveLength(1)
     expect(textOf(root)).toContain('Sans motif précisé')
     expect(textOf(root)).toContain('Directe (sans approbation)')
 
-    // Basculer sur Sortie motivée exige le motif + demande d'autorisation à la gérante.
-    await click(buttonByName(root, 'Sortie motivée'))
+    // Basculer sur Sortie d’espèces hors vente exige le motif + demande d'autorisation à la gérante.
+    await click(buttonByName(root, 'Sortie d’espèces hors vente'))
     await typeInto(root, 'mouvement-montant', '5 000')
-    await click(buttonByName(root, 'Demander l’autorisation'))
+    await click(buttonByName(root, 'Demander l’autorisation d’une sortie d’espèces hors vente'))
     expect(textOf(root)).toContain('Indiquez le motif')
     expect(forbiddenWordsIn(root)).toEqual([])
 

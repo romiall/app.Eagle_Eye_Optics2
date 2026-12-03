@@ -277,10 +277,10 @@ export function cashMovementSubject(
 /** Libellé d'une nature de mouvement de caisse. */
 export const CASH_MOVEMENT_LABELS: Readonly<Record<CashMovementSubject['movement_kind'], string>> =
   {
-    DEPOSIT: 'Dépôt (entrée d’espèces)',
-    WITHDRAWAL: 'Retrait (versement, coffre)',
-    EXPENSE: 'Dépense payée en espèces',
-    OPENING_CORRECTION: 'Correction de l’ouverture',
+    DEPOSIT: 'Entrée d’espèces hors vente',
+    WITHDRAWAL: 'Sortie d’espèces hors vente',
+    EXPENSE: 'Dépense',
+    OPENING_CORRECTION: 'Correction d’ouverture',
   }
 
 /**

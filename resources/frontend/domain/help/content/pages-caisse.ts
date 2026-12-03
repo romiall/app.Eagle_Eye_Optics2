@@ -11,22 +11,33 @@ export const PAGES_CAISSE: readonly PageHelp[] = [
     module: 'sales',
     anyPermission: ['cash.own_session'],
     purpose:
-      'C’est ici que la journée de caisse commence et se termine : ouvrez la caisse avec le fond de caisse, notez les dépenses et mouvements d’espèces, puis clôturez avec le montant compté dans le tiroir. On n’encaisse en espèces que dans une session ouverte.',
+      'C’est ici que la journée de caisse commence et se termine : ouvrez la caisse avec le fond de caisse, lisez séparément les « Entrées » et les « Sorties », notez les dépenses et les mouvements d’espèces hors vente, puis clôturez avec le montant compté dans le tiroir. On n’encaisse en espèces que dans une session ouverte.',
     actions: [
       {
         label: 'Ouvrir la caisse',
         effect:
-          'Ouvre votre session avec le fond de caisse saisi, puis affiche la session ouverte et ses espèces attendues.',
+          'Ouvre votre session avec le fond de caisse saisi, puis affiche les blocs « Entrées », « Sorties » et les « Espèces attendues dans le tiroir ».',
       },
       {
-        label: 'Enregistrer la dépense',
+        label: 'Enregistrer une nouvelle vente',
         effect:
-          'Enregistre directement une dépense depuis le tiroir espèces sans approbation préalable (motif et référence facultatifs).',
+          'Ouvre directement l’écran « Nouvelle facture » pour démarrer une vente (étapes 1 à 4).',
+        anyPermission: ['invoice.create', 'exam_fee.collect'],
       },
       {
-        label: 'Enregistrer le mouvement',
+        label: 'Enregistrer une dépense depuis le tiroir',
         effect:
-          'Enregistre une entrée motivée, une sortie motivée ou une correction de l’ouverture (motif obligatoire). Chez la caissière, le bouton s’appelle d’abord « Demander l’autorisation ».',
+          'Enregistre directement une dépense réglée en espèces depuis le tiroir sans approbation préalable (motif et référence facultatifs).',
+      },
+      {
+        label: 'Enregistrer une entrée d’espèces hors vente',
+        effect:
+          'Ajoute au tiroir une entrée d’espèces qui ne provient pas d’une vente (avec motif obligatoire). Chez la caissière, le bouton propose d’abord « Demander l’autorisation d’une entrée d’espèces hors vente ».',
+      },
+      {
+        label: 'Enregistrer une sortie d’espèces hors vente',
+        effect:
+          'Retire du tiroir une sortie d’espèces hors dépense, par exemple un versement au coffre ou en banque (motif obligatoire). Chez la caissière, le bouton propose d’abord « Demander l’autorisation d’une sortie d’espèces hors vente ».',
       },
       {
         label: 'Clôturer la caisse',
@@ -40,12 +51,13 @@ export const PAGES_CAISSE: readonly PageHelp[] = [
       },
       {
         label: 'Caisse du jour',
-        effect: 'Ouvre le résumé des encaissements nets du jour, mode par mode.',
+        effect:
+          'Ouvre le résumé des entrées, sorties et encaissements nets du jour, mode par mode.',
       },
       {
         label: 'Aller aux factures',
         effect:
-          'Ouvre la liste des factures, pour encaisser un règlement en espèces dans votre session.',
+          'Ouvre la liste des factures, pour encaisser un reste à encaisser en espèces dans votre session.',
       },
       {
         label: 'Catégories de dépenses',
@@ -78,7 +90,7 @@ export const PAGES_CAISSE: readonly PageHelp[] = [
         steps: [
           'Ouvrez « Ventes et caisse », puis « Caisse » (ou le raccourci « Caisse » de l’accueil). L’écran annonce « Aucune session de caisse ouverte ».',
           'Comptez le tiroir et saisissez le total dans « Fond de caisse » (0 si le tiroir est vide). Avec plusieurs caisses, choisissez d’abord la vôtre dans « Caisse ».',
-          'Cliquez sur « Ouvrir la caisse ». L’écran affiche « Session ouverte » avec le fond, les espèces encaissées et les « Espèces attendues dans le tiroir ».',
+          'Cliquez sur « Ouvrir la caisse ». L’écran affiche « Session ouverte » avec « Entrées », « Sorties » et les « Espèces attendues dans le tiroir ».',
           'En fin de journée, revenez sur « Caisse », comptez le tiroir et saisissez le total dans « Montant compté dans le tiroir ».',
           'Quittez le champ : l’écran affiche l’écart avec les espèces attendues. S’il n’est pas nul, expliquez-le dans « Motif de l’écart » (obligatoire dans ce cas).',
           'Cliquez sur « Clôturer la caisse », relisez le compté, l’attendu et l’écart dans « Clôturer la session de caisse ? », puis confirmez avec « Clôturer la caisse ».',
@@ -89,18 +101,18 @@ export const PAGES_CAISSE: readonly PageHelp[] = [
       },
       {
         id: 'enregistrer-un-mouvement',
-        title: 'Enregistrer une dépense ou un mouvement d’espèces',
+        title: 'Enregistrer une dépense ou un mouvement d’espèces hors vente',
         steps: [
           'Dans une session ouverte, descendez à « Dépenses et mouvements de caisse », puis au formulaire « Enregistrer un mouvement au tiroir ».',
-          'Choisissez le type d’opération : « Dépense (tiroir) », « Entrée motivée », « Sortie motivée » ou « Correction d’ouverture ».',
+          'Choisissez le type d’opération : « Dépense (tiroir) », « Entrée d’espèces hors vente », « Sortie d’espèces hors vente » ou « Correction d’ouverture ».',
           'Saisissez le « Montant (FCFA) », toujours positif. Pour une dépense, choisissez la « Catégorie de la dépense » ; pour une correction, le « Sens de la correction ».',
-          'Motif : facultatif pour une dépense (3 caractères minimum si précisé) ; obligatoire pour une entrée motivée, une sortie motivée ou une correction. Ajoutez si vous l’avez la « Référence du justificatif (facultatif) ».',
-          'Pour une dépense au tiroir : caissière comme gérante cliquent directement sur « Enregistrer la dépense » sans approbation préalable.',
-          'Pour une entrée ou sortie motivée : la gérante enregistre directement ; la caissière clique d’abord sur « Demander l’autorisation », puis sur « Enregistrer le mouvement » une fois accordée.',
+          'Motif : facultatif pour une dépense (3 caractères minimum si précisé) ; obligatoire pour une entrée d’espèces hors vente, une sortie d’espèces hors vente ou une correction d’ouverture. Ajoutez si vous l’avez la « Référence du justificatif (facultatif) ».',
+          'Pour une dépense au tiroir : caissière comme gérante cliquent directement sur « Enregistrer une dépense depuis le tiroir » sans approbation préalable.',
+          'Pour une entrée ou sortie d’espèces hors vente : la gérante enregistre directement ; la caissière clique d’abord sur « Demander l’autorisation d’une entrée d’espèces hors vente » ou « Demander l’autorisation d’une sortie d’espèces hors vente », puis enregistre l’opération une fois l’accord donné.',
           'Si l’écran demande « Confirmer votre mot de passe », saisissez-le puis cliquez sur « Confirmer et reprendre » : votre saisie est conservée.',
         ],
         result:
-          'Un message vert confirme l’opération. Elle apparaît dans le tableau (Heure, Nature, Motif, Autorisation, Montant) et les espèces disponibles du tiroir changent.',
+          'Un message vert confirme l’opération. Elle apparaît dans le tableau (Heure, Nature, Motif, Autorisation, Montant), dans le « Journal chronologique de la caisse » et les espèces attendues dans le tiroir sont mises à jour.',
       },
       {
         id: 'cloturer-une-autre-session-et-revoir-un-ecart',
@@ -151,7 +163,7 @@ export const PAGES_CAISSE: readonly PageHelp[] = [
     ],
     tips: [
       'Ouvrez la caisse avant le premier encaissement en espèces de la journée : sinon la facture affiche « Caisse non ouverte » et bloque l’encaissement en espèces. Les autres modes ne dépendent pas de la caisse.',
-      'La « Correction de l’ouverture » sert quand le fond saisi à l’ouverture était faux : elle ajuste les espèces attendues sans être une vraie sortie d’argent.',
+      'La « Correction d’ouverture » sert quand le fond saisi à l’ouverture était faux : elle ajuste les espèces attendues sans être une vraie sortie d’argent.',
       'Si l’écran montre déjà une « Session ouverte » que vous n’avez pas ouverte aujourd’hui, par exemple celle de la veille, clôturez-la d’abord : comptez le tiroir, puis « Clôturer la caisse ». La gérante peut aussi la clôturer à votre place.',
       'Ouverture, clôture et mouvements ne sont enregistrés que lorsque le serveur répond. Si l’écran affiche « Enregistrement non confirmé », cliquez sur « Réessayer l’ouverture » ou « Réessayer la clôture » : la même opération est renvoyée, jamais deux fois.',
       'Le relevé en PDF n’est pas une pièce numérotée : il est refait à chaque demande. Tant que les mentions réelles du cabinet ne sont pas validées à la mise en service, il porte « DOCUMENT DE TEST ».',
@@ -370,7 +382,7 @@ export const PAGES_CAISSE: readonly PageHelp[] = [
     module: 'sales',
     anyPermission: ['finance.global.read', 'cash.own_session'],
     purpose:
-      'Voyez ce qui a été encaissé un jour donné, mode par mode, net des contre-écritures et des remboursements. La gérante lit tout le cabinet ; la caissière lit ses seuls encaissements et ses sessions, avec le relevé de chaque session en PDF.',
+      'Lisez séparément les « Entrées », les « Sorties », les « Espèces attendues dans le tiroir » et les « Encaissements nets par mode » d’un jour donné. La gérante lit tout le cabinet ; la caissière lit ses seuls encaissements et ses sessions.',
     actions: [
       {
         label: 'Afficher',
@@ -379,6 +391,11 @@ export const PAGES_CAISSE: readonly PageHelp[] = [
       {
         label: 'Aujourd’hui',
         effect: 'Remet le jour en cours et relit les chiffres du serveur.',
+      },
+      {
+        label: 'Voir le journal de caisse',
+        effect:
+          'Déplie le journal chronologique d’une session avec les filtres « Entrées » et « Sorties ».',
       },
       {
         label: 'Relevé (PDF)',
@@ -398,15 +415,16 @@ export const PAGES_CAISSE: readonly PageHelp[] = [
     tasks: [
       {
         id: 'lire-les-encaissements',
-        title: 'Lire les encaissements d’un jour',
+        title: 'Lire les entrées, sorties et encaissements d’un jour',
         steps: [
           'Ouvrez « Ventes et caisse », puis « Caisse du jour ». Sur l’accueil, la tuile « Encaissé net » y mène par « Voir la caisse du jour ».',
           'Le jour affiché est aujourd’hui. Pour un autre jour, saisissez-le dans « Jour » (JJ/MM/AAAA ou 8 chiffres, par exemple 15102026), puis cliquez sur « Afficher ».',
+          'Lisez en haut « Entrées, sorties et espèces attendues » : le bloc « Entrées » (ventes encaissées + entrées d’espèces hors vente), le bloc « Sorties » (dépenses + sorties d’espèces hors vente + remboursements) et « Espèces attendues dans le tiroir ».',
           'Sous « Encaissements nets par mode », lisez une carte par mode : le net, le nombre d’encaissements, puis les contre-écritures et remboursements retranchés.',
           'Comparez ensuite « Espèces (tiroir) », « Autres modes (rapprochés à part) » et « Total net encaissé ».',
         ],
         result:
-          'Vous connaissez le total net encaissé du jour et la part en espèces, celle du tiroir.',
+          'Vous savez combien est entré et sorti dans la journée, par quel mode, d’où vient l’argent et ce qui est attendu dans le tiroir.',
       },
       {
         id: 'lire-les-ventes-du-jour',

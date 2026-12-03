@@ -26,9 +26,9 @@ export const EXPENSE_METHODS: readonly PaymentsMethod[] = PAYMENT_METHODS
 
 export const MOVEMENT_KIND_LABELS: Readonly<Record<CashMovementKind, string>> = {
   EXPENSE: 'Dépense',
-  WITHDRAWAL: 'Sortie de caisse (coffre / banque)',
-  DEPOSIT: 'Entrée d’espèces en caisse',
-  OPENING_CORRECTION: 'Correction de l’ouverture',
+  WITHDRAWAL: 'Sortie d’espèces hors vente',
+  DEPOSIT: 'Entrée d’espèces hors vente',
+  OPENING_CORRECTION: 'Correction d’ouverture',
 }
 
 export const MOVEMENT_REASON_MIN = 3

@@ -1,4 +1,4 @@
-import type { Invoice, IssueInvoicePayload } from '../contracts/generated'
+import type { Invoice, IssueInvoicePayload, PaymentsMethod } from '../contracts/generated'
 
 /**
  * Émission d'une facture par la route directe (B03), EN LIGNE : la charge de `IssueInvoice` sans le
@@ -7,7 +7,16 @@ import type { Invoice, IssueInvoicePayload } from '../contracts/generated'
  * affiché : le serveur le recalcule et refuse l'écart (422, `expected_total`). Le numéro définitif n'est
  * connu qu'après la réponse du serveur ; l'écran ne l'invente jamais.
  */
-export type IssueRequestPayload = Omit<IssueInvoicePayload, 'number'>
+export interface InitialPaymentChoice {
+  amount: number
+  method: PaymentsMethod
+  reference: string | null
+  cash_session_id: string | null
+}
+
+export type IssueRequestPayload = Omit<IssueInvoicePayload, 'number'> & {
+  initial_payment?: InitialPaymentChoice | null
+}
 
 export interface IssueInput {
   invoiceId: string
@@ -17,10 +26,17 @@ export interface IssueInput {
   totalGross: number
   /** Empreinte SHA-256 de ce que l'écran a montré (lignes, prix) : consignée dans l'audit du serveur. */
   catalogSnapshotSha256: string
+  /**
+   * Encaissement choisi au moment de l'émission en ligne (facultatif) :
+   *  - `undefined` : comportement par défaut (100 % en espèces immédiat) ;
+   *  - `null` : émission sans encaissement immédiat (reste à encaisser = total) ;
+   *  - objet : acompte ou solde encaissé dans la même transaction selon le mode choisi.
+   */
+  initialPayment?: InitialPaymentChoice | null
 }
 
 export function buildIssuePayload(input: IssueInput): IssueRequestPayload {
-  return {
+  const payload: IssueRequestPayload = {
     invoice_id: input.invoiceId,
     number_usage_id: input.numberUsageId,
     issued_at: input.issuedAt,
@@ -30,6 +46,10 @@ export function buildIssuePayload(input: IssueInput): IssueRequestPayload {
     reservations: [],
     document_id: input.documentId,
   }
+  if (input.initialPayment !== undefined) {
+    payload.initial_payment = input.initialPayment
+  }
+  return payload
 }
 
 /**

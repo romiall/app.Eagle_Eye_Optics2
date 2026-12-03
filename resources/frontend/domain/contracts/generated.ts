@@ -9041,7 +9041,7 @@ export interface CashSessionMovementsResponse {
 data: CashSessionMovements
 }
 /**
- * Caisse du jour (jour civil du cabinet) : encaissements nets par mode (encaissés − contre-écritures − remboursements), sessions du jour. Portée CLINIC (finance.global.read) : tout le cabinet, factures et avoirs émis du jour, reste à encaisser des factures ouvertes à l'instant de la lecture. Portée OWN (caissière) : ses encaissements et ses sessions seulement ; issued, credited et outstanding à null.
+ * Caisse du jour (jour civil du cabinet) : encaissements nets par mode (encaissés − contre-écritures − remboursements), entrées/sorties hors vente et dépenses du jour, sessions du jour. Portée CLINIC (finance.global.read) : tout le cabinet, factures et avoirs émis du jour, reste à encaisser des factures ouvertes à l'instant de la lecture. Portée OWN (caissière) : ses encaissements, ses mouvements et ses sessions seulement ; issued, credited et outstanding à null.
  */
 export interface CashDayReport {
 date: CivilDate
@@ -9058,6 +9058,21 @@ refunds_amount: MoneyXaf
 net_amount: SignedMoneyXaf
 }[]
 net_total: SignedMoneyXaf
+/**
+ * Entrées et sorties d’espèces hors vente et dépenses du jour civil (mêmes bornes et portée que les encaissements).
+ */
+movements_summary?: {
+deposits_total: MoneyXaf
+deposits_count: number
+withdrawals_total: MoneyXaf
+withdrawals_count: number
+expenses_total: MoneyXaf
+expenses_count: number
+expenses_cash_total: MoneyXaf
+expenses_other_total: MoneyXaf
+opening_corrections_in: MoneyXaf
+opening_corrections_out: MoneyXaf
+}
 /**
  * @minItems 0
  */
@@ -15084,6 +15099,15 @@ device_allocation_id: (Ulid | null)
 quantity: Quantity
 }[]
 document_id: Ulid
+/**
+ * Encaissement choisi au moment de l’émission en ligne (facultatif) : absent = encaissement immédiat de 100 % en espèces ; null ou amount = 0 = émission sans encaissement immédiat (reste à encaisser égal au total) ; amount > 0 = acompte ou solde encaissé dans la même transaction selon le mode choisi.
+ */
+initial_payment?: (null | {
+amount: MoneyXaf
+method: PaymentsMethod
+reference: (string | null)
+cash_session_id: NullableUlid
+})
 }
 export interface OpenCashSessionPayload {
 cash_session_id: Ulid

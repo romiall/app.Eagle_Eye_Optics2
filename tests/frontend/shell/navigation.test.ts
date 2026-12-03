@@ -56,6 +56,7 @@ describe('navigation de la coquille (fichier 04)', () => {
       'Patients',
       'Consultations',
       'Agenda',
+      'Vente',
       'Ventes et caisse',
       'Dépenses',
       'Stock',
@@ -68,11 +69,12 @@ describe('navigation de la coquille (fichier 04)', () => {
     ])
   })
 
-  it('propose sur téléphone les raccourcis Aujourd’hui, Patients et Agenda, le reste sous « Plus »', () => {
+  it('propose sur téléphone les raccourcis Aujourd’hui, Patients, Agenda et Vente, le reste sous « Plus »', () => {
     expect(APP_MODULES.filter((module) => module.mobileShortcut).map((m) => m.label)).toEqual([
       'Aujourd’hui',
       'Patients',
       'Agenda',
+      'Vente',
     ])
   })
 
@@ -104,6 +106,8 @@ describe('navigation de la coquille (fichier 04)', () => {
       'consultations:C01',
       // Agenda interne (S01, en ligne).
       'agenda:S01',
+      // Raccourci direct « Vente » vers la création d'une vente (B02).
+      'sale:B02',
       // Ventes et caisse (B02 à B05, en ligne) : caisse, factures, encaissements, catalogue.
       'sales:B02',
       // Entrée Dépenses visible pour gérante et caissière dans le menu principal (L1D05).
@@ -132,6 +136,7 @@ describe('navigation de la coquille (fichier 04)', () => {
       'Patients',
       'Consultations',
       'Agenda',
+      'Vente',
       'Ventes et caisse',
       'Dépenses',
       'Stock',
@@ -320,5 +325,35 @@ describe('mise en service progressive : un module livré reste caché tant qu’
     expect(
       visibleModules(['clinical.read', 'clinical.write'], ALL_MODULES).map((m) => m.id),
     ).not.toContain('expenses')
+  })
+
+  it('« Vente » apparaît en tête du groupe argent pour les droits de vente, jamais sans droit ou module fermé', () => {
+    const sale = APP_MODULES.find((entry) => entry.id === 'sale')
+    expect(sale?.label).toBe('Vente')
+    expect(sale?.path).toBe('/ventes/factures/nouvelle')
+    expect(sale?.mobileShortcut).toBe(true)
+
+    for (const permission of ['invoice.create', 'exam_fee.collect', 'payment.collect']) {
+      const visible = visibleModules([permission], ['sales'])
+      expect(
+        visible.map((m) => m.id),
+        permission,
+      ).toContain('sale')
+      // Module « sales » fermé : jamais visible.
+      expect(visibleModules([permission], ['patients']).map((m) => m.id)).not.toContain('sale')
+    }
+    const moneyOrder = visibleModules(
+      ['invoice.create', 'invoice.read', 'cash.own_session'],
+      ['sales'],
+    ).map((m) => m.id)
+    expect(moneyOrder).toEqual(['sale', 'sales', 'expenses'])
+    expect(
+      visibleModules(['patient.read', 'visit.register', 'agenda.write'], ALL_MODULES).map(
+        (m) => m.id,
+      ),
+    ).not.toContain('sale')
+    expect(
+      visibleModules(['clinical.read', 'clinical.write'], ALL_MODULES).map((m) => m.id),
+    ).not.toContain('sale')
   })
 })

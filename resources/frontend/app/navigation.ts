@@ -31,7 +31,7 @@ export function moduleOf(entry: NavigationEntry): string {
 
 /** Module de la navigation principale, dans l'ordre du fichier 04. */
 export interface AppModule extends NavigationEntry {
-  /** Raccourci de la barre du téléphone (Aujourd'hui, Patients, Agenda ; le reste sous « Plus »). */
+  /** Raccourci de la barre du téléphone (Aujourd’hui, Patients, Agenda, Vente ; le reste sous « Plus »). */
   mobileShortcut: boolean
 }
 
@@ -75,6 +75,16 @@ export const APP_MODULES: readonly AppModule[] = [
     permissions: ['agenda.read'],
     // Agenda interne (S01, en ligne) : vues jour et semaine, prise de rendez-vous, patients à rappeler (S02).
     deliveredBy: 'S01',
+    delivered: true,
+    mobileShortcut: true,
+  },
+  {
+    id: 'sale',
+    label: 'Vente',
+    path: '/ventes/factures/nouvelle',
+    module: 'sales',
+    permissions: ['invoice.create', 'exam_fee.collect', 'payment.collect'],
+    deliveredBy: 'B02',
     delivered: true,
     mobileShortcut: true,
   },

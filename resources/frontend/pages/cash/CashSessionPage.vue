@@ -15,7 +15,11 @@
 import { computed, ref, shallowRef, watch } from 'vue'
 
 import { clinicTimeZone, formatInstantFr } from '@/app/clinicTime'
-import { getCurrentCashSession, listCashRegisters } from '@/app/services/billing'
+import {
+  getCashSessionReport,
+  getCurrentCashSession,
+  listCashRegisters,
+} from '@/app/services/billing'
 import type { MutationOutcome } from '@/app/services/mutations'
 import type { ReadOutcome } from '@/app/services/reads'
 import { useMutation } from '@/app/services/useMutation'
@@ -40,10 +44,17 @@ import {
   VARIANCE_REASON_MAX_LENGTH,
   varianceDescription,
 } from '@/domain/billing/cash'
-import type { CashRegister, CashSession, CashSessionResponse } from '@/domain/contracts/generated'
+import { sessionCashSummary } from '@/domain/billing/cashReport'
+import type {
+  CashRegister,
+  CashSession,
+  CashSessionReport,
+  CashSessionResponse,
+} from '@/domain/contracts/generated'
 import { currentInstant } from '@/domain/patients/visits'
 import { formatMoney } from '@/domain/values/money'
 import { salesFailureView } from '@/pages/sales/failureView'
+import { paymentMethodLabel } from '@/pages/sales/format'
 import SalesReadMessage from '@/pages/sales/SalesReadMessage.vue'
 import { useServerRead } from '@/pages/today/useServerRead'
 
@@ -84,20 +95,42 @@ const closeMutation = useMutation()
 
 const registers = computed(() => read.data.value?.registers ?? [])
 const session = computed(() => read.data.value?.session ?? null)
+const sessionReport = shallowRef<CashSessionReport | null>(null)
+const summary = computed(() =>
+  sessionReport.value === null ? null : sessionCashSummary(sessionReport.value),
+)
 const localDrawerDelta = ref(0)
 const adjustedAvailable = computed(() =>
   Math.max(0, (session.value?.theoretical_cash ?? 0) + localDrawerDelta.value),
 )
 const ready = computed(() => read.data.value !== null)
 const isManager = computed(() => canOnScreen('cash.manage'))
+const canSell = computed(() => canOnScreen('invoice.create') || canOnScreen('exam_fee.collect'))
 
 async function refreshLocalDelta(): Promise<void> {
   localDrawerDelta.value = await loadLocalDrawerDelta(session.value?.id ?? null)
 }
 
+async function refreshSessionReport(): Promise<void> {
+  const id = session.value?.id ?? null
+  if (id === null) {
+    sessionReport.value = null
+    return
+  }
+  try {
+    const response = await getCashSessionReport(id)
+    if (session.value?.id === id) sessionReport.value = response.data
+  } catch {
+    // Le résumé de base de la session reste affiché même si le détail n'a pas pu être lu.
+  }
+}
+
 watch(
-  () => session.value?.id,
-  () => void refreshLocalDelta(),
+  () => `${session.value?.id ?? ''}:${journalVersion.value}`,
+  () => {
+    void refreshLocalDelta()
+    void refreshSessionReport()
+  },
   { immediate: true },
 )
 
@@ -502,42 +535,128 @@ async function retryClose(): Promise<void> {
     </template>
 
     <template v-if="session">
-      <section aria-labelledby="titre-session" class="space-y-3">
-        <h2 id="titre-session" class="text-lg font-semibold">
-          Session ouverte : {{ registerName }}
-        </h2>
-        <dl
-          class="grid gap-x-6 gap-y-3 rounded-xl border border-line bg-surface shadow-card p-4 sm:grid-cols-2"
-        >
-          <div>
-            <dt class="text-sm text-muted">Ouverte le</dt>
-            <dd>{{ formatInstantFr(session.opened_at) }}</dd>
+      <section aria-labelledby="titre-session" class="space-y-4">
+        <div class="flex flex-wrap items-baseline justify-between gap-2">
+          <h2 id="titre-session" class="text-lg font-semibold">
+            Session ouverte : {{ registerName }}
+          </h2>
+          <p class="text-sm text-muted">
+            Ouverte le {{ formatInstantFr(session.opened_at) }} · Fond de caisse :
+            <strong class="tabular-nums text-ink">{{ formatMoney(session.opening_amount) }}</strong>
+          </p>
+        </div>
+
+        <div class="grid gap-4 sm:grid-cols-2">
+          <div class="space-y-3 rounded-xl border border-line bg-surface p-4 shadow-card">
+            <div
+              class="flex flex-wrap items-baseline justify-between gap-2 border-b border-line pb-2"
+            >
+              <h3 class="text-base font-semibold text-ink">Entrées</h3>
+              <strong
+                class="text-xl font-bold tabular-nums text-accent"
+                data-montant="entrees-especes"
+                >+
+                {{
+                  formatMoney(summary ? summary.cashEntriesTotal : session.collected_cash)
+                }}</strong
+              >
+            </div>
+            <dl class="space-y-2 text-sm">
+              <div class="flex flex-wrap justify-between gap-2">
+                <dt class="text-muted">Ventes encaissées en espèces</dt>
+                <dd class="font-medium tabular-nums">
+                  {{ formatMoney(summary ? summary.salesCashNet : session.collected_cash) }}
+                </dd>
+              </div>
+              <div class="flex flex-wrap justify-between gap-2">
+                <dt class="text-muted">Entrées d’espèces hors vente (avec motif)</dt>
+                <dd class="font-medium tabular-nums">
+                  {{ formatMoney(summary ? summary.nonSaleCashIn : 0) }}
+                </dd>
+              </div>
+            </dl>
+            <div
+              v-if="sessionReport && sessionReport.other_methods.length > 0"
+              class="space-y-1 border-t border-line pt-2 text-sm"
+            >
+              <p class="font-medium text-ink">Ventes encaissées hors tiroir (autres modes)</p>
+              <dl class="space-y-1">
+                <div
+                  v-for="other in sessionReport.other_methods"
+                  :key="other.method"
+                  class="flex flex-wrap justify-between gap-2"
+                >
+                  <dt class="text-muted">
+                    {{ paymentMethodLabel(other.method) }} ({{ other.count }})
+                  </dt>
+                  <dd class="font-medium tabular-nums">{{ formatMoney(other.amount) }}</dd>
+                </div>
+              </dl>
+            </div>
           </div>
-          <div>
-            <dt class="text-sm text-muted">Fond de caisse</dt>
-            <dd class="tabular-nums">{{ formatMoney(session.opening_amount) }}</dd>
+
+          <div class="space-y-3 rounded-xl border border-line bg-surface p-4 shadow-card">
+            <div
+              class="flex flex-wrap items-baseline justify-between gap-2 border-b border-line pb-2"
+            >
+              <h3 class="text-base font-semibold text-ink">Sorties</h3>
+              <strong
+                class="text-xl font-bold tabular-nums text-danger"
+                data-montant="sorties-especes"
+                >−
+                {{ formatMoney(summary ? summary.cashExitsTotal : session.refunded_cash) }}</strong
+              >
+            </div>
+            <dl class="space-y-2 text-sm">
+              <div class="flex flex-wrap justify-between gap-2">
+                <dt class="text-muted">Dépenses au tiroir</dt>
+                <dd class="font-medium tabular-nums">
+                  {{ formatMoney(summary ? summary.expensesCash : 0) }}
+                </dd>
+              </div>
+              <div class="flex flex-wrap justify-between gap-2">
+                <dt class="text-muted">Sorties d’espèces hors vente</dt>
+                <dd class="font-medium tabular-nums">
+                  {{ formatMoney(summary ? summary.withdrawalsCash : 0) }}
+                </dd>
+              </div>
+              <div
+                v-if="summary && summary.openingCorrectionsOut > 0"
+                class="flex flex-wrap justify-between gap-2"
+              >
+                <dt class="text-muted">Correction d’ouverture (retrait)</dt>
+                <dd class="font-medium tabular-nums">
+                  {{ formatMoney(summary.openingCorrectionsOut) }}
+                </dd>
+              </div>
+              <div class="flex flex-wrap justify-between gap-2">
+                <dt class="text-muted">Remboursements en espèces</dt>
+                <dd class="font-medium tabular-nums">
+                  {{ formatMoney(summary ? summary.cashRefunded : session.refunded_cash) }}
+                </dd>
+              </div>
+            </dl>
           </div>
-          <div>
-            <dt class="text-sm text-muted">Espèces encaissées</dt>
-            <dd class="tabular-nums">{{ formatMoney(session.collected_cash) }}</dd>
-          </div>
-          <div>
-            <dt class="text-sm text-muted">Remboursements en espèces</dt>
-            <dd class="tabular-nums">{{ formatMoney(session.refunded_cash) }}</dd>
-          </div>
-          <div class="sm:col-span-2">
-            <dt class="text-base font-semibold">Espèces attendues dans le tiroir</dt>
-            <dd class="text-2xl font-bold tabular-nums" data-montant="attendu">
+        </div>
+
+        <div class="rounded-xl border border-line bg-surface p-4 shadow-card">
+          <div class="flex flex-wrap items-baseline justify-between gap-2">
+            <span class="text-base font-semibold">Espèces attendues dans le tiroir</span>
+            <strong class="text-2xl font-bold tabular-nums" data-montant="attendu">
               {{ formatMoney(session.theoretical_cash) }}
-            </dd>
+            </strong>
           </div>
-        </dl>
-        <p class="text-sm text-muted">
-          Projection du serveur à la lecture : fond + espèces encaissées − remboursements en espèces
-          ± dépenses et mouvements autorisés. Mobile money, virements et chèques ne sont pas dans le
-          tiroir.
-        </p>
+          <p class="mt-1 text-sm text-muted">
+            Calcul du serveur : fond de caisse ({{ formatMoney(session.opening_amount) }}) + entrées
+            espèces − sorties espèces. Mobile Money, virements et chèques ne sont pas dans le
+            tiroir.
+          </p>
+        </div>
+
         <div class="flex flex-wrap gap-3">
+          <LinkButton v-if="canSell" :to="{ name: 'facture-nouvelle' }" variant="primary"
+            >Enregistrer une nouvelle vente</LinkButton
+          >
           <LinkButton :to="{ name: 'factures' }" variant="secondary">Aller aux factures</LinkButton>
           <LinkButton :to="{ name: 'caisse-du-jour' }" variant="secondary"
             >Caisse du jour</LinkButton

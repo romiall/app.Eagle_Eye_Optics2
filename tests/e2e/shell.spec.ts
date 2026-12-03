@@ -78,6 +78,7 @@ test.describe('coquille de l’application (F09)', () => {
       'Patients',
       'Consultations',
       'Agenda',
+      'Vente',
       'Ventes et caisse',
       'Dépenses',
       'Stock',

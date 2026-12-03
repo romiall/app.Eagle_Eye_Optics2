@@ -116,7 +116,7 @@ describe('mouvements de caisse hors vente (L1D05)', () => {
       (method) => method,
     )
     expect(lines).toEqual([
-      { label: 'Opération', value: 'Dépense payée en espèces' },
+      { label: 'Opération', value: 'Dépense' },
       { label: 'Montant sorti du tiroir', value: '5000 FCFA' },
     ])
     expect(movementsTotal([{ signed_amount: -5000 }, { signed_amount: 2000 }])).toBe(-3000)

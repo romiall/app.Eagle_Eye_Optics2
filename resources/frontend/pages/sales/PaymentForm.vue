@@ -366,6 +366,10 @@ defineExpose({ reset })
     @submit.prevent="submit"
   >
     <h2 id="titre-encaisser" class="text-lg font-semibold">Encaisser</h2>
+    <p class="text-sm text-muted">
+      Indiquez combien le patient règle maintenant et par quel mode (espèces, Mobile Money,
+      virement, chèque). Un encaissement partiel laisse un reste à encaisser visible sur la facture.
+    </p>
     <p class="text-base">
       Reste à encaisser :
       <strong class="tabular-nums" data-montant="reste-formulaire">{{

@@ -160,10 +160,10 @@ final class CashPresenter
     }
 
     /**
-     * « Caisse du jour » (`CashDayReport`) : encaissements nets par mode, sessions du jour, et pour la gérante
-     * seulement, factures émises, avoirs émis et reste à encaisser (null pour la portée `OWN`).
+     * « Caisse du jour » (`CashDayReport`) : encaissements nets par mode, mouvements hors vente du jour, sessions du
+     * jour, et pour la gérante seulement, factures émises, avoirs émis et reste à encaisser (null pour la portée `OWN`).
      *
-     * @param  array{scope: string, sessions: list<stdClass>, collections: list<array{method: string, payments_count: int, payments_amount: int, reversals_amount: int, refunds_amount: int, net_amount: int}>, net_total: int, issued: ?array{count: int, total_gross: int}, credited: ?array{count: int, amount_gross: int}, outstanding: ?array{invoices_count: int, amount_due: int, refundable_credit: int}}  $report
+     * @param  array{scope: string, sessions: list<stdClass>, collections: list<array{method: string, payments_count: int, payments_amount: int, reversals_amount: int, refunds_amount: int, net_amount: int}>, net_total: int, movements_summary: array{deposits_total: int, deposits_count: int, withdrawals_total: int, withdrawals_count: int, expenses_total: int, expenses_count: int, expenses_cash_total: int, expenses_other_total: int, opening_corrections_in: int, opening_corrections_out: int}, issued: ?array{count: int, total_gross: int}, credited: ?array{count: int, amount_gross: int}, outstanding: ?array{invoices_count: int, amount_due: int, refundable_credit: int}}  $report
      * @return array<string, mixed>
      */
     public static function day(string $date, array $report, CarbonImmutable $generatedAt): array
@@ -173,6 +173,7 @@ final class CashPresenter
             'scope' => $report['scope'],
             'collections' => $report['collections'],
             'net_total' => $report['net_total'],
+            'movements_summary' => $report['movements_summary'],
             'sessions' => array_map(self::entry(...), $report['sessions']),
             'issued' => $report['issued'],
             'credited' => $report['credited'],

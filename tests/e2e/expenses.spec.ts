@@ -121,16 +121,18 @@ test.describe('dépenses et caisse enrichie sur la vraie application', () => {
     }
     await page.locator('#mouvement-montant').fill('2 000')
     await page.locator('#mouvement-categorie').selectOption({ label: 'Fournitures E2E' })
-    await page.getByRole('button', { name: 'Enregistrer la dépense' }).click()
+    await page.getByRole('button', { name: 'Enregistrer une dépense depuis le tiroir' }).click()
     await expect(main).toContainText('Dépense enregistrée depuis le tiroir')
     await expect(main).toContainText('Dépenses au tiroir')
     await expect(main).toContainText('Journal chronologique de la caisse')
     await expect(main).toContainText('−2 000 FCFA')
 
-    // Entrée ou sortie motivée : motif obligatoire avant demande d'autorisation.
-    await page.getByRole('button', { name: 'Sortie motivée' }).click()
+    // Entrée ou sortie d’espèces hors vente : motif obligatoire avant demande d'autorisation.
+    await page.getByRole('button', { name: 'Sortie d’espèces hors vente' }).click()
     await page.locator('#mouvement-montant').fill('1 000')
-    await page.getByRole('button', { name: 'Demander l’autorisation' }).click()
+    await page
+      .getByRole('button', { name: 'Demander l’autorisation d’une sortie d’espèces hors vente' })
+      .click()
     await expect(main).toContainText('Indiquez le motif')
 
     const text = (await main.innerText()).toLowerCase()

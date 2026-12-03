@@ -9,6 +9,7 @@ const ICONS: Readonly<Record<string, string>> = {
   patients: 'patients',
   consultations: 'consultations',
   agenda: 'agenda',
+  sale: 'file-plus',
   sales: 'sales',
   expenses: 'cash',
   stock: 'stock',

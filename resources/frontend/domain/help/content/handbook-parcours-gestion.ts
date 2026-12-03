@@ -630,19 +630,19 @@ export const TOPICS_PARCOURS_GESTION: readonly HandbookTopic[] = [
       },
       {
         kind: 'steps',
-        title: 'Noter une dépense ou un mouvement d’espèces',
+        title: 'Noter une dépense ou un mouvement d’espèces hors vente',
         items: [
-          'Sous la session ouverte, dans « Dépenses et mouvements de caisse », choisissez la « Nature » : une dépense (première de la liste), « Retrait (versement, coffre) », « Dépôt (entrée d’espèces) » ou « Correction de l’ouverture ».',
-          'Saisissez le « Montant (FCFA) » et le « Motif ». Pour une dépense, choisissez aussi la « Catégorie de la dépense ».',
+          'Sous la session ouverte, dans « Dépenses et mouvements de caisse », choisissez le type d’opération : « Dépense (tiroir) », « Entrée d’espèces hors vente », « Sortie d’espèces hors vente » ou « Correction d’ouverture ».',
+          'Saisissez le « Montant (FCFA) ». Pour une dépense, choisissez la « Catégorie de la dépense » ; pour une entrée ou sortie hors vente ou une correction, le motif est obligatoire.',
           'Si vous l’avez, saisissez la « Référence du justificatif (facultatif) » : numéro du bon, de la facture du fournisseur ou du bordereau.',
-          'Caissière : cliquez sur « Demander l’autorisation » et envoyez la demande. Après l’accord de la gérante, cliquez sur « Enregistrer le mouvement », avec le même montant.',
-          'Gérante : cliquez directement sur « Enregistrer le mouvement ».',
+          'Pour une dépense au tiroir : cliquez directement sur « Enregistrer une dépense depuis le tiroir ».',
+          'Pour une entrée ou sortie d’espèces hors vente : la gérante clique directement sur « Enregistrer une entrée d’espèces hors vente » ou « Enregistrer une sortie d’espèces hors vente » ; la caissière demande d’abord l’autorisation, puis enregistre l’opération une fois accordée.',
         ],
       },
       {
         kind: 'note',
         tone: 'info',
-        text: 'Un mouvement n’est jamais le paiement d’un patient : ni facture, ni reçu. Une sortie ne peut pas dépasser les espèces attendues. Aucune catégorie ? La gérante les crée dans « Catégories de dépenses ».',
+        text: 'Un mouvement hors vente n’est jamais le paiement d’un patient : ni facture, ni reçu. Une sortie ne peut pas dépasser les espèces attendues. Aucune catégorie ? La gérante les crée dans « Catégories de dépenses ».',
       },
       {
         kind: 'steps',
@@ -671,8 +671,9 @@ export const TOPICS_PARCOURS_GESTION: readonly HandbookTopic[] = [
         items: [
           'Cliquez sur « Caisse du jour » depuis « Caisse », ou sur « Voir la caisse du jour » sous la tuile « Encaissé net » de l’accueil.',
           'Pour un autre jour, choisissez le « Jour » puis cliquez sur « Afficher ». « Aujourd’hui » revient à la date du jour.',
-          'Lisez « Encaissements nets par mode », puis « Espèces (tiroir) », « Autres modes (rapprochés à part) » et « Total net encaissé ».',
-          'Dans « Sessions de caisse du jour », cliquez sur « Relevé (PDF) » pour imprimer le relevé d’une session.',
+          'Lisez les deux blocs « Entrées » (ventes encaissées + entrées d’espèces hors vente) et « Sorties » (dépenses + sorties d’espèces hors vente + remboursements), puis les « Espèces attendues dans le tiroir ».',
+          'Descendez à « Encaissements nets par mode », puis comparez « Espèces (tiroir) », « Autres modes (rapprochés à part) » et « Total net encaissé ».',
+          'Dans « Sessions de caisse du jour », cliquez sur « Voir le journal de caisse » ou « Relevé (PDF) » pour contrôler le détail d’une session.',
         ],
       },
       {

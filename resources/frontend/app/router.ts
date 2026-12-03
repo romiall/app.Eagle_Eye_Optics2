@@ -381,7 +381,7 @@ export function createEeoRouter(history: RouterHistory = createWebHistory()): Ro
         // Brouillon et émission sur le poste : `CreateInvoiceDraft`, `UpdateDraft` et `IssueInvoice` s'enregistrent sur le poste.
         meta: {
           title: 'Nouvelle facture',
-          permissions: ['invoice.create', 'exam_fee.collect'],
+          permissions: ['invoice.create', 'exam_fee.collect', 'payment.collect'],
           module: 'sales',
           offlineCapable: true,
         },

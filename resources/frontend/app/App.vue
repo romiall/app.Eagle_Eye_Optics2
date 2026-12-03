@@ -92,15 +92,23 @@ const canQuickSearch = computed(
 /**
  * Indique si la route courante appartient à cette rubrique du menu (y compris toutes ses
  * sous-pages : fiche patient, factures, réceptions, paramètres du personnel…). Distingue
- * « Dépenses » (`/ventes/depenses`) de « Ventes et caisse » (`/ventes`).
+ * « Vente » (`/ventes/factures/nouvelle`) et « Dépenses » (`/ventes/depenses`) de
+ * « Ventes et caisse » (`/ventes`).
  */
 function isModuleActive(module: AppModule): boolean {
   const currentPath = route.path
+  if (module.id === 'sale') {
+    return currentPath === '/ventes/factures/nouvelle'
+  }
   if (module.id === 'expenses') {
     return currentPath === '/ventes/depenses' || currentPath.startsWith('/ventes/depenses/')
   }
   if (module.id === 'sales') {
-    if (currentPath === '/ventes/depenses' || currentPath.startsWith('/ventes/depenses/')) {
+    if (
+      currentPath === '/ventes/factures/nouvelle' ||
+      currentPath === '/ventes/depenses' ||
+      currentPath.startsWith('/ventes/depenses/')
+    ) {
       return false
     }
     return (
@@ -259,7 +267,7 @@ const linkClass =
   'flex min-h-11 items-center gap-3 rounded-lg px-3 py-2 text-base font-medium text-ink transition-colors hover:bg-primary-soft aria-[current=page]:bg-primary-soft aria-[current=page]:font-semibold aria-[current=page]:text-primary aria-[current=page]:shadow-[inset_3px_0_0_var(--color-gold)]'
 /** Entrée de la barre du téléphone : icône au-dessus du libellé, filet doré en haut pour l'active. */
 const barLinkClass =
-  'flex min-h-14 min-w-16 flex-col items-center justify-center gap-0.5 rounded-lg px-2 py-1 text-xs font-medium text-ink transition-colors hover:bg-primary-soft aria-[current=page]:bg-primary-soft aria-[current=page]:font-semibold aria-[current=page]:text-primary aria-[current=page]:shadow-[inset_0_3px_0_var(--color-gold)]'
+  'flex min-h-14 min-w-12 flex-col items-center justify-center gap-0.5 whitespace-nowrap rounded-lg px-1 py-1 text-xs font-medium text-ink transition-colors hover:bg-primary-soft aria-[current=page]:bg-primary-soft aria-[current=page]:font-semibold aria-[current=page]:text-primary aria-[current=page]:shadow-[inset_0_3px_0_var(--color-gold)]'
 
 /** Initiales du compte connecté (pastille décorative à côté du nom). */
 const initials = computed(() =>
@@ -445,7 +453,7 @@ const initials = computed(() =>
       aria-label="Raccourcis"
       class="fixed inset-x-0 bottom-0 z-40 border-t border-line bg-surface shadow-raised md:hidden"
     >
-      <ul class="flex justify-around gap-1 px-2 py-1">
+      <ul class="flex justify-around gap-0.5 px-1 py-1">
         <li v-for="module in shortcuts" :key="module.id">
           <RouterLink
             :to="module.path"

@@ -64,7 +64,7 @@ describe('routes et navigation des ventes', () => {
       // Rapprochements par canal (L1D06) : la gérante seule.
       rapprochement: ['sales', ['finance.reconcile']],
       factures: ['sales', ['invoice.read']],
-      'facture-nouvelle': ['sales', ['invoice.create', 'exam_fee.collect']],
+      'facture-nouvelle': ['sales', ['invoice.create', 'exam_fee.collect', 'payment.collect']],
       facture: ['sales', ['invoice.read']],
       // Devis (L1D07) : lecture invoice.read, établissement invoice.create.
       devis: ['sales', ['invoice.read']],
@@ -80,8 +80,9 @@ describe('routes et navigation des ventes', () => {
     expect(router.resolve('/ventes/factures/abc').name).toBe('introuvable')
   })
 
-  it('« Ventes et caisse » apparaît pour la caisse quand le module est ouvert, jamais sinon', () => {
+  it('« Vente » et « Ventes et caisse » apparaissent pour la caisse quand le module est ouvert, jamais sinon', () => {
     expect(visibleModules(CASHIER, ['sales'], APP_MODULES).map((entry) => entry.id)).toEqual([
+      'sale',
       'sales',
       'expenses',
     ])

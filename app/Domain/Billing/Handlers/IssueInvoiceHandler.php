@@ -43,6 +43,7 @@ use App\Domain\Shared\Ulid;
 use App\Domain\Shared\ValueObjects\FixedDecimal;
 use App\Domain\Shared\ValueObjects\Instant;
 use App\Domain\Shared\ValueObjects\Quantity;
+use App\Domain\Shared\ValueObjects\Text;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\DB;
 use LogicException;
@@ -138,6 +139,45 @@ final class IssueInvoiceHandler implements CommandHandler
         } catch (RuleViolation $violation) {
             $errors->addViolation('', $violation);
         }
+        $hasExplicitInitialPayment = ! $sync && array_key_exists('initial_payment', $payload);
+        $initialAmount = 0;
+        $initialMethod = PaymentRules::CASH;
+        $initialReference = null;
+        $requestedCashSessionId = null;
+
+        if ($hasExplicitInitialPayment) {
+            $spec = $payload['initial_payment'];
+            if (is_array($spec)) {
+                $initialAmount = (int) ($spec['amount'] ?? 0);
+                $initialMethod = is_string($spec['method'] ?? null) ? $spec['method'] : PaymentRules::CASH;
+                $requestedCashSessionId = is_string($spec['cash_session_id'] ?? null) ? $spec['cash_session_id'] : null;
+                if ($initialAmount > 0) {
+                    if (! in_array($initialMethod, PaymentRules::METHODS, true)) {
+                        $errors->add('initial_payment.method', 'Mode de règlement inconnu.');
+                    }
+                    try {
+                        $initialReference = Text::optional(
+                            is_string($spec['reference'] ?? null) ? $spec['reference'] : null,
+                            180,
+                            'initial_payment.reference',
+                        );
+                    } catch (RuleViolation $violation) {
+                        $errors->addViolation('', $violation);
+                    }
+                    if ($initialReference === null && PaymentRules::referenceRequired($initialMethod, self::referenceRequiredMethods())) {
+                        $errors->add('initial_payment.reference', 'La référence est obligatoire pour ce mode de règlement (numéro de transaction, de virement).');
+                    }
+                    if ($initialMethod !== PaymentRules::CASH && $requestedCashSessionId !== null) {
+                        $errors->add('initial_payment.cash_session_id', 'Seuls les encaissements en espèces appartiennent à une session de caisse.');
+                    }
+                    if ($initialAmount > (int) ($payload['total_gross'] ?? 0)) {
+                        $errors->add('initial_payment.amount', 'Le montant encaissé ne peut pas dépasser le total de la facture.');
+                    }
+                }
+            }
+        } elseif (! $sync && (int) ($payload['total_gross'] ?? 0) > 0) {
+            $initialAmount = (int) ($payload['total_gross'] ?? 0);
+        }
         $errors->throwIfAny();
 
         // Lecture préalable sans verrou pour vérifier l'existence de la facture et connaître son patient avant le rang 40.
@@ -146,18 +186,32 @@ final class IssueInvoiceHandler implements CommandHandler
             throw BusinessError::notFound('Facture introuvable dans ce cabinet.');
         }
 
-        $autoCollect = ! $sync && (int) ($payload['total_gross'] ?? 0) > 0;
+        $autoCollect = ! $sync && $initialAmount > 0;
+        if ($autoCollect && $hasExplicitInitialPayment && $context->user !== null && ! $context->user->can('payment.collect') && ! $context->user->can('exam_fee.collect')) {
+            throw BusinessError::forbidden('Ce compte ne peut pas enregistrer d\'encaissement à l\'émission.');
+        }
         $sessionCandidate = null;
         if ($autoCollect) {
             if ($idempotencyId === null || $context->actorId === null) {
-                throw new LogicException('L\'encaissement automatique à l\'émission exige une clé d\'idempotence et un auteur identifié.');
+                throw new LogicException('L\'encaissement à l\'émission exige une clé d\'idempotence et un auteur identifié.');
             }
-            $sessionCandidate = CashSessions::resolveOpenForCollection($context->clinicId, $context->actorId, $pieceAt->format('Y-m-d H:i:s.u'));
-            if ($sessionCandidate === null) {
-                throw BusinessError::stateRefused(
-                    'Ouvrez une session de caisse avant d\'émettre une facture : toute facture émise encaisse immédiatement 100 % en espèces.',
-                    'CASH_SESSION_REQUIRED',
-                );
+            if ($initialMethod === PaymentRules::CASH) {
+                if ($requestedCashSessionId !== null) {
+                    $sessionCandidate = DB::table('cash_sessions')
+                        ->where('clinic_id', $context->clinicId)
+                        ->where('id', $requestedCashSessionId)
+                        ->whereNull('closed_at')
+                        ->where('opened_at', '<=', $pieceAt->format('Y-m-d H:i:s.u'))
+                        ->first();
+                } else {
+                    $sessionCandidate = CashSessions::resolveOpenForCollection($context->clinicId, $context->actorId, $pieceAt->format('Y-m-d H:i:s.u'));
+                }
+                if ($sessionCandidate === null) {
+                    throw BusinessError::stateRefused(
+                        'Ouvrez une session de caisse avant d\'encaisser en espèces à l\'émission (ou choisissez un autre mode de règlement ou un encaissement ultérieur).',
+                        'CASH_SESSION_REQUIRED',
+                    );
+                }
             }
         }
 
@@ -338,7 +392,8 @@ final class IssueInvoiceHandler implements CommandHandler
 
         $collectedPayment = null;
         $extraChanges = [];
-        if ($receiptNumber !== null && $total > 0) {
+        if ($receiptNumber !== null) {
+            $cashSessionId = $cashSession !== null ? (string) $cashSession->id : null;
             $paymentId = Ulid::generate();
             $receiptId = Ulid::generate();
             $receiptUsageId = Ulid::generate();
@@ -361,10 +416,10 @@ final class IssueInvoiceHandler implements CommandHandler
                 $receiptId,
                 $receiptUsageId,
                 $receiptDocumentId,
-                $total,
-                PaymentRules::CASH,
-                null,
-                (string) $cashSession->id,
+                $initialAmount,
+                $initialMethod,
+                $initialReference,
+                $cashSessionId,
                 $receiptNumber,
                 $effective,
                 $pieceAt,
@@ -379,15 +434,15 @@ final class IssueInvoiceHandler implements CommandHandler
             }
             $auditEntries[] = new AuditEntry('payment.confirmed', 'payments', $paymentId, null, [
                 'invoice_id' => $invoiceId,
-                'amount' => $total,
-                'method' => PaymentRules::CASH,
+                'amount' => $initialAmount,
+                'method' => $initialMethod,
                 'receipt_number' => $receiptNumber['rendered'],
                 'ledger_version_before' => 1,
                 'ledger_version_after' => $ledger->ledgerVersion,
                 'balance_after' => $ledger->signedBalance(),
-                'cash_session_id' => (string) $cashSession->id,
+                'cash_session_id' => $cashSessionId,
                 'receipt_kind' => PaymentRules::receiptKind($ledger->signedBalance()),
-                'auto_collected_on_issue' => true,
+                'auto_collected_on_issue' => ! $hasExplicitInitialPayment,
             ]);
             $collectedPayment = [
                 'payment_id' => $paymentId,
@@ -418,9 +473,9 @@ final class IssueInvoiceHandler implements CommandHandler
                 'invoice_id' => $invoiceId,
                 'receipt_id' => $collectedPayment['receipt_id'],
                 'receipt_number' => $collectedPayment['receipt_number'],
-                'amount' => $total,
+                'amount' => $initialAmount,
                 'currency' => (string) $invoice->currency,
-                'method' => PaymentRules::CASH,
+                'method' => $initialMethod,
                 'effective_at' => $collectedPayment['effective'],
             ]);
         }
@@ -505,6 +560,19 @@ final class IssueInvoiceHandler implements CommandHandler
         $errors->throwIfAny();
 
         return $planned;
+    }
+
+    /**
+     * @return list<string>
+     */
+    private static function referenceRequiredMethods(): array
+    {
+        $configured = config('eeo.billing.payment_reference_required', PaymentRules::DEFAULT_REFERENCE_REQUIRED);
+        if (! is_array($configured)) {
+            return PaymentRules::DEFAULT_REFERENCE_REQUIRED;
+        }
+
+        return array_values(array_filter($configured, static fn (mixed $item): bool => is_string($item)));
     }
 
     /**

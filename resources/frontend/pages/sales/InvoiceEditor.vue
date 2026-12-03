@@ -41,7 +41,10 @@ import ConfirmDialog from '@/components/feedback/ConfirmDialog.vue'
 import ErrorSummary, { type FieldErrorItem } from '@/components/feedback/ErrorSummary.vue'
 import SaveStatus from '@/components/feedback/SaveStatus.vue'
 import StateMessage from '@/components/feedback/StateMessage.vue'
+import MoneyField from '@/components/form/MoneyField.vue'
+import SelectField from '@/components/form/SelectField.vue'
 import TextAreaField from '@/components/form/TextAreaField.vue'
+import TextField from '@/components/form/TextField.vue'
 import PatientIdentityHeader, {
   type HeaderPatient,
 } from '@/components/patients/PatientIdentityHeader.vue'
@@ -62,8 +65,19 @@ import {
   serverLineError,
   validateDraftLines,
 } from '@/domain/billing/draft'
-import { buildIssuePayload, heldByDevice, issueBlockers } from '@/domain/billing/issueInvoice'
-import { buildPaymentPayload } from '@/domain/billing/payment'
+import {
+  buildIssuePayload,
+  heldByDevice,
+  type InitialPaymentChoice,
+  issueBlockers,
+} from '@/domain/billing/issueInvoice'
+import {
+  buildPaymentPayload,
+  isPaymentMethod,
+  PAYMENT_METHODS,
+  REFERENCE_MAX_LENGTH,
+  referenceRequired,
+} from '@/domain/billing/payment'
 import { draftLineRightsSubject } from '@/domain/approvals/approvals'
 import type {
   Approval,
@@ -71,6 +85,7 @@ import type {
   DraftLineRightsSubject,
   Invoice,
   InvoiceResponse,
+  PaymentsMethod,
 } from '@/domain/contracts/generated'
 import { currentInstant } from '@/domain/patients/visits'
 import { formatMoney } from '@/domain/values/money'
@@ -80,6 +95,8 @@ import CatalogPicker from './CatalogPicker.vue'
 import DraftLineCard from './DraftLineCard.vue'
 import { salesFailureView } from './failureView'
 import { setPendingIssue, setSalesFlash, takePendingIssue } from './flash'
+import { paymentMethodLabel } from './format'
+import SaleStepsBar from './SaleStepsBar.vue'
 import { useSalesSettings } from './useSalesSettings'
 
 const props = withDefaults(
@@ -586,6 +603,60 @@ const confirmingIssue = ref(false)
 let issueRequestedAt: string | null = null
 const issueNotice = ref<string | null>(null)
 
+const ISSUE_METHOD_OPTIONS = PAYMENT_METHODS.map((value) => ({
+  value,
+  label: paymentMethodLabel(value),
+}))
+const issueAmount = ref<number | null>(null)
+const issueMethodValue = ref<string | null>('CASH')
+const issueReference = ref('')
+const issueAmountField = ref<{ commit: () => boolean } | null>(null)
+const issuePaymentErrors = ref<{
+  amount?: string
+  method?: string
+  reference?: string
+  cashSession?: string
+}>({})
+
+const referenceMethods = computed(() => salesSettings.value?.payment_reference_required ?? null)
+const issueMethod = computed<PaymentsMethod | null>(() =>
+  isPaymentMethod(issueMethodValue.value) ? issueMethodValue.value : null,
+)
+const issueReferenceNeeded = computed(
+  () =>
+    (issueAmount.value ?? 0) > 0 && referenceRequired(issueMethod.value, referenceMethods.value),
+)
+const remainingAfterIssue = computed(() => {
+  const total = totals.value.total ?? 0
+  const amount = issueAmount.value ?? 0
+  return Math.max(0, total - Math.max(0, amount))
+})
+const issueCashBlocked = computed(
+  () =>
+    (issueAmount.value ?? 0) > 0 &&
+    issueMethod.value === 'CASH' &&
+    openCashSessionState.value === 'missing',
+)
+
+function setIssueAmount(value: number): void {
+  issueAmount.value = value
+  delete issuePaymentErrors.value.amount
+  if (value === 0) {
+    delete issuePaymentErrors.value.cashSession
+    delete issuePaymentErrors.value.reference
+  }
+}
+
+watch(issueMethodValue, () => {
+  delete issuePaymentErrors.value.method
+  delete issuePaymentErrors.value.reference
+  delete issuePaymentErrors.value.cashSession
+})
+
+watch(issueReference, () => {
+  delete issuePaymentErrors.value.reference
+})
+
 const held = computed(() => baseline.value !== null && heldByDevice(baseline.value))
 const showCashWarning = computed(
   () =>
@@ -623,6 +694,10 @@ async function requestIssue(): Promise<void> {
     await summaryBox.value?.focus()
     return
   }
+  issueAmount.value = totals.value.total ?? 0
+  issueMethodValue.value = 'CASH'
+  issueReference.value = ''
+  issuePaymentErrors.value = {}
   issueCashHelper.value?.reset()
   confirmingIssue.value = true
 }
@@ -652,6 +727,7 @@ async function saveAndRequestIssue(): Promise<void> {
 
 function closeIssueConfirm(): void {
   confirmingIssue.value = false
+  issuePaymentErrors.value = {}
   issueCashHelper.value?.reset()
 }
 
@@ -662,16 +738,27 @@ async function afterIssue(result: MutationOutcome): Promise<void> {
       const invoice = (result.result as InvoiceResponse).data
       savedLines.value = lines.value.map((line) => ({ ...line }))
       const confirmed = invoice.payments.filter((payment) => payment.status === 'CONFIRMED')
-      const lastReceipt = confirmed[confirmed.length - 1]?.receipt_number ?? null
+      const last = confirmed[confirmed.length - 1] ?? null
+      const lastReceipt = last?.receipt_number ?? null
+      const methodPhrase =
+        last === null || last.method === 'CASH'
+          ? 'en espèces'
+          : `par ${paymentMethodLabel(last.method)}`
       if (invoice.number === null) {
         setSalesFlash('Facture émise.')
-      } else if (
-        invoice.balance.balance_due === 0 &&
-        confirmed.length > 0 &&
-        invoice.balance.paid_net > 0
-      ) {
+      } else if (confirmed.length > 0 && invoice.balance.paid_net > 0) {
+        if (invoice.balance.balance_due === 0) {
+          setSalesFlash(
+            `Facture émise : numéro ${invoice.number}. Encaissement immédiat : ${formatMoney(invoice.balance.paid_net)} ${methodPhrase}${lastReceipt !== null ? ` (reçu ${lastReceipt})` : ''}.`,
+          )
+        } else {
+          setSalesFlash(
+            `Facture émise : numéro ${invoice.number}. Encaissé : ${formatMoney(invoice.balance.paid_net)} ${methodPhrase}${lastReceipt !== null ? ` (reçu ${lastReceipt})` : ''}. Reste à encaisser : ${formatMoney(invoice.balance.balance_due)}.`,
+          )
+        }
+      } else if (invoice.balance.balance_due > 0) {
         setSalesFlash(
-          `Facture émise : numéro ${invoice.number}. Encaissement immédiat : ${formatMoney(invoice.balance.paid_net)} en espèces${lastReceipt !== null ? ` (reçu ${lastReceipt})` : ''}.`,
+          `Facture émise : numéro ${invoice.number}. Reste à encaisser : ${formatMoney(invoice.balance.balance_due)}.`,
         )
       } else {
         setSalesFlash(`Facture émise : numéro ${invoice.number}.`)
@@ -691,18 +778,21 @@ async function afterIssue(result: MutationOutcome): Promise<void> {
         return
       }
       savedLines.value = lines.value.map((line) => ({ ...line }))
+      const chosenAmount = Math.min(invoice.total_gross, issueAmount.value ?? invoice.total_gross)
+      const chosenMethod = issueMethod.value ?? 'CASH'
+      const trimmedRef = issueReference.value.trim()
       let autoCollectedOffline = false
-      if (resolvedCashSessionId.value !== null && invoice.total_gross > 0) {
+      if (chosenAmount > 0 && (chosenMethod !== 'CASH' || resolvedCashSessionId.value !== null)) {
         const paymentResult = await autoPaymentMutation.submit({
           name: 'RegisterPayment',
           path: { id: invoice.id },
           payload: buildPaymentPayload({
             invoiceId: invoice.id,
-            amount: invoice.total_gross,
-            method: 'CASH',
-            reference: null,
+            amount: chosenAmount,
+            method: chosenMethod,
+            reference: trimmedRef === '' ? null : trimmedRef,
             effectiveAt: invoice.issued_at ?? currentInstant(),
-            cashSessionId: resolvedCashSessionId.value,
+            cashSessionId: chosenMethod === 'CASH' ? resolvedCashSessionId.value : null,
             effects: {
               paymentId: autoPaymentMutation.effectId('payment_id'),
               receiptId: autoPaymentMutation.effectId('receipt_id'),
@@ -715,11 +805,15 @@ async function afterIssue(result: MutationOutcome): Promise<void> {
         autoCollectedOffline =
           paymentResult.kind === 'saved-local' || paymentResult.kind === 'synced'
       }
+      const offlineMethodPhrase =
+        chosenMethod === 'CASH' ? 'en espèces' : `par ${paymentMethodLabel(chosenMethod)}`
       setSalesFlash(
         invoice.number === null
           ? 'Facture émise sur ce poste, en attente de synchronisation.'
           : autoCollectedOffline
-            ? `Facture émise sur ce poste : numéro ${invoice.number}, encaissée 100 % en espèces, en attente de synchronisation.`
+            ? chosenAmount === invoice.total_gross
+              ? `Facture émise sur ce poste : numéro ${invoice.number}, encaissée 100 % ${offlineMethodPhrase}, en attente de synchronisation.`
+              : `Facture émise sur ce poste : numéro ${invoice.number}, encaissé ${formatMoney(chosenAmount)} ${offlineMethodPhrase}, reste à encaisser ${formatMoney(invoice.total_gross - chosenAmount)}, en attente de synchronisation.`
             : `Facture émise sur ce poste : numéro ${invoice.number}, en attente de synchronisation.`,
       )
       emit('issued', invoice, true)
@@ -779,6 +873,59 @@ async function confirmIssue(): Promise<void> {
   const base = baseline.value
   const total = totals.value.total
   if (issuing.value || base === null || total === null) return
+
+  let initialPayment: InitialPaymentChoice | null | undefined = undefined
+  if (!props.local && total > 0) {
+    const errors: {
+      amount?: string
+      method?: string
+      reference?: string
+      cashSession?: string
+    } = {}
+    const committed = issueAmountField.value ? issueAmountField.value.commit() : true
+    const chosenAmount = issueAmount.value
+    if (!committed || chosenAmount === null) {
+      errors.amount = 'Saisissez un montant entier en FCFA (0 pour encaisser plus tard).'
+    } else if (chosenAmount < 0) {
+      errors.amount = 'Le montant encaissé ne peut pas être négatif.'
+    } else if (chosenAmount > total) {
+      errors.amount = 'Le montant encaissé ne peut pas dépasser le total de la facture.'
+    }
+
+    const chosenMethod = issueMethod.value
+    const trimmedRef = issueReference.value.trim()
+    if (chosenAmount !== null && chosenAmount > 0) {
+      if (chosenMethod === null) {
+        errors.method = 'Choisissez le mode de règlement.'
+      } else {
+        if (trimmedRef.length > REFERENCE_MAX_LENGTH) {
+          errors.reference = `La référence compte au plus ${REFERENCE_MAX_LENGTH} caractères.`
+        } else if (trimmedRef === '' && referenceRequired(chosenMethod, referenceMethods.value)) {
+          errors.reference =
+            'La référence est obligatoire pour ce mode de règlement (numéro de transaction ou de virement).'
+        }
+      }
+    }
+
+    issuePaymentErrors.value = errors
+    if (Object.keys(errors).length > 0) return
+
+    if (chosenAmount === 0) {
+      initialPayment = null
+    } else if (
+      chosenAmount !== null &&
+      chosenMethod !== null &&
+      !(chosenAmount === total && chosenMethod === 'CASH' && trimmedRef === '')
+    ) {
+      initialPayment = {
+        amount: chosenAmount,
+        method: chosenMethod,
+        reference: trimmedRef === '' ? null : trimmedRef,
+        cash_session_id: chosenMethod === 'CASH' ? resolvedCashSessionId.value : null,
+      }
+    }
+  }
+
   issueRequestedAt ??= currentInstant()
   let fingerprint: string
   try {
@@ -802,6 +949,7 @@ async function confirmIssue(): Promise<void> {
         issuedAt: issueRequestedAt,
         totalGross: total,
         catalogSnapshotSha256: fingerprint,
+        ...(initialPayment !== undefined ? { initialPayment } : {}),
       }),
       expectedVersion: base.draft_version,
     }),
@@ -890,6 +1038,8 @@ const saveStatus = computed(() => {
 
 <template>
   <div class="space-y-6">
+    <SaleStepsBar v-if="baseline !== null" :current="confirmingIssue ? 3 : 2" />
+
     <PatientIdentityHeader v-if="props.patient" :patient="props.patient" />
     <StateMessage v-else state="offline" title="Identité du patient non lue">
       La fiche du patient n’a pas pu être lue : la facture reste rattachée à son dossier, sans
@@ -912,10 +1062,11 @@ const saveStatus = computed(() => {
     <StateMessage
       v-if="showCashWarning"
       state="conflict"
-      title="Session de caisse requise pour émettre"
+      title="Session de caisse fermée pour les espèces"
     >
-      Toute facture émise encaisse immédiatement 100 % en espèces. Ouvrez une session de caisse
-      avant d’émettre.
+      Aucune session de caisse n’est ouverte : ouvrez la caisse pour encaisser en espèces dès
+      l’émission. Un encaissement par Mobile Money, virement, chèque ou à 0 FCFA (reste à encaisser
+      plus tard) reste possible sans session ouverte.
       <template #action>
         <LinkButton :to="{ name: 'caisse' }" variant="secondary">Ouvrir la caisse</LinkButton>
       </template>
@@ -1015,7 +1166,13 @@ const saveStatus = computed(() => {
     </StateMessage>
 
     <form novalidate aria-labelledby="titre-lignes" class="space-y-4" @submit.prevent="save">
-      <h2 id="titre-lignes" class="text-lg font-semibold">Lignes de la facture</h2>
+      <div>
+        <h2 id="titre-lignes" class="text-lg font-semibold">2. Quoi : articles et prestations</h2>
+        <p class="mt-1 text-sm text-muted">
+          Ajoutez des articles du catalogue (stockés ou hors stock), vérifiez la quantité et le
+          prix, puis émettez la facture pour choisir l’encaissement et obtenir le reçu.
+        </p>
+      </div>
 
       <ul v-if="lines.length > 0" class="space-y-3">
         <DraftLineCard
@@ -1034,7 +1191,7 @@ const saveStatus = computed(() => {
         />
       </ul>
       <StateMessage v-else state="empty" title="Aucune ligne">
-        Ajoutez un article du catalogue pour commencer la facture.
+        Ajoutez un article du catalogue pour commencer la vente.
       </StateMessage>
 
       <CatalogPicker :control-id="CATALOG_ID" :disabled="busy" @pick="addItem" />
@@ -1060,9 +1217,9 @@ const saveStatus = computed(() => {
           <span aria-hidden="true">⚠ </span>{{ totals.totalError }}
         </p>
         <p class="mt-1 text-sm text-muted">
-          Montants toutes taxes comprises, calculés par les règles partagées avec le serveur, qui
-          les recalcule. La taxe comprise est ventilée par le serveur selon les règles fiscales
-          validées.
+          Montants entiers en FCFA, toutes taxes comprises, recalculés par le serveur. À l’étape
+          suivante (« Émettre la facture »), vous indiquez le montant encaissé maintenant (total,
+          acompte ou 0 FCFA) et le mode de règlement pour obtenir le reçu.
         </p>
       </div>
 
@@ -1138,17 +1295,89 @@ const saveStatus = computed(() => {
       <p class="mt-2">
         <strong>La facture émise ne pourra plus être modifiée.</strong> Elle reçoit un numéro
         définitif (attribué par le serveur ; sur un poste préparé sans connexion, pris dans la plage
-        de ce poste et jamais renuméroté), le stock des articles stockés est réservé et en ligne
-        l’encaissement de 100 % en espèces est enregistré immédiatement en caisse ; une erreur se
+        de ce poste et jamais renuméroté) et réserve le stock des articles stockés ; une erreur se
         corrigera par un avoir ou une contre-écriture.
       </p>
-      <div v-if="!showCashWarning && (totals.total ?? 0) > 0" class="mt-4">
-        <CashChangeHelper
-          ref="issueCashHelper"
-          :due="totals.total ?? 0"
-          control-id="emission-especes-remises"
+      <div
+        v-if="confirmingIssue && !props.local && (totals.total ?? 0) > 0"
+        class="mt-4 space-y-3 rounded-lg border border-line bg-canvas p-3"
+      >
+        <p class="text-sm font-semibold text-ink">
+          3. Combien encaisser maintenant et par quel mode ?
+        </p>
+        <MoneyField
+          ref="issueAmountField"
+          v-model="issueAmount"
+          label="Montant encaissé maintenant"
+          control-id="emission-montant-encaisse"
+          hint="Montant entier en FCFA : totalité, acompte, ou 0 pour encaisser plus tard."
+          :error="issuePaymentErrors.amount ?? null"
           :disabled="issuing"
         />
+        <div class="flex flex-wrap gap-2">
+          <AppButton
+            variant="secondary"
+            :disabled="issuing"
+            @click="setIssueAmount(totals.total ?? 0)"
+            >Tout encaisser ({{ formatMoney(totals.total ?? 0) }})</AppButton
+          >
+          <AppButton variant="secondary" :disabled="issuing" @click="setIssueAmount(0)"
+            >Encaisser plus tard (0 FCFA)</AppButton
+          >
+        </div>
+        <p class="text-sm font-medium text-ink" aria-live="polite">
+          Reste à encaisser après cette vente :
+          <strong class="tabular-nums" data-montant="reste-apres-emission">{{
+            formatMoney(remainingAfterIssue)
+          }}</strong>
+        </p>
+
+        <template v-if="(issueAmount ?? 0) > 0">
+          <SelectField
+            v-model="issueMethodValue"
+            label="Mode de règlement"
+            control-id="emission-mode-reglement"
+            :options="ISSUE_METHOD_OPTIONS"
+            :required="true"
+            :error="issuePaymentErrors.method ?? null"
+            :disabled="issuing"
+          />
+          <TextField
+            v-if="issueMethod !== null && issueMethod !== 'CASH'"
+            v-model="issueReference"
+            label="Référence de transaction"
+            control-id="emission-reference"
+            :required="issueReferenceNeeded"
+            :hint="
+              issueReferenceNeeded
+                ? 'Obligatoire pour ce mode (numéro Mobile Money ou virement).'
+                : 'Facultative pour ce mode.'
+            "
+            :error="issuePaymentErrors.reference ?? null"
+            :maxlength="REFERENCE_MAX_LENGTH"
+            :disabled="issuing"
+          />
+          <StateMessage
+            v-if="issueCashBlocked || issuePaymentErrors.cashSession"
+            state="conflict"
+            title="Session de caisse requise pour les espèces"
+          >
+            {{
+              issuePaymentErrors.cashSession ??
+              'Aucune session de caisse n’est ouverte : ouvrez la caisse, choisissez un autre mode de règlement, ou encaissez 0 FCFA.'
+            }}
+            <template #action>
+              <LinkButton :to="{ name: 'caisse' }" variant="secondary">Ouvrir la caisse</LinkButton>
+            </template>
+          </StateMessage>
+          <CashChangeHelper
+            v-else-if="issueMethod === 'CASH'"
+            ref="issueCashHelper"
+            :due="issueAmount ?? 0"
+            control-id="emission-especes-remises"
+            :disabled="issuing"
+          />
+        </template>
       </div>
     </ConfirmDialog>
 
