@@ -60,9 +60,12 @@ final class FichesImportTest extends TestCase
         $this->legacyItem();
         $this->writeFile();
 
-        $this->artisan('eeo:fiches:import', ['fichier' => $this->file, '--login' => 'gerante.fictive', '--appliquer' => true])->assertSuccessful();
+        $this->artisan('eeo:fiches:import', ['fichier' => $this->file, '--login' => 'gerante.fictive', '--appliquer' => true])
+            ->expectsOutputToContain('aucune règle fiscale exonérée validée')
+            ->assertSuccessful();
 
         $this->assertSame(['ART-A', 'ART-B'], DB::table('catalog_items')->where('active', 1)->orderBy('reference')->pluck('reference')->all());
+        $this->assertSame(0, DB::table('catalog_items')->where('active', 1)->whereNotNull('tax_rule_id')->count(), 'Sans règle validée, aucune taxe n\'est inventée.');
         $this->assertSame(0, (int) DB::table('catalog_items')->where('reference', 'ANCIEN')->value('active'), 'Un article absent des fiches est désactivé, jamais supprimé.');
         $this->assertSame(1000, (int) DB::table('catalog_items')->where('reference', 'ART-A')->value('sale_price'));
         $this->assertSame('NONE', DB::table('catalog_items')->where('reference', 'ART-B')->value('stock_mode'));
@@ -120,15 +123,20 @@ final class FichesImportTest extends TestCase
 
     public function test_un_prix_corrige_dans_les_fiches_met_l_article_a_jour(): void
     {
+        $exempt = $this->exemptRule();
         $this->writeFile();
         $options = ['fichier' => $this->file, '--login' => 'gerante.fictive', '--appliquer' => true, '--etapes' => 'catalogue'];
-        $this->artisan('eeo:fiches:import', $options)->assertSuccessful();
+        $this->artisan('eeo:fiches:import', $options)->expectsOutputToContain('règle fiscale EXO')->assertSuccessful();
+        $this->assertSame([$exempt, $exempt], DB::table('catalog_items')->orderBy('reference')->pluck('tax_rule_id')->all(), 'Un article créé reçoit la règle exonérée validée par la gérante (facturable en production).');
 
+        // Réglage fait ensuite par la gérante à l'écran : une mise à jour venue des fiches ne l'efface pas.
+        DB::table('catalog_items')->where('reference', 'ART-A')->update(['purchase_cost' => 600]);
         $this->writeFile(['catalogue' => [$this->article('ART-A', 'Article fictif A', 1500, 'STOCKED', 5), $this->article('ART-B', 'Article fictif B', 2000, 'NONE')]]);
         $this->artisan('eeo:fiches:import', $options)->assertSuccessful();
 
-        $this->assertSame(1500, (int) DB::table('catalog_items')->where('reference', 'ART-A')->value('sale_price'));
-        $this->assertSame(2, (int) DB::table('catalog_items')->where('reference', 'ART-A')->value('version'));
+        $item = DB::table('catalog_items')->where('reference', 'ART-A')->first();
+        $this->assertNotNull($item);
+        $this->assertSame([1500, 2, 600, $exempt], [(int) $item->sale_price, (int) $item->version, (int) $item->purchase_cost, $item->tax_rule_id]);
     }
 
     public function test_les_categories_de_depenses_sont_creees_une_fois_et_jamais_ecrasees(): void
@@ -224,6 +232,21 @@ final class FichesImportTest extends TestCase
             ],
         ], $overrides);
         file_put_contents($this->file, json_encode($data, JSON_THROW_ON_ERROR));
+    }
+
+    /**
+     * Règle exonérée FICTIVE (0 %), active et validée par la gérante, comme celle que le cabinet a choisie.
+     */
+    private function exemptRule(): string
+    {
+        $id = Ulid::generate();
+        DB::table('tax_rules')->insert([
+            'id' => $id, 'clinic_id' => $this->clinicId, 'code' => 'EXO', 'label' => 'Exonération fictive', 'rate_percent' => '0.0000', 'active' => 1,
+            'validated_by' => DB::table('users')->where('login', 'gerante.fictive')->value('id'), 'validated_at' => '2026-10-20 08:00:00.000000',
+            'legal_note' => 'Fictive', 'version' => 1,
+        ]);
+
+        return $id;
     }
 
     private function legacyItem(): void

@@ -4,6 +4,7 @@ namespace App\Support\Fiches;
 
 use App\Application\Command;
 use App\Application\CommandBus;
+use App\Domain\Billing\Catalog\TaxRegime;
 use App\Domain\Billing\Setup\SalesBootstrap;
 use App\Domain\Patients\Rules\PatientIdentity;
 use App\Domain\Shared\BusinessError;
@@ -23,7 +24,11 @@ use stdClass;
  * mêmes règles, même audit, mêmes numéros que par l'API, au nom du compte de la gérante. Rien n'est écrit sans `$apply` ;
  * la simulation passe par les mêmes validations. Relançable : un article, un stock d'ouverture ou un patient déjà connu
  * (repris auparavant ou saisi à l'écran : même nom et même téléphone) est reconnu et laissé intact (un article dont le
- * prix ou le nom a changé est mis à jour).
+ * prix ou le nom a changé est mis à jour, seuls les champs des fiches changent).
+ *
+ * Règle fiscale d'un article créé : la règle exonérée (0 %) active et validée par la gérante (`TaxRegime::defaultExempt`,
+ * celle qu'une ligne hors catalogue reçoit déjà), car une facture de production refuse une ligne sans règle validée.
+ * Aucune taxe n'est inventée : sans règle exonérée validée, l'article est créé sans règle et la sortie le signale.
  *
  * Les données réelles ne sont jamais dans le dépôt : elles viennent d'un fichier JSON produit hors dépôt par
  * `tools/import/normaliser-fiches.py`.
@@ -86,11 +91,14 @@ final class FichesImporter
 
         $created = $updated = $kept = $retired = $protected = 0;
         $examReference = trim((string) config('eeo.billing.exam_fee_item_reference', ''));
+        $exempt = TaxRegime::defaultExempt($clinicId);
+        $taxLabel = $exempt === null ? 'sans règle fiscale' : 'règle fiscale '.(string) $exempt->code;
         foreach ($wanted as $item) {
             $fields = $this->itemFields($item);
             $current = DB::table('catalog_items')->where('clinic_id', $clinicId)->where('reference', $fields['reference'])->first();
             if ($current === null) {
-                $say("Article à créer : {$fields['reference']} — {$fields['name']} ({$fields['sale_price']} FCFA, {$fields['stock_mode']})");
+                $fields['tax_rule_id'] = $exempt === null ? null : (string) $exempt->id;
+                $say("Article à créer : {$fields['reference']} — {$fields['name']} ({$fields['sale_price']} FCFA, {$fields['stock_mode']}, {$taxLabel})");
                 if ($apply) {
                     $this->dispatch($manager, 'CreateCatalogItem', $fields, null, null, 'fiches-article-'.$fields['reference']);
                 }
@@ -105,9 +113,17 @@ final class FichesImporter
             }
             $say("Article à mettre à jour : {$fields['reference']} — {$fields['name']} ({$fields['sale_price']} FCFA)");
             if ($apply) {
-                $this->dispatch($manager, 'UpdateCatalogItem', $fields, (string) $current->id, (int) $current->version, 'fiches-article-'.$fields['reference']);
+                // Seuls les champs des fiches changent : règle fiscale, coût d'achat, seuils et marque restent ceux du cabinet.
+                $changes = array_intersect_key($fields, array_flip(['name', 'category_code', 'unit_code', 'sale_price', 'stock_mode', 'active']));
+                if ($fields['unit_code'] !== (string) $current->unit_code) {
+                    $changes['quantity_integer_only'] = $fields['quantity_integer_only'];
+                }
+                $this->dispatch($manager, 'UpdateCatalogItem', array_merge($this->currentFields($current), $changes), (string) $current->id, (int) $current->version, 'fiches-article-'.$fields['reference']);
             }
             $updated++;
+        }
+        if ($created > 0 && $exempt === null) {
+            $say('Attention : aucune règle fiscale exonérée validée par la gérante ; les articles créés n\'auront pas de règle fiscale et une facture de production les refusera tant qu\'elle n\'en aura pas choisi une.');
         }
 
         $references = array_map(static fn (array $item): string => (string) $item['reference'], $wanted);
@@ -122,16 +138,7 @@ final class FichesImporter
             }
             $say("Article absent des fiches, à désactiver : {$other->reference} — {$other->name}");
             if ($apply) {
-                $fields = [
-                    'reference' => (string) $other->reference, 'category_code' => (string) $other->category_code, 'name' => (string) $other->name,
-                    'brand' => $other->brand, 'model' => $other->model, 'unit_code' => (string) $other->unit_code,
-                    'quantity_integer_only' => (bool) $other->quantity_integer_only, 'sale_price' => (int) $other->sale_price,
-                    'purchase_cost' => $other->purchase_cost === null ? null : (int) $other->purchase_cost, 'tax_rule_id' => $other->tax_rule_id,
-                    'stock_mode' => (string) $other->stock_mode, 'requires_expiry' => (bool) $other->requires_expiry,
-                    'low_stock_threshold' => $other->low_stock_threshold === null ? null : (string) $other->low_stock_threshold,
-                    'expiry_alert_days' => $other->expiry_alert_days === null ? null : (int) $other->expiry_alert_days,
-                    'active' => false, 'public_visibility' => false,
-                ];
+                $fields = array_merge($this->currentFields($other), ['active' => false, 'public_visibility' => false]);
                 $this->dispatch($manager, 'UpdateCatalogItem', $fields, (string) $other->id, (int) $other->version, 'fiches-retrait-'.$other->reference);
             }
             $retired++;
@@ -389,6 +396,26 @@ final class FichesImporter
             'active' => true,
             'public_visibility' => false,
             '_stocked' => $stocked,
+        ];
+    }
+
+    /**
+     * Champs complets d'un article existant, tels qu'`UpdateCatalogItem` les attend (rien n'est perdu à la mise à jour).
+     *
+     * @return array<string, mixed>
+     */
+    private function currentFields(stdClass $row): array
+    {
+        return [
+            'reference' => (string) $row->reference, 'category_code' => (string) $row->category_code, 'name' => (string) $row->name,
+            'brand' => $row->brand, 'model' => $row->model, 'unit_code' => (string) $row->unit_code,
+            'quantity_integer_only' => (bool) $row->quantity_integer_only, 'sale_price' => (int) $row->sale_price,
+            'purchase_cost' => $row->purchase_cost === null ? null : (int) $row->purchase_cost,
+            'tax_rule_id' => $row->tax_rule_id === null ? null : (string) $row->tax_rule_id,
+            'stock_mode' => (string) $row->stock_mode, 'requires_expiry' => (bool) $row->requires_expiry,
+            'low_stock_threshold' => $row->low_stock_threshold === null ? null : (string) $row->low_stock_threshold,
+            'expiry_alert_days' => $row->expiry_alert_days === null ? null : (int) $row->expiry_alert_days,
+            'active' => (bool) $row->active, 'public_visibility' => (bool) $row->public_visibility,
         ];
     }
 
