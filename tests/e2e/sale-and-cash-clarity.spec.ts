@@ -145,7 +145,8 @@ test.describe('menu « Vente » et entrées en caisse lisibles', () => {
     const cashText = (await main.innerText()).toLowerCase()
     for (const word of FORBIDDEN) expect(cashText, `caisse:${word}`).not.toContain(word)
 
-    await page.goto('/ventes/caisse/jour')
+    await main.getByRole('link', { name: 'Caisse du jour' }).click()
+    await expect(page).toHaveURL(/\/ventes\/caisse-du-jour$/)
     await expect(
       main.getByRole('heading', { level: 3, name: 'Entrées', exact: true }),
     ).toBeVisible()
