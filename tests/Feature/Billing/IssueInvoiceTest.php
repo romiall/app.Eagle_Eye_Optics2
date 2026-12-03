@@ -750,18 +750,27 @@ final class IssueInvoiceTest extends TestCase
             ->assertJsonPath('data.balance.balance_due', 40000)
             ->assertJsonPath('data.payments.0.amount', 15000)
             ->assertJsonPath('data.payments.0.method', 'CASH')
-            ->assertJsonPath('data.payments.0.receipt_kind', 'DEPOSIT');
+            ->assertJsonPath('data.payments.0.receipt_number', 'TEST-REC-2026-000001');
+        $receiptSnapshot = json_decode((string) DB::table('receipts')->where('invoice_id', $id)->value('snapshot'), true);
+        $this->assertSame('DEPOSIT', $receiptSnapshot['kind'] ?? null);
     }
 
     public function test_emission_mobile_money_et_encaissement_differe_sans_session_de_caisse(): void
     {
         // Ferme toute session de caisse ouverte : ni Mobile Money ni 0 FCFA n'en exigent une.
-        DB::table('cash_sessions')->where('clinic_id', $this->clinicId)->update([
-            'closed_at' => '2026-10-22 08:00:00',
-            'counted_amount' => 0,
-            'expected_amount' => 0,
-            'variance' => 0,
-        ]);
+        $openSessions = DB::table('cash_sessions')
+            ->where('clinic_id', $this->clinicId)
+            ->whereNull('closed_at')
+            ->get(['id', 'opening_amount']);
+        foreach ($openSessions as $openSession) {
+            $opening = (int) $openSession->opening_amount;
+            $this->write(
+                'POST',
+                '/api/v1/cash-sessions/'.$openSession->id.'/close',
+                $this->closeSessionBody((string) $openSession->id, $opening, $opening, null, ['closed_at' => self::NOW]),
+                $this->cashier,
+            )->assertOk();
+        }
 
         // 1. Mobile Money sans référence -> 422.
         [$idMomo, $totalMomo, $versionMomo] = $this->draft([$this->line($this->item['exam'], '1', 1)]);
