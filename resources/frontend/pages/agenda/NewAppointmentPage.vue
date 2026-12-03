@@ -2,17 +2,21 @@
 /**
  * Prise de rendez-vous (S01 ; fichier 02 « Le bouton Programmer un RDV choisit service, professionnel/ressource,
  * début et durée, puis confirme »), EN LIGNE : patient (présélectionné depuis sa fiche ou un contrôle à programmer,
- * ou recherché), prestation, ressource, jour, puis un créneau libre lu sur le serveur. Le rendez-vous n'est dit
- * « confirmé » qu'à la réponse du serveur ; un créneau pris entre-temps est refusé (409) et les créneaux sont relus.
- * Double clic ou coupure : la même clé d'idempotence, jamais deux rendez-vous. Aucune donnée clinique.
- *
- * Présentation : quatre étapes numérotées (patient, prestation et ressource, jour et créneau, note et
- * confirmation), la pastille d'une étape remplie devient une coche ; créneaux libres en pastilles.
+ * ou recherché), prestation, ressource, jour et heure (saisie directe HH:MM ou choix d'un créneau libre lu sur
+ * le serveur). Le rendez-vous n'est dit « confirmé » qu'à la réponse du serveur ; un créneau pris entre-temps ou hors
+ * ouverture est refusé et les créneaux sont relus. Double clic ou coupure : la même clé d'idempotence, jamais deux
+ * rendez-vous. Aucune donnée clinique.
  */
 import { computed, ref, shallowRef, watch } from 'vue'
 import { useRoute } from 'vue-router'
 
-import { clinicToday, formatDayFr, formatInstantFr, formatTimeFr } from '@/app/clinicTime'
+import {
+  clinicTimeZone,
+  clinicToday,
+  formatDayFr,
+  formatInstantFr,
+  formatTimeFr,
+} from '@/app/clinicTime'
 import { getAgendaConfiguration, listAvailableSlots } from '@/app/services/agenda'
 import type { MutationOutcome } from '@/app/services/mutations'
 import { getPatient, searchPatients } from '@/app/services/patients'
@@ -28,10 +32,12 @@ import ComboboxField, {
 import DateField from '@/components/form/DateField.vue'
 import SelectField from '@/components/form/SelectField.vue'
 import TextAreaField from '@/components/form/TextAreaField.vue'
+import TimeField from '@/components/form/TimeField.vue'
 import PageHeader from '@/components/layout/PageHeader.vue'
 import AppButton from '@/components/ui/AppButton.vue'
 import AppIcon from '@/components/ui/AppIcon.vue'
 import LinkButton from '@/components/ui/LinkButton.vue'
+import { dayOpeningSummary, parseClockTime } from '@/domain/agenda/agenda'
 import type { AgendaConfiguration, AvailableSlots } from '@/domain/contracts/generated'
 import { patientDisplayName } from '@/domain/patients/identity'
 import { CivilDate } from '@/domain/values/civilDate'
@@ -40,6 +46,8 @@ import { setCreatePatientPrefill } from '@/pages/patients/createPrefill'
 import SalesReadMessage from '@/pages/sales/SalesReadMessage.vue'
 import { useServerRead } from '@/pages/today/useServerRead'
 
+import { addMinutesToInstant, clinicClockTime, localInstant } from './localTime'
+
 interface ChosenPatient {
   id: string
   name: string
@@ -47,12 +55,14 @@ interface ChosenPatient {
 }
 
 const route = useRoute()
+const timeZone = clinicTimeZone()
 const mutation = useMutation()
 const saving = computed(() => mutation.state.value === 'saving')
 
 const queryPatient = typeof route.query['patient'] === 'string' ? route.query['patient'] : null
 const queryFollowUp = typeof route.query['suivi'] === 'string' ? route.query['suivi'] : null
 const queryDay = typeof route.query['jour'] === 'string' ? route.query['jour'] : null
+const queryTime = typeof route.query['heure'] === 'string' ? route.query['heure'] : null
 const queryResource = typeof route.query['ressource'] === 'string' ? route.query['ressource'] : null
 const queryService =
   typeof route.query['prestation'] === 'string' ? route.query['prestation'] : null
@@ -69,6 +79,11 @@ const initialDay = ((): string => {
     }
   }
   return clinicToday().toString()
+})()
+const initialTime = ((): string | null => {
+  if (queryTime === null) return null
+  const parsed = parseClockTime(queryTime)
+  return parsed.ok ? parsed.time : null
 })()
 
 // --- Patient ---------------------------------------------------------------------------------------
@@ -149,11 +164,14 @@ function shiftSlotDay(delta: number): void {
   void loadSlots()
 }
 
-// --- Prestation, ressource, jour, créneau ----------------------------------------------------------
+// --- Prestation, ressource, jour, heure et créneau -------------------------------------------------
+const dayField = ref<{ commit: () => boolean } | null>(null)
+const timeField = ref<{ commit: () => boolean } | null>(null)
 const configuration = useServerRead<AgendaConfiguration>(() => getAgendaConfiguration())
 const serviceId = ref<string | null>(null)
 const resourceId = ref<string | null>(null)
 const day = ref<string | null>(initialDay)
+const chosenTime = ref<string | null>(initialTime)
 const slots = shallowRef<AvailableSlots | null>(null)
 const slotsState = ref<'idle' | 'loading' | 'ready' | 'failed'>('idle')
 const chosenSlot = ref<string | null>(null)
@@ -166,29 +184,97 @@ const confirmed = ref<{
   day: string
 } | null>(null)
 
+const activeServices = computed(() =>
+  (configuration.data.value?.services ?? []).filter((service) => service.active),
+)
+const activeResources = computed(() =>
+  (configuration.data.value?.resources ?? []).filter((resource) => resource.active),
+)
 const serviceOptions = computed(() =>
-  (configuration.data.value?.services ?? [])
-    .filter((service) => service.active)
-    .map((service) => ({
-      value: service.id,
-      label: `${service.name} (${service.duration_minutes} min)`,
-    })),
+  activeServices.value.map((service) => ({
+    value: service.id,
+    label: `${service.name} (${service.duration_minutes} min)`,
+  })),
 )
 const resourceOptions = computed(() =>
-  (configuration.data.value?.resources ?? [])
-    .filter((resource) => resource.active)
-    .map((resource) => ({
-      value: resource.id,
-      label: resource.professional_name
-        ? `${resource.name} (${resource.professional_name})`
-        : resource.name,
-    })),
+  activeResources.value.map((resource) => ({
+    value: resource.id,
+    label: resource.professional_name
+      ? `${resource.name} (${resource.professional_name})`
+      : resource.name,
+  })),
 )
+const selectedService = computed(
+  () => activeServices.value.find((service) => service.id === serviceId.value) ?? null,
+)
+const selectedResource = computed(
+  () => activeResources.value.find((resource) => resource.id === resourceId.value) ?? null,
+)
+const parsedDay = computed((): CivilDate | null => {
+  if (day.value === null) return null
+  try {
+    return CivilDate.parse(day.value)
+  } catch {
+    return null
+  }
+})
+const resourceOpeningSummary = computed(() => {
+  if (parsedDay.value === null || selectedResource.value === null) return null
+  return dayOpeningSummary(parsedDay.value, [selectedResource.value])
+})
+
+/** Intervalle complet (début + fin UTC) déduit d'un créneau libre coché ou du couple Jour + Heure. */
+const resolvedInterval = computed(
+  (): {
+    starts_at: string
+    ends_at: string
+    matchedSlot: boolean
+  } | null => {
+    const slot = slots.value?.slots.find((candidate) => candidate.starts_at === chosenSlot.value)
+    if (slot !== undefined) {
+      return { starts_at: slot.starts_at, ends_at: slot.ends_at, matchedSlot: true }
+    }
+    if (parsedDay.value === null || chosenTime.value === null || selectedService.value === null) {
+      return null
+    }
+    const startsAt = localInstant(parsedDay.value, chosenTime.value, timeZone)
+    if (startsAt === null) return null
+    return {
+      starts_at: startsAt,
+      ends_at: addMinutesToInstant(startsAt, selectedService.value.duration_minutes),
+      matchedSlot: false,
+    }
+  },
+)
+
 const noConfiguration = computed(
   () =>
     configuration.state.value === 'ready' &&
     (serviceOptions.value.length === 0 || resourceOptions.value.length === 0),
 )
+
+function matchSlotForTime(time: string | null): void {
+  if (time === null || slots.value === null) {
+    chosenSlot.value = null
+    return
+  }
+  const found = slots.value.slots.find(
+    (candidate) => clinicClockTime(candidate.starts_at, timeZone) === time,
+  )
+  chosenSlot.value = found?.starts_at ?? null
+}
+
+function onTimeInput(next: string | null): void {
+  formError.value = null
+  matchSlotForTime(next)
+}
+
+watch(chosenSlot, (slotStart) => {
+  if (slotStart === null) return
+  formError.value = null
+  const clock = clinicClockTime(slotStart, timeZone)
+  if (chosenTime.value !== clock) chosenTime.value = clock
+})
 
 watch(
   () => configuration.data.value,
@@ -233,20 +319,14 @@ watch(
 async function loadSlots(): Promise<void> {
   slots.value = null
   chosenSlot.value = null
-  if (serviceId.value === null || resourceId.value === null || day.value === null) return
-  let parsed: CivilDate | null
-  try {
-    parsed = CivilDate.parse(day.value)
-  } catch {
-    parsed = null
-  }
-  if (parsed === null) return
+  if (serviceId.value === null || resourceId.value === null || parsedDay.value === null) return
   slotsState.value = 'loading'
   try {
     slots.value = (
-      await listAvailableSlots(parsed.toString(), resourceId.value, serviceId.value)
+      await listAvailableSlots(parsedDay.value.toString(), resourceId.value, serviceId.value)
     ).data
     slotsState.value = 'ready'
+    matchSlotForTime(chosenTime.value)
   } catch {
     slotsState.value = 'failed'
   }
@@ -263,6 +343,7 @@ async function afterOutcome(
     case 'refused':
       if (outcome.error.code === 'SLOT_UNAVAILABLE' || outcome.error.status === 409) {
         formError.value = outcome.error.message
+        chosenTime.value = null
         mutation.reset()
         await loadSlots()
         return
@@ -282,19 +363,26 @@ async function afterOutcome(
 async function submit(): Promise<void> {
   if (saving.value) return
   formError.value = null
-  const slot = slots.value?.slots.find((candidate) => candidate.starts_at === chosenSlot.value)
+  const dayOk = dayField.value?.commit() ?? true
+  const timeOk = timeField.value?.commit() ?? true
   if (patient.value === null) {
     formError.value = 'Choisissez le patient du rendez-vous.'
     return
   }
-  if (serviceId.value === null || resourceId.value === null || slot === undefined) {
-    formError.value = 'Choisissez la prestation, la ressource, le jour et un créneau libre.'
+  if (!dayOk || !timeOk || parsedDay.value === null) {
+    formError.value = 'Indiquez un jour et une heure valides (format HH:MM).'
+    return
+  }
+  const interval = resolvedInterval.value
+  if (serviceId.value === null || resourceId.value === null || interval === null) {
+    formError.value =
+      'Choisissez la prestation, la ressource, le jour et l’heure (ou un créneau libre).'
     return
   }
   const note = reason.value.trim()
-  const label = `${patient.value.name}, ${formatInstantFr(slot.starts_at)}`
+  const label = `${patient.value.name}, ${formatInstantFr(interval.starts_at)}`
   const appointmentId = mutation.effectId('appointment_id')
-  const chosenDay = slots.value?.date ?? day.value ?? clinicToday().toString()
+  const chosenDay = parsedDay.value.toString()
   await afterOutcome(
     await mutation.submit({
       name: 'CreateAppointment',
@@ -305,8 +393,8 @@ async function submit(): Promise<void> {
         follow_up_id: followUpId,
         resource_id: resourceId.value,
         service_id: serviceId.value,
-        starts_at: slot.starts_at,
-        ends_at: slot.ends_at,
+        starts_at: interval.starts_at,
+        ends_at: interval.ends_at,
         administrative_reason: note === '' ? null : note,
       },
     }),
@@ -317,6 +405,7 @@ async function submit(): Promise<void> {
 function another(): void {
   confirmed.value = null
   chosenSlot.value = null
+  chosenTime.value = null
   reason.value = ''
   mutation.reset()
   void loadSlots()
@@ -329,7 +418,7 @@ function another(): void {
       title-id="titre-nouveau-rdv"
       title="Nouveau rendez-vous"
       icon="calendar-plus"
-      subtitle="Choisissez le patient, la prestation et la ressource, puis un créneau libre lu sur le serveur."
+      subtitle="Choisissez le patient, la prestation, la ressource, puis le jour et l’heure du rendez-vous."
       :back="{
         to: { name: 'agenda', ...(day ? { query: { jour: day } } : {}) },
         label: 'Retour à l’agenda',
@@ -484,17 +573,28 @@ function another(): void {
           </div>
         </StepCard>
 
-        <StepCard :step="3" title="Jour et créneau" :done="chosenSlot !== null">
-          <div class="toolbar">
-            <div class="min-w-0 sm:max-w-xs sm:flex-1">
-              <DateField
-                v-model="day"
-                label="Jour"
-                control-id="rdv-jour"
-                required
-                @update:model-value="loadSlots"
-              />
-            </div>
+        <StepCard :step="3" title="Jour et heure" :done="parsedDay !== null && chosenTime !== null">
+          <div class="form-grid">
+            <DateField
+              ref="dayField"
+              v-model="day"
+              label="Jour"
+              control-id="rdv-jour"
+              required
+              @update:model-value="loadSlots"
+            />
+            <TimeField
+              ref="timeField"
+              v-model="chosenTime"
+              label="Heure"
+              control-id="rdv-heure"
+              required
+              hint="Format HH:MM (ex. 09:30) ou choisissez un créneau libre."
+              @update:model-value="onTimeInput"
+            />
+          </div>
+
+          <div class="flex flex-wrap gap-2">
             <AppButton variant="secondary" @click="shiftSlotDay(-1)">
               <AppIcon name="chevron-left" :size="18" />
               Jour précédent
@@ -504,6 +604,35 @@ function another(): void {
               <AppIcon name="chevron-right" :size="18" />
             </AppButton>
           </div>
+
+          <p v-if="resourceOpeningSummary" class="flex items-center gap-2 text-sm text-muted">
+            <AppIcon name="clock" :size="16" class="text-gold" />
+            <span>Horaires d’ouverture ce jour : {{ resourceOpeningSummary }}</span>
+          </p>
+
+          <p
+            v-if="parsedDay !== null && chosenTime !== null"
+            class="rounded-xl border border-gold bg-gold-soft/40 px-4 py-3 text-sm font-medium text-ink"
+          >
+            <template v-if="resolvedInterval && selectedService">
+              Horaire retenu :
+              <strong class="tabular-nums"
+                >{{ formatDayFr(parsedDay) }}, {{ formatTimeFr(resolvedInterval.starts_at) }} –
+                {{ formatTimeFr(resolvedInterval.ends_at) }}</strong
+              >
+              ({{ selectedService.duration_minutes }} min).
+              <span v-if="!resolvedInterval.matchedSlot" class="text-muted">
+                Vérifié par le serveur à la confirmation.
+              </span>
+            </template>
+            <template v-else>
+              Horaire retenu :
+              <strong class="tabular-nums"
+                >{{ formatDayFr(parsedDay) }} à {{ chosenTime.replace(':', 'h') }}</strong
+              >
+              — choisissez la prestation et la ressource.
+            </template>
+          </p>
 
           <p
             v-if="slotsState === 'loading'"
@@ -552,7 +681,7 @@ function another(): void {
             </div>
           </fieldset>
           <p v-else-if="serviceId === null || resourceId === null" class="text-sm text-muted">
-            Les créneaux libres s’affichent après le choix de la prestation et de la ressource.
+            Choisissez aussi la prestation et la ressource pour voir les créneaux libres du jour.
           </p>
         </StepCard>
 

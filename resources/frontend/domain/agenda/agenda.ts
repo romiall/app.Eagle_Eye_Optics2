@@ -16,6 +16,7 @@ import type {
   FollowUpPlansPreferredChannel,
   FollowUpPlansReason,
   FollowUpPlansStatus,
+  SchedulingResource,
 } from '@/domain/contracts/generated'
 import { recommendedDate } from '@/domain/scheduling/followUp'
 import { CivilDate } from '@/domain/values/civilDate'
@@ -172,6 +173,173 @@ export function groupByDay(
       .filter((appointment) => dayOf(appointment.starts_at, timeZone).compare(day) === 0)
       .sort((a, b) => Date.parse(a.starts_at) - Date.parse(b.starts_at)),
   }))
+}
+
+// --- Heures locales et grille horaire de l'agenda --------------------------------------------------
+
+export const TIME_FORMAT_ERROR = 'Heure invalide : format HH:MM attendu (par exemple 09:30).'
+
+/**
+ * Lit une heure locale saisie à la main (« 09:30 », « 9h30 », « 0930 », « 9h ») sans arrondir :
+ * vide → null, invalide → message d'erreur français.
+ */
+export function parseClockTime(
+  raw: string | null,
+): { ok: true; time: string | null } | { ok: false; error: string } {
+  const trimmed = (raw ?? '').trim()
+  if (trimmed === '') return { ok: true, time: null }
+  let hourText: string | undefined
+  let minuteText: string | undefined
+  const separated = /^([0-9]{1,2})\s*[:hH]\s*([0-9]{2})$/.exec(trimmed)
+  if (separated !== null) {
+    hourText = separated[1]
+    minuteText = separated[2]
+  } else {
+    const compact = /^([0-9]{2})([0-9]{2})$/.exec(trimmed)
+    if (compact !== null) {
+      hourText = compact[1]
+      minuteText = compact[2]
+    } else {
+      const hourOnly = /^([0-9]{1,2})\s*[hH]$/.exec(trimmed)
+      if (hourOnly !== null) {
+        hourText = hourOnly[1]
+        minuteText = '00'
+      }
+    }
+  }
+  if (hourText === undefined || minuteText === undefined) {
+    return { ok: false, error: TIME_FORMAT_ERROR }
+  }
+  const hour = Number(hourText)
+  const minute = Number(minuteText)
+  if (!Number.isInteger(hour) || !Number.isInteger(minute) || hour > 23 || minute > 59) {
+    return { ok: false, error: TIME_FORMAT_ERROR }
+  }
+  return {
+    ok: true,
+    time: `${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}`,
+  }
+}
+
+/** Heure entière « 09:00 » pour le paramètre d'URL et les créneaux. */
+export function clockHourString(hour: number): string {
+  return `${String(hour).padStart(2, '0')}:00`
+}
+
+/** Libellé d'heure entière affiché en français (« 09h00 »). */
+export function formatHourFr(hour: number): string {
+  return `${String(hour).padStart(2, '0')}h00`
+}
+
+/** Heure entière (0..23) d'un instant ISO dans le fuseau du cabinet. */
+export function hourOfInstant(instant: string, timeZone: string): number {
+  const parts = new Intl.DateTimeFormat('en-GB', {
+    timeZone,
+    hour: '2-digit',
+    hourCycle: 'h23',
+  }).formatToParts(new Date(instant))
+  const value = Number(parts.find((part) => part.type === 'hour')?.value ?? '0')
+  return floorMod(value, 24)
+}
+
+/** Plages d'ouverture actives d'une ressource applicables à un jour civil donné. */
+export function resourceHoursForDay(
+  resource: Pick<SchedulingResource, 'active' | 'opening_hours'>,
+  day: CivilDate,
+): SchedulingResource['opening_hours'] {
+  if (!resource.active) return []
+  const iso = day.toString()
+  const weekday = weekdayIndex(day) + 1
+  return resource.opening_hours.filter(
+    (entry) =>
+      entry.weekday === weekday &&
+      (entry.valid_from === null || entry.valid_from <= iso) &&
+      (entry.valid_to === null || entry.valid_to >= iso),
+  )
+}
+
+/** Indique si au moins une ressource active reçoit pendant l'heure [hour:00, hour+1:00[ ce jour. */
+export function isHourOpenForResources(
+  day: CivilDate,
+  hour: number,
+  resources: readonly Pick<SchedulingResource, 'active' | 'opening_hours'>[],
+): boolean {
+  const startMin = hour * 60
+  const endMin = (hour + 1) * 60
+  return resources.some((resource) =>
+    resourceHoursForDay(resource, day).some((entry) => {
+      const opens = minutesOf(entry.opens_at)
+      const closes = minutesOf(entry.closes_at)
+      return opens !== null && closes !== null && opens < endMin && closes > startMin
+    }),
+  )
+}
+
+/** Synthèse lisible des plages d'ouverture actives d'un jour (« 08:00–12:00 · 12:00–17:00 »). */
+export function dayOpeningSummary(
+  day: CivilDate,
+  resources: readonly Pick<SchedulingResource, 'active' | 'opening_hours'>[],
+): string | null {
+  const active = resources.filter((resource) => resource.active)
+  if (active.length === 0) return null
+  const spans = active
+    .flatMap((resource) => resourceHoursForDay(resource, day))
+    .map((entry) => ({
+      opens: minutesOf(entry.opens_at),
+      closes: minutesOf(entry.closes_at),
+    }))
+    .filter(
+      (entry): entry is { opens: number; closes: number } =>
+        entry.opens !== null && entry.closes !== null && entry.closes > entry.opens,
+    )
+    .sort((a, b) => a.opens - b.opens)
+  if (spans.length === 0) return 'Fermé selon les horaires hebdomadaires'
+  const merged: { opens: number; closes: number }[] = []
+  for (const span of spans) {
+    const last = merged[merged.length - 1]
+    if (last !== undefined && span.opens <= last.closes) {
+      last.closes = Math.max(last.closes, span.closes)
+    } else {
+      merged.push({ ...span })
+    }
+  }
+  return merged
+    .map((span) => `${formatMinutes(span.opens)}–${formatMinutes(span.closes)}`)
+    .join(' · ')
+}
+
+/**
+ * Plage d'heures entières à afficher sur le calendrier (au moins [defaultStart..defaultEnd], élargie
+ * si des horaires configurés ou des rendez-vous affichés débordent).
+ */
+export function calendarHours(
+  days: readonly CivilDate[],
+  resources: readonly Pick<SchedulingResource, 'active' | 'opening_hours'>[],
+  appointments: readonly Pick<Appointment, 'starts_at'>[],
+  timeZone: string,
+  defaultStart = 8,
+  defaultEnd = 17,
+): number[] {
+  let minHour = defaultStart
+  let maxHour = defaultEnd
+  for (const day of days) {
+    for (const resource of resources) {
+      for (const entry of resourceHoursForDay(resource, day)) {
+        const opens = minutesOf(entry.opens_at)
+        const closes = minutesOf(entry.closes_at)
+        if (opens !== null) minHour = Math.min(minHour, intDiv(opens, 60))
+        if (closes !== null && closes > 0) maxHour = Math.max(maxHour, intDiv(closes - 1, 60))
+      }
+    }
+  }
+  for (const appointment of appointments) {
+    const hour = hourOfInstant(appointment.starts_at, timeZone)
+    minHour = Math.min(minHour, hour)
+    maxHour = Math.max(maxHour, hour)
+  }
+  minHour = Math.max(0, minHour)
+  maxHour = Math.min(23, maxHour)
+  return Array.from({ length: maxHour - minHour + 1 }, (_, index) => minHour + index)
 }
 
 // --- Transitions d'un rendez-vous ------------------------------------------------------------------

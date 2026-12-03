@@ -2,9 +2,9 @@
 /**
  * Agenda interne (S01 ; fichier 02 « Agenda en vues jour et semaine ; RDV confirmé, arrivé, terminé, annulé,
  * absent »), EN LIGNE : les rendez-vous lus sur le serveur, par jour civil du cabinet, du plus tôt au plus tard, en
- * vues Jour, Semaine ou Mois (grille calendrier avec ajout en 1 clic sur chaque journée). Filtre par ressource.
- * Un rendez-vous n'est jamais dit confirmé sans la réponse du serveur ; une lecture qui échoue est « indisponible »,
- * jamais « aucun rendez-vous ».
+ * vues Semaine (calendrier par défaut), Jour (frise horaire) ou Mois (grille calendrier avec ajout en 1 clic sur
+ * chaque journée). Filtre par ressource. Un rendez-vous n'est jamais dit confirmé sans la réponse du serveur ; une
+ * lecture qui échoue est « indisponible », jamais « aucun rendez-vous ».
  */
 import { computed, ref, shallowRef } from 'vue'
 import { RouterLink, useRoute } from 'vue-router'
@@ -18,6 +18,7 @@ import {
 } from '@/app/clinicTime'
 import { getAgendaConfiguration, listAppointments } from '@/app/services/agenda'
 import { canOnScreen } from '@/app/session'
+import { APPOINTMENT_LOOKS, UNKNOWN_APPOINTMENT_LOOK } from '@/components/agenda/tones'
 import FreshnessNote from '@/components/feedback/FreshnessNote.vue'
 import StateMessage from '@/components/feedback/StateMessage.vue'
 import DateField from '@/components/form/DateField.vue'
@@ -33,7 +34,13 @@ import {
   type AgendaView,
   APPOINTMENT_STATUS_LABELS,
   APPOINTMENT_STATUS_SYMBOLS,
+  calendarHours,
+  clockHourString,
+  dayOpeningSummary,
+  formatHourFr,
   groupByDay,
+  hourOfInstant,
+  isHourOpenForResources,
   monthGridWeeks,
   shownDays,
 } from '@/domain/agenda/agenda'
@@ -50,7 +57,7 @@ const route = useRoute()
 const timeZone = clinicTimeZone()
 const initialView = ((): AgendaView => {
   const param = route.query['vue']
-  return param === 'week' || param === 'month' || param === 'day' ? param : 'day'
+  return param === 'day' || param === 'week' || param === 'month' ? param : 'week'
 })()
 const initialDay = ((): string => {
   const param = route.query['jour']
@@ -83,11 +90,12 @@ const anchor = computed(() => {
 const days = computed(() => shownDays(anchor.value, view.value))
 
 const configuration = useServerRead<AgendaConfiguration>(() => getAgendaConfiguration())
+const activeResources = computed(() =>
+  (configuration.data.value?.resources ?? []).filter((resource) => resource.active),
+)
 const resourceOptions = computed(() => [
   { value: '', label: 'Toutes les ressources' },
-  ...(configuration.data.value?.resources ?? [])
-    .filter((resource) => resource.active)
-    .map((resource) => ({ value: resource.id, label: resource.name })),
+  ...activeResources.value.map((resource) => ({ value: resource.id, label: resource.name })),
 ])
 
 /**
@@ -132,18 +140,34 @@ const groupedByKey = computed(
 const monthWeeks = computed(() =>
   applied.value.view === 'month' ? monthGridWeeks(applied.value.anchor) : [],
 )
+const filteredResources = computed(() => {
+  const selectedResource = applied.value.resourceId
+  if (selectedResource === null) return activeResources.value
+  return activeResources.value.filter((resource) => resource.id === selectedResource)
+})
+const hourRange = computed(() =>
+  calendarHours(
+    applied.value.days,
+    filteredResources.value,
+    read.data.value?.appointments ?? [],
+    timeZone,
+  ),
+)
 const selectedCalendarGroup = computed(() => {
-  if (applied.value.view !== 'month' || grouped.value.length === 0) return null
+  if (applied.value.view === 'day' || grouped.value.length === 0) return null
   const key = selectedCalendarDay.value.toString()
   return (
     grouped.value.find((entry) => entry.day.toString() === key) ??
-    grouped.value.find((entry) => entry.day.month === applied.value.anchor.month) ??
+    (applied.value.view === 'month'
+      ? grouped.value.find((entry) => entry.day.month === applied.value.anchor.month)
+      : null) ??
     grouped.value[0] ??
     null
   )
 })
 const weekShown = computed(() => applied.value.view === 'week')
 const monthShown = computed(() => applied.value.view === 'month')
+const dayGroup = computed(() => (applied.value.view === 'day' ? (grouped.value[0] ?? null) : null))
 
 const title = computed(() => {
   const list = applied.value.days
@@ -166,11 +190,12 @@ function selectCalendarDay(shownDay: CivilDate): void {
   day.value = shownDay.toString()
 }
 
-function newAppointmentRoute(targetDay: CivilDate) {
+function newAppointmentRoute(targetDay: CivilDate, targetHour?: string) {
   return {
     name: 'rendez-vous-nouveau' as const,
     query: {
       jour: targetDay.toString(),
+      ...(targetHour ? { heure: targetHour } : {}),
       ...(applied.value.resourceId ? { ressource: applied.value.resourceId } : {}),
     },
   }
@@ -180,13 +205,23 @@ function appointmentsOn(shownDay: CivilDate): Appointment[] {
   return groupedByKey.value.get(shownDay.toString()) ?? []
 }
 
+function appointmentsOnHour(shownDay: CivilDate, hour: number): Appointment[] {
+  return appointmentsOn(shownDay).filter(
+    (appointment) => hourOfInstant(appointment.starts_at, timeZone) === hour,
+  )
+}
+
+function appointmentLook(appointment: Appointment) {
+  return APPOINTMENT_LOOKS[appointment.status] ?? UNKNOWN_APPOINTMENT_LOOK
+}
+
 function shortPatientName(appointment: Appointment): string {
   if (appointment.patient === null) return 'Patient'
   return patientDisplayName(appointment.patient.last_name, appointment.patient.first_names)
 }
 
 /** Applique les champs : lit la période et la ressource choisies, puis les affiche. */
-function show(): void {
+function show(preserveSelected = false): void {
   const nextAnchor = anchor.value
   const nextDays = shownDays(nextAnchor, view.value)
   applied.value = {
@@ -195,10 +230,9 @@ function show(): void {
     days: nextDays,
     resourceId: resourceId.value === null || resourceId.value === '' ? null : resourceId.value,
   }
-  if (
-    view.value === 'month' &&
-    !nextDays.some((entry) => entry.compare(selectedCalendarDay.value) === 0)
-  ) {
+  if (!preserveSelected) {
+    selectedCalendarDay.value = nextAnchor
+  } else if (!nextDays.some((entry) => entry.compare(selectedCalendarDay.value) === 0)) {
     selectedCalendarDay.value = nextAnchor
   }
   void read.reload()
@@ -209,27 +243,23 @@ function shift(direction: -1 | 1): void {
     const next = anchor.value.addMonths(direction)
     day.value = next.toString()
     selectedCalendarDay.value = CivilDate.of(next.year, next.month, 1)
-  } else {
-    const step = view.value === 'day' ? 1 : 7
-    const next = anchor.value.addDays(direction * step)
-    day.value = next.toString()
-    selectedCalendarDay.value = next
+    show(true)
+    return
   }
+  const step = view.value === 'day' ? 1 : 7
+  const next = anchor.value.addDays(direction * step)
+  day.value = next.toString()
   show()
 }
 
 function today(): void {
   const nowDay = clinicToday()
   day.value = nowDay.toString()
-  selectedCalendarDay.value = nowDay
   show()
 }
 
 function setView(next: AgendaView): void {
   view.value = next
-  if (next === 'month') {
-    selectedCalendarDay.value = anchor.value
-  }
   show()
 }
 
@@ -318,7 +348,7 @@ const WEEKDAY_SHORT = ['Lun', 'Mar', 'Mer', 'Jeu', 'Ven', 'Sam', 'Dim'] as const
           </AppButton>
         </div>
       </div>
-      <form class="toolbar border-t border-line pt-4" @submit.prevent="show">
+      <form class="toolbar border-t border-line pt-4" @submit.prevent="show(false)">
         <div class="min-w-0 sm:flex-1">
           <DateField v-model="day" label="Jour" control-id="agenda-jour" />
         </div>
@@ -329,7 +359,7 @@ const WEEKDAY_SHORT = ['Lun', 'Mar', 'Mer', 'Jeu', 'Ven', 'Sam', 'Dim'] as const
             hint="Professionnel ou salle d’examen."
             :options="resourceOptions"
             control-id="agenda-ressource"
-            @update:model-value="show"
+            @update:model-value="show(true)"
           />
         </div>
         <AppButton type="submit" variant="secondary">Afficher</AppButton>
@@ -345,7 +375,171 @@ const WEEKDAY_SHORT = ['Lun', 'Mar', 'Mer', 'Jeu', 'Ven', 'Sam', 'Dim'] as const
     />
 
     <template v-else>
-      <template v-if="monthShown">
+      <template v-if="weekShown">
+        <SectionCard
+          :title="`Calendrier : semaine du ${formatDayFr(applied.days[0]!)} au ${formatDayFr(applied.days[applied.days.length - 1]!)}`"
+          title-id="titre-calendrier-semaine"
+          description="Touchez un jour ou un créneau horaire pour consulter ses rendez-vous en détail ou prendre rendez-vous."
+          icon="calendar"
+        >
+          <!-- Bandeau calendrier 7 jours sur téléphone (360 px sans débordement, cibles >= 44 px) -->
+          <div class="space-y-2 md:hidden">
+            <div class="grid grid-cols-7 gap-1 text-center text-xs font-semibold text-muted">
+              <span v-for="weekday in WEEKDAY_SHORT" :key="weekday">{{ weekday }}</span>
+            </div>
+            <div class="grid grid-cols-7 gap-1">
+              <button
+                v-for="cellDay in applied.days"
+                :key="cellDay.toString()"
+                type="button"
+                :aria-label="`${formatDayFr(cellDay)} (${appointmentsOn(cellDay).length} rendez-vous)`"
+                :aria-pressed="isSelectedCalendarDay(cellDay)"
+                :class="[
+                  'flex min-h-11 flex-col items-center justify-center rounded-lg border text-sm font-semibold tabular-nums transition-colors',
+                  isSelectedCalendarDay(cellDay)
+                    ? 'border-primary bg-primary text-primary-contrast'
+                    : isToday(cellDay)
+                      ? 'border-gold bg-gold-soft text-ink'
+                      : 'border-line bg-surface text-ink hover:border-primary',
+                ]"
+                @click="selectCalendarDay(cellDay)"
+              >
+                <span>{{ cellDay.day }}</span>
+                <span
+                  v-if="appointmentsOn(cellDay).length > 0"
+                  :class="[
+                    'text-[11px] leading-none font-medium',
+                    isSelectedCalendarDay(cellDay) ? 'text-primary-contrast' : 'text-gold-ink',
+                  ]"
+                >
+                  {{ appointmentsOn(cellDay).length }}
+                </span>
+              </button>
+            </div>
+          </div>
+
+          <!-- Grille calendrier hebdomadaire avec heures sur tablette et ordinateur -->
+          <div class="hidden overflow-hidden rounded-xl border border-line bg-surface md:block">
+            <div
+              class="grid grid-cols-[3.25rem_repeat(7,minmax(0,1fr))] gap-1 border-b border-line bg-canvas p-1.5 lg:grid-cols-[4rem_repeat(7,minmax(0,1fr))]"
+            >
+              <div class="flex items-center justify-center text-xs font-semibold text-muted">
+                Heure
+              </div>
+              <div
+                v-for="(cellDay, dayIndex) in applied.days"
+                :key="cellDay.toString()"
+                :class="[
+                  'flex min-w-0 flex-col gap-1 rounded-lg border p-1 transition-colors xl:flex-row xl:items-center xl:justify-between',
+                  isSelectedCalendarDay(cellDay)
+                    ? 'border-primary bg-primary-soft ring-1 ring-primary'
+                    : isToday(cellDay)
+                      ? 'border-gold bg-gold-soft/40'
+                      : 'border-line bg-surface',
+                ]"
+              >
+                <button
+                  type="button"
+                  :aria-label="`Voir le ${formatDayFr(cellDay)} (${appointmentsOn(cellDay).length} rendez-vous)`"
+                  :aria-pressed="isSelectedCalendarDay(cellDay)"
+                  :class="[
+                    'flex min-h-11 min-w-0 flex-1 flex-col items-center justify-center rounded-md px-1 text-center text-xs font-semibold tabular-nums hover:bg-canvas xl:items-start xl:text-left',
+                    isSelectedCalendarDay(cellDay) ? 'text-primary' : 'text-ink',
+                  ]"
+                  @click="selectCalendarDay(cellDay)"
+                >
+                  <span>{{ WEEKDAY_SHORT[dayIndex] }} {{ cellDay.day }}</span>
+                  <span
+                    v-if="isToday(cellDay)"
+                    class="rounded bg-gold-soft px-1 text-[10px] leading-tight font-semibold text-gold-ink"
+                  >
+                    Auj.
+                  </span>
+                </button>
+                <RouterLink
+                  v-if="canWrite"
+                  :to="newAppointmentRoute(cellDay)"
+                  :aria-label="`Prendre rendez-vous le ${formatDayFr(cellDay)}`"
+                  title="Prendre un rendez-vous ce jour"
+                  class="inline-flex min-h-11 w-full shrink-0 items-center justify-center rounded-md border border-line bg-canvas text-primary hover:border-primary hover:bg-primary hover:text-primary-contrast xl:w-11"
+                >
+                  <AppIcon name="plus" :size="15" />
+                </RouterLink>
+              </div>
+            </div>
+
+            <div class="divide-y divide-line/70">
+              <div
+                v-for="hour in hourRange"
+                :key="hour"
+                class="grid grid-cols-[3.25rem_repeat(7,minmax(0,1fr))] items-stretch gap-1 px-1.5 py-1 lg:grid-cols-[4rem_repeat(7,minmax(0,1fr))]"
+              >
+                <div
+                  class="flex items-center justify-center text-xs font-semibold text-muted tabular-nums"
+                >
+                  {{ formatHourFr(hour) }}
+                </div>
+                <div
+                  v-for="cellDay in applied.days"
+                  :key="`${cellDay.toString()}-${hour}`"
+                  :class="[
+                    'flex min-h-11 min-w-0 flex-col justify-center gap-1 rounded-lg border p-0.5',
+                    isSelectedCalendarDay(cellDay)
+                      ? 'border-primary/40 bg-primary-soft/25'
+                      : isHourOpenForResources(cellDay, hour, filteredResources) ||
+                          appointmentsOnHour(cellDay, hour).length > 0
+                        ? 'border-line/70 bg-surface'
+                        : 'border-transparent bg-canvas/70',
+                  ]"
+                >
+                  <template v-if="appointmentsOnHour(cellDay, hour).length > 0">
+                    <button
+                      v-for="appointment in appointmentsOnHour(cellDay, hour)"
+                      :key="`${appointment.id}-${appointment.version}`"
+                      type="button"
+                      :aria-label="`${formatTimeFr(appointment.starts_at)} · ${shortPatientName(appointment)} (${APPOINTMENT_STATUS_LABELS[appointment.status]})`"
+                      :title="`${formatTimeFr(appointment.starts_at)} – ${formatTimeFr(appointment.ends_at)} · ${shortPatientName(appointment)} · ${appointment.service_name}`"
+                      :class="[
+                        'flex min-h-11 w-full min-w-0 flex-col justify-center overflow-hidden rounded-md border border-l-4 border-line px-1.5 py-1 text-left text-xs transition-colors hover:border-primary',
+                        appointmentLook(appointment).rail,
+                        appointmentLook(appointment).quiet
+                          ? 'bg-canvas text-muted'
+                          : 'bg-surface text-ink shadow-card',
+                      ]"
+                      @click="selectCalendarDay(cellDay)"
+                    >
+                      <span class="w-full truncate font-semibold tabular-nums">
+                        <span aria-hidden="true" class="mr-1 text-gold-ink">{{
+                          APPOINTMENT_STATUS_SYMBOLS[appointment.status]
+                        }}</span>
+                        {{ formatTimeFr(appointment.starts_at) }}
+                      </span>
+                      <span class="w-full truncate font-medium">{{
+                        shortPatientName(appointment)
+                      }}</span>
+                    </button>
+                  </template>
+                  <RouterLink
+                    v-else-if="canWrite && isHourOpenForResources(cellDay, hour, filteredResources)"
+                    :to="newAppointmentRoute(cellDay, clockHourString(hour))"
+                    :aria-label="`Prendre rendez-vous le ${formatDayFr(cellDay)} à ${formatHourFr(hour)}`"
+                    :title="`Prendre rendez-vous à ${formatHourFr(hour)}`"
+                    class="group flex min-h-11 w-full min-w-0 items-center justify-center rounded-md text-xs font-medium text-muted hover:border hover:border-primary/40 hover:bg-primary-soft hover:text-primary"
+                  >
+                    <AppIcon
+                      name="plus"
+                      :size="14"
+                      class="opacity-45 transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100"
+                    />
+                  </RouterLink>
+                </div>
+              </div>
+            </div>
+          </div>
+        </SectionCard>
+      </template>
+
+      <template v-else-if="monthShown">
         <SectionCard
           :title="`Calendrier : ${formatMonthYearFr(applied.anchor)}`"
           title-id="titre-calendrier-mois"
@@ -467,99 +661,148 @@ const WEEKDAY_SHORT = ['Lun', 'Mar', 'Mer', 'Jeu', 'Ven', 'Sam', 'Dim'] as const
             </div>
           </div>
         </SectionCard>
-
-        <SectionCard
-          v-if="selectedCalendarGroup"
-          :title="formatDayFr(selectedCalendarGroup.day)"
-          :title-id="`agenda-calendrier-detail-${selectedCalendarGroup.day.toString()}`"
-          icon="calendar"
-        >
-          <template #actions>
-            <StatusChip v-if="isToday(selectedCalendarGroup.day)" tone="gold" icon="today"
-              >Aujourd’hui</StatusChip
-            >
-            <StatusChip v-if="selectedCalendarGroup.appointments.length > 0" tone="info"
-              >{{ selectedCalendarGroup.appointments.length }} rendez-vous</StatusChip
-            >
-            <LinkButton
-              v-if="canWrite"
-              :to="newAppointmentRoute(selectedCalendarGroup.day)"
-              variant="primary"
-              :accessible-name="`Prendre rendez-vous le ${formatDayFr(selectedCalendarGroup.day)}`"
-            >
-              <AppIcon name="calendar-plus" />
-              Prendre RDV ce jour
-            </LinkButton>
-          </template>
-          <EmptyState
-            v-if="selectedCalendarGroup.appointments.length === 0"
-            title="Aucun rendez-vous ce jour-là."
-            icon="calendar"
-            flat
-          >
-            Aucun rendez-vous enregistré sur ce jour pour le filtre actuel.
-          </EmptyState>
-          <div v-else class="space-y-3">
-            <AppointmentCard
-              v-for="appointment in selectedCalendarGroup.appointments"
-              :key="`${appointment.id}-${appointment.version}`"
-              :appointment="appointment"
-              @changed="changed"
-              @stale="staled"
-            />
-          </div>
-        </SectionCard>
       </template>
 
-      <div v-else :class="weekShown ? 'grid gap-4 sm:gap-6 xl:grid-cols-2' : 'space-y-6'">
-        <SectionCard
-          v-for="group in grouped"
-          :key="group.day.toString()"
-          :title="formatDayFr(group.day)"
-          :title-id="`agenda-jour-${group.day.toString()}`"
-          icon="calendar"
-        >
-          <template v-if="isToday(group.day) || group.appointments.length > 0 || canWrite" #actions>
-            <StatusChip v-if="isToday(group.day)" tone="gold" icon="today">Aujourd’hui</StatusChip>
-            <StatusChip v-if="group.appointments.length > 0" tone="info"
-              >{{ group.appointments.length }} rendez-vous</StatusChip
-            >
-            <LinkButton
-              v-if="canWrite"
-              :to="newAppointmentRoute(group.day)"
-              variant="secondary"
-              :accessible-name="`Prendre rendez-vous le ${formatDayFr(group.day)}`"
-            >
-              <AppIcon name="calendar-plus" />
-              Prendre RDV ce jour
-            </LinkButton>
-          </template>
-          <EmptyState
-            v-if="group.appointments.length === 0 && !weekShown"
-            title="Aucun rendez-vous ce jour-là."
-            icon="calendar"
-            flat
+      <SectionCard
+        v-if="(weekShown || monthShown) && selectedCalendarGroup"
+        :title="formatDayFr(selectedCalendarGroup.day)"
+        :title-id="`agenda-calendrier-detail-${selectedCalendarGroup.day.toString()}`"
+        :description="dayOpeningSummary(selectedCalendarGroup.day, filteredResources) ?? undefined"
+        icon="calendar"
+      >
+        <template #actions>
+          <StatusChip v-if="isToday(selectedCalendarGroup.day)" tone="gold" icon="today"
+            >Aujourd’hui</StatusChip
           >
-            Choisissez un autre jour ou une autre ressource.
-          </EmptyState>
+          <StatusChip v-if="selectedCalendarGroup.appointments.length > 0" tone="info"
+            >{{ selectedCalendarGroup.appointments.length }} rendez-vous</StatusChip
+          >
+          <LinkButton
+            v-if="canWrite"
+            :to="newAppointmentRoute(selectedCalendarGroup.day)"
+            variant="primary"
+            :accessible-name="`Prendre rendez-vous le ${formatDayFr(selectedCalendarGroup.day)}`"
+          >
+            <AppIcon name="calendar-plus" />
+            Prendre RDV ce jour
+          </LinkButton>
+        </template>
+        <EmptyState
+          v-if="selectedCalendarGroup.appointments.length === 0"
+          title="Aucun rendez-vous ce jour-là."
+          icon="calendar"
+          flat
+        >
+          Aucun rendez-vous enregistré sur ce jour pour le filtre actuel.
+        </EmptyState>
+        <div v-else class="space-y-3">
+          <AppointmentCard
+            v-for="appointment in selectedCalendarGroup.appointments"
+            :key="`${appointment.id}-${appointment.version}`"
+            :appointment="appointment"
+            @changed="changed"
+            @stale="staled"
+          />
+        </div>
+      </SectionCard>
+
+      <SectionCard
+        v-else-if="dayGroup"
+        :title="formatDayFr(dayGroup.day)"
+        :title-id="`agenda-jour-${dayGroup.day.toString()}`"
+        :description="dayOpeningSummary(dayGroup.day, filteredResources) ?? undefined"
+        icon="calendar"
+      >
+        <template
+          v-if="isToday(dayGroup.day) || dayGroup.appointments.length > 0 || canWrite"
+          #actions
+        >
+          <StatusChip v-if="isToday(dayGroup.day)" tone="gold" icon="today">Aujourd’hui</StatusChip>
+          <StatusChip v-if="dayGroup.appointments.length > 0" tone="info"
+            >{{ dayGroup.appointments.length }} rendez-vous</StatusChip
+          >
+          <LinkButton
+            v-if="canWrite"
+            :to="newAppointmentRoute(dayGroup.day)"
+            variant="primary"
+            :accessible-name="`Prendre rendez-vous le ${formatDayFr(dayGroup.day)}`"
+          >
+            <AppIcon name="calendar-plus" />
+            Prendre RDV ce jour
+          </LinkButton>
+        </template>
+
+        <div class="space-y-4">
           <p
-            v-else-if="group.appointments.length === 0"
-            class="flex items-center gap-2 rounded-lg border border-dashed border-line bg-canvas px-4 py-3 text-muted"
+            v-if="dayGroup.appointments.length === 0"
+            class="flex items-center gap-2 rounded-xl border border-dashed border-line bg-canvas px-4 py-3 text-sm text-muted"
           >
             <AppIcon name="calendar" class="text-gold" />
-            Aucun rendez-vous ce jour-là.
+            <span>
+              Aucun rendez-vous ce jour-là. Choisissez un créneau horaire ci-dessous, un autre jour
+              ou une autre ressource.
+            </span>
           </p>
-          <div v-else class="space-y-3">
-            <AppointmentCard
-              v-for="appointment in group.appointments"
-              :key="`${appointment.id}-${appointment.version}`"
-              :appointment="appointment"
-              @changed="changed"
-              @stale="staled"
-            />
+
+          <div
+            class="divide-y divide-line overflow-hidden rounded-xl border border-line bg-surface"
+          >
+            <div
+              v-for="hour in hourRange"
+              :key="`day-${hour}`"
+              class="grid grid-cols-1 sm:grid-cols-[7.5rem_minmax(0,1fr)]"
+            >
+              <div
+                class="flex items-center justify-between gap-2 border-b border-line bg-canvas px-4 py-2.5 sm:flex-col sm:items-start sm:justify-center sm:border-r sm:border-b-0"
+              >
+                <span class="text-base font-semibold text-ink tabular-nums">{{
+                  formatHourFr(hour)
+                }}</span>
+                <span class="text-xs text-muted">
+                  {{
+                    isHourOpenForResources(dayGroup.day, hour, filteredResources)
+                      ? 'Ouvert'
+                      : 'Hors plage'
+                  }}
+                </span>
+              </div>
+              <div class="p-3 sm:p-4">
+                <div v-if="appointmentsOnHour(dayGroup.day, hour).length > 0" class="space-y-3">
+                  <AppointmentCard
+                    v-for="appointment in appointmentsOnHour(dayGroup.day, hour)"
+                    :key="`${appointment.id}-${appointment.version}`"
+                    :appointment="appointment"
+                    @changed="changed"
+                    @stale="staled"
+                  />
+                </div>
+                <div
+                  v-else
+                  class="flex min-h-11 flex-wrap items-center justify-between gap-2 text-sm text-muted"
+                >
+                  <span>
+                    {{
+                      isHourOpenForResources(dayGroup.day, hour, filteredResources)
+                        ? 'Créneau libre'
+                        : 'Fermé sur cette plage'
+                    }}
+                  </span>
+                  <LinkButton
+                    v-if="canWrite && isHourOpenForResources(dayGroup.day, hour, filteredResources)"
+                    :to="newAppointmentRoute(dayGroup.day, clockHourString(hour))"
+                    variant="secondary"
+                    :accessible-name="`Prendre RDV à ${formatHourFr(hour)} le ${formatDayFr(dayGroup.day)}`"
+                  >
+                    <AppIcon name="calendar-plus" />
+                    Prendre RDV à {{ formatHourFr(hour) }}
+                  </LinkButton>
+                </div>
+              </div>
+            </div>
           </div>
-        </SectionCard>
-      </div>
+        </div>
+      </SectionCard>
+
       <FreshnessNote
         v-if="read.freshness.value"
         :freshness="read.freshness.value"

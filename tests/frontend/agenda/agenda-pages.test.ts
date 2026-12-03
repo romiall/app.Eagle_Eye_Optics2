@@ -181,7 +181,7 @@ describe('agenda', () => {
     unmount()
   })
 
-  it('lire la date saisie ne change ni le titre ni les cartes : seul « Afficher » lit la nouvelle période', async () => {
+  it('s’ouvre par défaut sur le calendrier Semaine, bascule en Jour et seul « Afficher » lit la nouvelle période', async () => {
     // Constaté en CI un dimanche (police large) : le titre « Agenda du dimanche 8 novembre » passait de deux lignes à une
     // dès la sortie du champ « Jour », le bouton « Afficher » montait sous le clic qui le visait et le clic était perdu ;
     // l'écran affichait alors « Aucun rendez-vous ce jour-là » pour un jour qu'il n'avait pas lu.
@@ -190,32 +190,164 @@ describe('agenda', () => {
       handlers: {
         'GET /api/v1/agenda/configuration': () => json(200, { data: configuration() }),
         'GET /api/v1/appointments': (request) =>
-          json(200, { data: request.query.get('from') === '2026-10-23' ? [appointment()] : [] }),
+          json(200, {
+            data: request.query.get('from') === '2026-10-19' ? [appointment()] : [],
+          }),
       },
     })
     const { root, unmount } = await openApp('/agenda')
     await settle()
-    expect(textOf(root)).toContain('Agenda du vendredi 23 octobre 2026')
+    expect(buttonByName(root, 'Semaine')?.getAttribute('aria-pressed')).toBe('true')
+    expect(textOf(root)).toContain(
+      'Agenda : semaine du lundi 19 octobre 2026 au dimanche 25 octobre 2026',
+    )
     expect(textOf(root)).toContain('PATIENT FICTIF')
+    expect([...root.querySelectorAll('a')].map((a) => a.getAttribute('href'))).toContain(
+      '/agenda/nouveau?jour=2026-10-23&heure=09:00',
+    )
 
     // Sortie du champ : la date est lue, mais rien n'est relu ni redessiné.
     await typeDate(root, 'Jour', '26/10/2026')
-    expect(textOf(root)).toContain('Agenda du vendredi 23 octobre 2026')
-    expect(textOf(root)).not.toContain('Agenda du lundi 26 octobre 2026')
+    expect(textOf(root)).toContain(
+      'Agenda : semaine du lundi 19 octobre 2026 au dimanche 25 octobre 2026',
+    )
+    expect(textOf(root)).not.toContain('Agenda : semaine du lundi 26 octobre 2026')
     expect(textOf(root)).toContain('PATIENT FICTIF')
     expect(textOf(root)).not.toContain('Aucun rendez-vous ce jour-là')
     expect(callsTo(api, 'GET', /\/appointments$/)).toHaveLength(1)
 
-    // « Afficher » lit la période saisie, puis le titre et les cartes la suivent.
+    // « Afficher » lit la semaine saisie, puis le titre et les cartes la suivent.
     await click(buttonByName(root, 'Afficher'))
     const reads = callsTo(api, 'GET', /\/appointments$/)
     expect(reads).toHaveLength(2)
     expect(reads[1]!.query.get('from')).toBe('2026-10-26')
-    expect(reads[1]!.query.get('to')).toBe('2026-10-26')
-    expect(textOf(root)).toContain('Agenda du lundi 26 octobre 2026')
+    expect(reads[1]!.query.get('to')).toBe('2026-11-01')
+    expect(textOf(root)).toContain(
+      'Agenda : semaine du lundi 26 octobre 2026 au dimanche 1 novembre 2026',
+    )
     expect(textOf(root)).toContain('Aucun rendez-vous ce jour-là')
     expect(textOf(root)).not.toContain('PATIENT FICTIF')
+
+    // Bascule en vue Jour : frise horaire bien disposée avec créneaux réservables à l'heure.
+    await typeDate(root, 'Jour', '23/10/2026')
+    await click(buttonByName(root, 'Jour'))
+    expect(buttonByName(root, 'Jour')?.getAttribute('aria-pressed')).toBe('true')
+    expect(textOf(root)).toContain('Agenda du vendredi 23 octobre 2026')
+    expect(textOf(root)).toContain('08:00–12:00')
+    expect([...root.querySelectorAll('a')].map((a) => a.getAttribute('href'))).toContain(
+      '/agenda/nouveau?jour=2026-10-23&heure=09:00',
+    )
     unmount()
+  })
+
+  it('permet de renseigner directement l’heure lors de la prise et du déplacement d’un rendez-vous', async () => {
+    const api = stubSettingsApi({
+      permissions: RECEPTION,
+      handlers: {
+        'GET /api/v1/agenda/configuration': () => json(200, { data: configuration() }),
+        'GET /api/v1/patients/:id': () =>
+          json(200, {
+            data: {
+              id: PATIENT,
+              record_number: 'EE-2026-0001',
+              last_name: 'PATIENT FICTIF',
+              first_names: 'Test',
+            },
+          }),
+        'GET /api/v1/agenda/slots': () =>
+          json(200, {
+            data: {
+              date: '2026-10-23',
+              resource_id: RESOURCE,
+              service_id: SERVICE,
+              duration_minutes: 30,
+              slots: [
+                { starts_at: '2026-10-23T07:00:00.000Z', ends_at: '2026-10-23T07:30:00.000Z' },
+              ],
+            },
+          }),
+        'POST /api/v1/appointments': () =>
+          json(201, {
+            data: appointment({
+              starts_at: '2026-10-23T08:20:00.000Z',
+              ends_at: '2026-10-23T08:50:00.000Z',
+            }),
+          }),
+        'GET /api/v1/appointments': () => json(200, { data: [appointment()] }),
+        'POST /api/v1/appointments/:id/reschedule': () =>
+          json(200, {
+            data: appointment({
+              starts_at: '2026-10-23T09:15:00.000Z',
+              ends_at: '2026-10-23T09:45:00.000Z',
+              version: 2,
+            }),
+          }),
+      },
+    })
+
+    // Création avec heure préremplie dans l'URL puis modifiée à une minute libre (« 09h20 »).
+    const { root, unmount } = await openApp(
+      `/agenda/nouveau?patient=${PATIENT}&jour=2026-10-23&heure=08:00`,
+    )
+    await settle()
+    expect((field(root, 'Heure') as HTMLInputElement).value).toBe('08:00')
+
+    await choose(root, 'Prestation', SERVICE)
+    await choose(root, 'Professionnel ou salle', RESOURCE)
+    await settle()
+    expect(root.querySelector<HTMLInputElement>('input[name="rdv-creneau"]')?.checked).toBe(true)
+
+    await typeDate(root, 'Heure', '9h20')
+    expect((field(root, 'Heure') as HTMLInputElement).value).toBe('09:20')
+    await click(buttonByName(root, 'Confirmer le rendez-vous'))
+    expect(textOf(root)).toContain('Rendez-vous confirmé par le serveur')
+    const created = callsTo(api, 'POST', /\/appointments$/)
+    expect(created).toHaveLength(1)
+    expect(created[0]!.body).toMatchObject({
+      starts_at: '2026-10-23T08:20:00.000Z',
+      ends_at: '2026-10-23T08:50:00.000Z',
+    })
+    unmount()
+    resetEverything()
+
+    // Déplacement avec heure personnalisée.
+    const moveApi = stubSettingsApi({
+      permissions: RECEPTION,
+      handlers: {
+        'GET /api/v1/agenda/configuration': () => json(200, { data: configuration() }),
+        'GET /api/v1/appointments': () => json(200, { data: [appointment()] }),
+        'GET /api/v1/agenda/slots': () =>
+          json(200, {
+            data: {
+              date: '2026-10-23',
+              resource_id: RESOURCE,
+              service_id: SERVICE,
+              duration_minutes: 30,
+              slots: [],
+            },
+          }),
+        'POST /api/v1/appointments/:id/reschedule': () =>
+          json(200, {
+            data: appointment({
+              starts_at: '2026-10-23T09:15:00.000Z',
+              ends_at: '2026-10-23T09:45:00.000Z',
+              version: 2,
+            }),
+          }),
+      },
+    })
+    const agendaApp = await openApp('/agenda')
+    await settle()
+    await click(buttonByLabel(agendaApp.root, /Déplacer le rendez-vous de/))
+    expect((field(agendaApp.root, 'Nouvelle heure') as HTMLInputElement).value).toBe('08:00')
+    await typeDate(agendaApp.root, 'Nouvelle heure', '10:15')
+    await click(buttonByName(agendaApp.root, 'Déplacer le rendez-vous'))
+    expect(textOf(agendaApp.root)).toContain('déplacé sur le serveur (10h15)')
+    expect(callsTo(moveApi, 'POST', /\/appointments\/.+\/reschedule$/)[0]?.body).toMatchObject({
+      starts_at: '2026-10-23T09:15:00.000Z',
+      ends_at: '2026-10-23T09:45:00.000Z',
+    })
+    agendaApp.unmount()
   })
 
   it('sans agenda.write : aucune action, et le module fermé n’ouvre rien', async () => {
@@ -240,6 +372,7 @@ describe('agenda', () => {
     stubSettingsApi({ permissions: RECEPTION, modules: ['today', 'patients'] })
     const closed = await openApp('/agenda')
     await settle()
+    expect(textOf(closed.root)).not.toContain('Agenda :')
     expect(textOf(closed.root)).not.toContain('Agenda du')
     closed.unmount()
   })

@@ -166,7 +166,7 @@ export const TOPICS_PARCOURS_CLINIQUE: readonly HandbookTopic[] = [
           },
           {
             label: '2. Prendre',
-            text: 'Patient, prestation, ressource, jour, créneau libre, puis confirmation.',
+            text: 'Patient, prestation, ressource, jour et heure, puis confirmation.',
           },
           {
             label: '3. Changer',
@@ -185,7 +185,7 @@ export const TOPICS_PARCOURS_CLINIQUE: readonly HandbookTopic[] = [
           'Cliquez sur « Rendez-vous » sur l’accueil, ou sur « Nouveau rendez-vous » dans l’agenda.',
           'Étape « Patient » : cherchez le patient dans « Rechercher un patient », cliquez sur « Rechercher », puis sur sa ligne.',
           'Étape « Prestation et ressource » : choisissez la « Prestation », puis le « Professionnel ou salle ».',
-          'Étape « Jour et créneau » : saisissez le « Jour », puis cochez un créneau libre. Le jour proposé au départ est aujourd’hui : vérifiez-le.',
+          'Étape « Jour et heure » : saisissez le « Jour » et l’« Heure » (format HH:MM), ou cochez un créneau libre. Le jour proposé au départ est aujourd’hui : vérifiez-le.',
           'Étape « Note et confirmation » : écrivez au besoin une « Note administrative (facultative) », puis cliquez sur « Confirmer le rendez-vous ».',
           'Attendez « Rendez-vous confirmé par le serveur ». « Autre rendez-vous » en prend un second pour le même patient.',
         ],

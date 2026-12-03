@@ -15,14 +15,13 @@ export const PAGES_AGENDA: readonly PageHelp[] = [
     actions: [
       {
         label: 'Nouveau rendez-vous',
-        effect:
-          'Ouvre la prise de rendez-vous : patient, prestation, ressource, jour puis créneau libre.',
+        effect: 'Ouvre la prise de rendez-vous : patient, prestation, ressource, jour et heure.',
         anyPermission: ['agenda.write'],
       },
       {
         label: 'Jour',
         effect:
-          'Affiche un seul jour ; « Semaine » montre sept jours et « Mois » la grille du calendrier mensuel.',
+          'Affiche la journée par tranches horaires ; « Semaine » montre le calendrier sur sept jours et « Mois » la grille mensuelle.',
       },
       {
         label: 'Jour suivant',
@@ -273,8 +272,8 @@ export const PAGES_AGENDA: readonly PageHelp[] = [
           'Étape « Patient » : saisissez au moins 2 caractères dans « Rechercher un patient » (nom, téléphone ou numéro de dossier), puis cliquez sur « Rechercher ».',
           'Cliquez sur le patient voulu dans la liste : son nom et son numéro de dossier s’affichent. « Changer de patient » permet de corriger.',
           'Étape « Prestation et ressource » : choisissez la « Prestation », puis le « Professionnel ou salle ».',
-          'Étape « Jour et créneau » : vérifiez le « Jour » (aujourd’hui au départ). Les créneaux libres apparaissent dès que la prestation et la ressource sont choisies.',
-          'Cochez l’heure voulue parmi les créneaux libres proposés ; la durée de la prestation figure dans leur titre.',
+          'Étape « Jour et heure » : vérifiez le « Jour » (aujourd’hui au départ) et saisissez l’« Heure » (format HH:MM), ou choisissez directement un créneau libre.',
+          'Les créneaux libres proposés s’affichent dès que la prestation et la ressource sont choisies ; cliquer un créneau remplit aussi le champ « Heure ».',
           'Étape « Note et confirmation » : ajoutez si besoin une « Note administrative (facultative) ». Aucune information médicale.',
           'Cliquez sur « Confirmer le rendez-vous » et attendez la réponse : le bouton affiche « Confirmation en cours… » pendant l’envoi.',
         ],

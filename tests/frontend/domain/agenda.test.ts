@@ -2,15 +2,22 @@ import { describe, expect, it } from 'vitest'
 
 import {
   calculatedDate,
+  calendarHours,
   canMarkNoShow,
   canRegisterArrival,
+  clockHourString,
+  dayOpeningSummary,
+  formatHourFr,
   groupByDay,
+  hourOfInstant,
   isChangeable,
+  isHourOpenForResources,
   monthGridWeeks,
   NEXT_STATUSES,
   nextAttemptAllowed,
   nextAttemptRequired,
   openingHourErrors,
+  parseClockTime,
   shownDays,
   validateCancelReason,
   weekdayIndex,
@@ -168,5 +175,59 @@ describe('tentatives de contact', () => {
     expect(nextAttemptRequired('POSTPONED')).toBe(true)
     expect(nextAttemptAllowed('CONTACTED')).toBe(false)
     expect(nextAttemptAllowed('NO_RESPONSE')).toBe(true)
+  })
+})
+
+describe('heures locales et grille horaire de l’agenda', () => {
+  it('normalise les formats d’heure usuels et refuse les heures impossibles', () => {
+    expect(parseClockTime('')).toEqual({ ok: true, time: null })
+    expect(parseClockTime('09:30')).toEqual({ ok: true, time: '09:30' })
+    expect(parseClockTime('9h30')).toEqual({ ok: true, time: '09:30' })
+    expect(parseClockTime('0930')).toEqual({ ok: true, time: '09:30' })
+    expect(parseClockTime('14h')).toEqual({ ok: true, time: '14:00' })
+    expect(parseClockTime('25:00').ok).toBe(false)
+    expect(parseClockTime('09:75').ok).toBe(false)
+    expect(parseClockTime('abc').ok).toBe(false)
+    expect(clockHourString(9)).toBe('09:00')
+    expect(formatHourFr(9)).toBe('09h00')
+    expect(hourOfInstant('2026-10-23T07:30:00.000Z', ZONE)).toBe(8)
+  })
+
+  it('calcule la plage horaire du calendrier, l’ouverture par heure et la synthèse du jour', () => {
+    const friday = day('2026-10-23')
+    const sunday = day('2026-10-25')
+    const resources = [
+      {
+        active: true,
+        opening_hours: [
+          {
+            id: 'h1',
+            weekday: 5,
+            opens_at: '07:30',
+            closes_at: '12:00',
+            valid_from: null,
+            valid_to: null,
+          },
+          {
+            id: 'h2',
+            weekday: 5,
+            opens_at: '12:00',
+            closes_at: '18:30',
+            valid_from: null,
+            valid_to: null,
+          },
+        ],
+      },
+    ]
+
+    expect(isHourOpenForResources(friday, 7, resources)).toBe(true)
+    expect(isHourOpenForResources(friday, 18, resources)).toBe(true)
+    expect(isHourOpenForResources(friday, 19, resources)).toBe(false)
+    expect(isHourOpenForResources(sunday, 9, resources)).toBe(false)
+    expect(dayOpeningSummary(friday, resources)).toBe('07:30–18:30')
+    expect(dayOpeningSummary(sunday, resources)).toBe('Fermé selon les horaires hebdomadaires')
+    expect(calendarHours([friday], resources, [], ZONE)).toEqual([
+      7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18,
+    ])
   })
 })

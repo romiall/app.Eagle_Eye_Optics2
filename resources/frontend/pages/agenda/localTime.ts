@@ -1,4 +1,4 @@
-import { clinicTimeZone } from '@/app/clinicTime'
+import { clinicTimeZone, DEFAULT_CLINIC_TIME_ZONE } from '@/app/clinicTime'
 import { CivilDate } from '@/domain/values/civilDate'
 
 /**
@@ -28,4 +28,30 @@ export function localInstant(
 /** Minuit du cabinet d'un jour civil, en instant UTC. */
 export function localMidnight(day: CivilDate, timeZone: string = clinicTimeZone()): string {
   return localInstant(day, '00:00', timeZone) as string
+}
+
+/** Ajoute un nombre entier de minutes à un instant ISO UTC et retourne le nouvel instant ISO. */
+export function addMinutesToInstant(instant: string, minutes: number): string {
+  return new Date(Date.parse(instant) + minutes * 60_000).toISOString()
+}
+
+/** Heure locale du cabinet au format « HH:MM » pour un instant ISO UTC (fuseau replié si inconnu). */
+export function clinicClockTime(instant: string, timeZone: string = clinicTimeZone()): string {
+  const read = (zone: string): string => {
+    const parts = new Intl.DateTimeFormat('en-GB', {
+      timeZone: zone,
+      hour: '2-digit',
+      minute: '2-digit',
+      hourCycle: 'h23',
+    }).formatToParts(new Date(instant))
+    const part = (type: Intl.DateTimeFormatPartTypes): string =>
+      parts.find((entry) => entry.type === type)?.value ?? '00'
+    return `${part('hour')}:${part('minute')}`
+  }
+  try {
+    return read(timeZone)
+  } catch (error) {
+    if (!(error instanceof RangeError)) throw error
+    return read(DEFAULT_CLINIC_TIME_ZONE)
+  }
 }

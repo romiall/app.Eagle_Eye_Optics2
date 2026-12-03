@@ -9,7 +9,7 @@
  * Présentation : filet gauche et puce (teinte et icône) selon le statut ; dès que la carte est assez large, les
  * heures passent dans une colonne à gauche, le reste à droite. Créneaux du déplacement en pastilles.
  */
-import { computed, ref, useId } from 'vue'
+import { computed, ref, useId, watch } from 'vue'
 import { RouterLink } from 'vue-router'
 
 import { clinicTimeZone, clinicToday, formatTimeFr } from '@/app/clinicTime'
@@ -22,6 +22,7 @@ import { APPOINTMENT_LOOKS, UNKNOWN_APPOINTMENT_LOOK } from '@/components/agenda
 import ConfirmDialog from '@/components/feedback/ConfirmDialog.vue'
 import DateField from '@/components/form/DateField.vue'
 import TextAreaField from '@/components/form/TextAreaField.vue'
+import TimeField from '@/components/form/TimeField.vue'
 import StatusChip from '@/components/layout/StatusChip.vue'
 import AppButton from '@/components/ui/AppButton.vue'
 import AppIcon from '@/components/ui/AppIcon.vue'
@@ -37,6 +38,9 @@ import {
 } from '@/domain/agenda/agenda'
 import type { Appointment, AvailableSlots } from '@/domain/contracts/generated'
 import { patientDisplayName } from '@/domain/patients/identity'
+import { CivilDate } from '@/domain/values/civilDate'
+
+import { clinicClockTime, localInstant } from './localTime'
 
 const props = defineProps<{ appointment: Appointment }>()
 const emit = defineEmits<{ changed: [message: string]; stale: [message: string] }>()
@@ -181,15 +185,42 @@ async function markNoShow(): Promise<void> {
 
 // --- Déplacer --------------------------------------------------------------------------------------
 const moving = ref(false)
+const moveDayField = ref<{ commit: () => boolean } | null>(null)
+const moveTimeField = ref<{ commit: () => boolean } | null>(null)
 const moveDay = ref<string | null>(null)
+const moveTime = ref<string | null>(null)
 const slots = ref<AvailableSlots | null>(null)
 const slotsError = ref<string | null>(null)
 const loadingSlots = ref(false)
 const chosen = ref<string | null>(null)
 
+function matchMoveSlotForTime(time: string | null): void {
+  if (time === null || slots.value === null) {
+    chosen.value = null
+    return
+  }
+  const match = slots.value.slots.find(
+    (candidate) => clinicClockTime(candidate.starts_at, timeZone) === time,
+  )
+  chosen.value = match?.starts_at ?? null
+}
+
+function onMoveTimeInput(next: string | null): void {
+  error.value = null
+  matchMoveSlotForTime(next)
+}
+
+watch(chosen, (slotStart) => {
+  if (slotStart === null) return
+  error.value = null
+  const clock = clinicClockTime(slotStart, timeZone)
+  if (moveTime.value !== clock) moveTime.value = clock
+})
+
 function startMove(): void {
   moving.value = true
   moveDay.value = dayOf(props.appointment.starts_at, timeZone).toString()
+  moveTime.value = clinicClockTime(props.appointment.starts_at, timeZone)
   void loadSlots()
 }
 
@@ -207,6 +238,7 @@ async function loadSlots(): Promise<void> {
         props.appointment.service_id,
       )
     ).data
+    matchMoveSlotForTime(moveTime.value)
   } catch {
     slotsError.value = 'Créneaux indisponibles : la lecture du serveur a échoué. Réessayez.'
   } finally {
@@ -216,9 +248,30 @@ async function loadSlots(): Promise<void> {
 
 async function confirmMove(): Promise<void> {
   if (saving.value) return
+  const dayOk = moveDayField.value?.commit() ?? true
+  const timeOk = moveTimeField.value?.commit() ?? true
+  if (!dayOk || !timeOk || moveDay.value === null) {
+    error.value = 'Indiquez un jour et une heure valides (format HH:MM).'
+    return
+  }
+  let startsAt: string | null = null
+  let endsAt: string | null = null
   const slot = slots.value?.slots.find((candidate) => candidate.starts_at === chosen.value)
-  if (slot === undefined) {
-    error.value = 'Choisissez un nouveau créneau.'
+  if (slot !== undefined) {
+    startsAt = slot.starts_at
+    endsAt = slot.ends_at
+  } else if (moveTime.value !== null) {
+    const parsedDay = CivilDate.parse(moveDay.value)
+    const start = parsedDay === null ? null : localInstant(parsedDay, moveTime.value, timeZone)
+    const durationMs =
+      Date.parse(props.appointment.ends_at) - Date.parse(props.appointment.starts_at)
+    if (start !== null && durationMs > 0) {
+      startsAt = start
+      endsAt = new Date(Date.parse(start) + durationMs).toISOString()
+    }
+  }
+  if (startsAt === null || endsAt === null) {
+    error.value = 'Choisissez une heure ou un créneau libre.'
     return
   }
   error.value = null
@@ -230,10 +283,10 @@ async function confirmMove(): Promise<void> {
         path: `/appointments/${props.appointment.id}/reschedule`,
         expectedVersion: 'entity',
       },
-      payload: { starts_at: slot.starts_at, ends_at: slot.ends_at },
+      payload: { starts_at: startsAt, ends_at: endsAt },
       expectedVersion: props.appointment.version,
     }),
-    `Rendez-vous de ${name.value} déplacé sur le serveur (${formatTimeFr(slot.starts_at)}).`,
+    `Rendez-vous de ${name.value} déplacé sur le serveur (${formatTimeFr(startsAt)}).`,
   )
   if (closed) moving.value = false
 }
@@ -389,12 +442,23 @@ async function confirmMove(): Promise<void> {
         novalidate
         @submit.prevent="confirmMove"
       >
-        <div class="sm:max-w-xs">
+        <div class="form-grid">
           <DateField
+            ref="moveDayField"
             v-model="moveDay"
             label="Nouveau jour"
             :control-id="`${ids}-jour`"
+            required
             @update:model-value="loadSlots"
+          />
+          <TimeField
+            ref="moveTimeField"
+            v-model="moveTime"
+            label="Nouvelle heure"
+            :control-id="`${ids}-heure`"
+            required
+            hint="Format HH:MM ou créneau libre ci-dessous."
+            @update:model-value="onMoveTimeInput"
           />
         </div>
         <p v-if="loadingSlots" role="status" class="flex items-center gap-2 text-muted">
