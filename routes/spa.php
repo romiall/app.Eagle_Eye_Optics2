@@ -16,6 +16,8 @@ Route::get('/sw.js', [SpaController::class, 'serviceWorker'])->name('pwa.service
 Route::get('/manifest.webmanifest', [SpaController::class, 'manifest'])->name('pwa.manifest');
 Route::get('/confidentialite', [SpaController::class, 'privacyPolicy'])->name('legal.privacy.fr');
 Route::get('/privacy-policy', [SpaController::class, 'privacyPolicy'])->name('legal.privacy.en');
+Route::get('/conditions-utilisation', [SpaController::class, 'termsOfService'])->name('legal.terms.fr');
+Route::get('/terms-of-service', [SpaController::class, 'termsOfService'])->name('legal.terms.en');
 
 /*
 | Repli SPA pour les URL de navigation du routeur Vue. Exclusions, qui repondent 404 :

@@ -159,7 +159,8 @@
         </main>
 
         <footer class="privacy-footer">
-            Eagle’s Eye Optics · <a href="/confidentialite">Version française</a> · <a href="/privacy-policy">Privacy Policy</a>
+            Eagle’s Eye Optics · <a href="/confidentialite">Politique de confidentialité</a> ·
+            <a href="/conditions-utilisation">Conditions d’utilisation</a>
         </footer>
     </div>
 </body>

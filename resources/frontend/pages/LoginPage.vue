@@ -125,12 +125,17 @@ async function submit(): Promise<void> {
       />
       <span aria-hidden="true" class="h-0.5 w-16 rounded-full bg-gold"></span>
       <p class="max-w-xs text-sm font-medium text-muted">Espace réservé au personnel du cabinet</p>
-      <a
-        href="/confidentialite"
-        class="text-xs font-medium text-muted underline underline-offset-2 hover:text-primary"
+      <div
+        class="flex flex-wrap items-center justify-center gap-x-3 gap-y-1 text-xs font-medium text-muted"
       >
-        Politique de confidentialité
-      </a>
+        <a href="/confidentialite" class="underline underline-offset-2 hover:text-primary">
+          Politique de confidentialité
+        </a>
+        <span aria-hidden="true">·</span>
+        <a href="/conditions-utilisation" class="underline underline-offset-2 hover:text-primary">
+          Conditions d’utilisation
+        </a>
+      </div>
     </div>
     <div class="space-y-6 bg-canvas px-6 py-8 sm:px-8 md:px-10 md:py-14">
       <PageHeader

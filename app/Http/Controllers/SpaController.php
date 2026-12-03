@@ -37,6 +37,17 @@ class SpaController extends Controller
     }
 
     /**
+     * Conditions d'utilisation publiques rendues côté serveur (sans session, sans JS requis),
+     * vérifiables directement par Google OAuth Verification sur l'origine officielle.
+     */
+    public function termsOfService(): Response
+    {
+        return response()
+            ->view('terms')
+            ->header('Cache-Control', 'public, max-age=3600');
+    }
+
+    /**
      * Le service worker est généré par Vite dans public/build ; il est servi à /sw.js pour couvrir
      * toute l'origine. Revalidation obligatoire pour que les mises à jour soient détectées.
      */
