@@ -161,7 +161,7 @@ test.describe('menu « Vente » et entrées en caisse lisibles', () => {
 
     // 5. Sur téléphone (360 px) : raccourci « Vente » visible dans la barre du bas sans débordement horizontal.
     await page.setViewportSize({ width: 360, height: 740 })
-    const bottomBar = page.getByRole('navigation', { name: 'Navigation rapide' })
+    const bottomBar = page.getByRole('navigation', { name: 'Raccourcis' })
     await expect(bottomBar.getByRole('link', { name: 'Vente', exact: true })).toBeVisible()
     const overflow = await page.evaluate(
       () => document.documentElement.scrollWidth > document.documentElement.clientWidth,
