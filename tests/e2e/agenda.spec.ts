@@ -13,7 +13,7 @@ async function signIn(page: Page, role: string): Promise<void> {
   const account = demoAccount(role)
   await page.goto('/connexion')
   await page.getByLabel('Identifiant').fill(account.login)
-  await page.getByRole('textbox', { name: /Mot de passe/ }).fill(account.password)
+  await page.getByLabel('Mot de passe').fill(account.password)
   await page.getByRole('button', { name: 'Se connecter' }).click()
   await expect(page.getByRole('heading', { level: 1, name: /^Bonjour / })).toBeVisible()
 }

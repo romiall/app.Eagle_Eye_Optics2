@@ -8953,6 +8953,181 @@ paths:
       x-idempotency: "none"
       x-implementation-status: "IMPLEMENTED"
       x-backlog-task: "L2D09"
+  /v1/integrations/google/oauth/callback:
+    get:
+      operationId: "CompleteGoogleCalendarOAuth"
+      summary: "Finaliser le retour OAuth 2.0 Google Agenda (redirection vers l'application)"
+      tags:
+        - "Réservation publique (L2)"
+      description: "Route de retour OAuth 2.0 sans cookie cross-site : authentifiée par state aléatoire à usage unique et PKCE S256, puis redirection vers l'application."
+      security: []
+      parameters:
+        - name: "code"
+          in: "query"
+          required: false
+          description: "Code d'autorisation OAuth renvoyé par Google."
+          schema:
+            type: "string"
+        - name: "state"
+          in: "query"
+          required: false
+          description: "Jeton d'état aléatoire à usage unique (PKCE)."
+          schema:
+            type: "string"
+        - name: "error"
+          in: "query"
+          required: false
+          description: "Code d'erreur éventuel renvoyé par Google."
+          schema:
+            type: "string"
+      responses:
+        "302":
+          description: "Succès, sans contenu."
+        "429":
+          $ref: "#/components/responses/RateLimited"
+      x-reauthentication: false
+      x-idempotency: "none"
+      x-implementation-status: "IMPLEMENTED"
+      x-backlog-task: "L2D02"
+  /v1/integrations/google/status:
+    get:
+      operationId: "GetGoogleCalendarStatus"
+      summary: "État de connexion Google Agenda du cabinet"
+      tags:
+        - "Réservation publique (L2)"
+      security:
+        - sessionCookie: []
+      responses:
+        "200":
+          description: "Succès."
+          content:
+            application/json:
+              schema:
+                $ref: "./schemas/resources/communication.json#/$defs/GoogleCalendarStatusResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "419":
+          $ref: "#/components/responses/SessionExpired"
+      x-permission:
+        - "integration.manage"
+        - "agenda.read"
+      x-reauthentication: false
+      x-idempotency: "none"
+      x-implementation-status: "IMPLEMENTED"
+      x-backlog-task: "L2D02"
+  /v1/integrations/google/oauth/start:
+    post:
+      operationId: "StartGoogleCalendarOAuth"
+      summary: "Démarrer la connexion OAuth 2.0 Google Agenda (PKCE)"
+      tags:
+        - "Réservation publique (L2)"
+      security:
+        - sessionCookie: []
+          xsrfToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "./schemas/requests/http.json#/$defs/StartGoogleOAuthRequest"
+      responses:
+        "200":
+          description: "Succès."
+          content:
+            application/json:
+              schema:
+                $ref: "./schemas/resources/communication.json#/$defs/GoogleOAuthStartResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "419":
+          $ref: "#/components/responses/SessionExpired"
+        "503":
+          $ref: "#/components/responses/Unavailable"
+      x-permission:
+        - "integration.manage"
+        - "agenda.write"
+      x-reauthentication: false
+      x-idempotency: "none"
+      x-implementation-status: "IMPLEMENTED"
+      x-backlog-task: "L2D02"
+  /v1/integrations/google/calendar:
+    post:
+      operationId: "SelectGoogleCalendar"
+      summary: "Choisir l'agenda Google cible de synchronisation"
+      tags:
+        - "Réservation publique (L2)"
+      security:
+        - sessionCookie: []
+          xsrfToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "./schemas/requests/http.json#/$defs/SelectGoogleCalendarRequest"
+      responses:
+        "200":
+          description: "Succès."
+          content:
+            application/json:
+              schema:
+                $ref: "./schemas/resources/communication.json#/$defs/GoogleCalendarStatusResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "419":
+          $ref: "#/components/responses/SessionExpired"
+        "422":
+          $ref: "#/components/responses/ValidationFailed"
+        "503":
+          $ref: "#/components/responses/Unavailable"
+      x-permission:
+        - "integration.manage"
+        - "agenda.write"
+      x-reauthentication: false
+      x-idempotency: "none"
+      x-implementation-status: "IMPLEMENTED"
+      x-backlog-task: "L2D02"
+  /v1/integrations/google/disconnect:
+    post:
+      operationId: "DisconnectGoogleCalendar"
+      summary: "Déconnecter le compte Google Agenda du cabinet"
+      tags:
+        - "Réservation publique (L2)"
+      security:
+        - sessionCookie: []
+          xsrfToken: []
+      responses:
+        "200":
+          description: "Succès."
+          content:
+            application/json:
+              schema:
+                $ref: "./schemas/resources/communication.json#/$defs/GoogleCalendarStatusResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "419":
+          $ref: "#/components/responses/SessionExpired"
+        "503":
+          $ref: "#/components/responses/Unavailable"
+      x-permission:
+        - "integration.manage"
+        - "agenda.write"
+      x-reauthentication: false
+      x-idempotency: "none"
+      x-implementation-status: "IMPLEMENTED"
+      x-backlog-task: "L2D02"
   /v1/integrations/google/states:
     get:
       operationId: "ListCalendarSyncStates"

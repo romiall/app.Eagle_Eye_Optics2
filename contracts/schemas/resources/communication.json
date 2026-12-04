@@ -526,6 +526,295 @@
         }
       }
     },
+    "GoogleCalendarOption": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "summary",
+        "primary"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 255
+        },
+        "summary": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 255
+        },
+        "primary": {
+          "type": "boolean"
+        }
+      }
+    },
+    "GoogleCalendarAccountSummary": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "email",
+        "display_name",
+        "status",
+        "calendar_id",
+        "calendar_label",
+        "available_calendars",
+        "auto_sync",
+        "token_expires_at",
+        "updated_at"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "../../schemas/common.json#/$defs/Ulid"
+        },
+        "email": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 254
+        },
+        "display_name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 255
+        },
+        "status": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "calendar_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 255
+        },
+        "calendar_label": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 255
+        },
+        "available_calendars": {
+          "type": "array",
+          "minItems": 0,
+          "items": {
+            "$ref": "#/$defs/GoogleCalendarOption"
+          }
+        },
+        "auto_sync": {
+          "type": "boolean"
+        },
+        "token_expires_at": {
+          "$ref": "../../schemas/common.json#/$defs/NullableInstant"
+        },
+        "updated_at": {
+          "$ref": "../../schemas/common.json#/$defs/Instant"
+        }
+      }
+    },
+    "GoogleCalendarStateItem": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "integration_account_id",
+        "resource_id",
+        "external_calendar_id",
+        "status",
+        "last_full_sync_at",
+        "last_incremental_sync_at",
+        "last_error_code",
+        "push_expires_at",
+        "version",
+        "updated_at"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "../../schemas/common.json#/$defs/Ulid"
+        },
+        "integration_account_id": {
+          "$ref": "../../schemas/common.json#/$defs/Ulid"
+        },
+        "resource_id": {
+          "$ref": "../../schemas/common.json#/$defs/Ulid"
+        },
+        "resource_name": {
+          "anyOf": [
+            {
+              "type": "string",
+              "minLength": 0,
+              "maxLength": 180
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "external_calendar_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 255
+        },
+        "status": {
+          "$ref": "../../schemas/enums.json#/$defs/calendar_sync_states.status"
+        },
+        "last_full_sync_at": {
+          "$ref": "../../schemas/common.json#/$defs/NullableInstant"
+        },
+        "last_incremental_sync_at": {
+          "$ref": "../../schemas/common.json#/$defs/NullableInstant"
+        },
+        "last_error_code": {
+          "anyOf": [
+            {
+              "type": "string",
+              "minLength": 0,
+              "maxLength": 100
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "push_expires_at": {
+          "$ref": "../../schemas/common.json#/$defs/NullableInstant"
+        },
+        "version": {
+          "$ref": "../../schemas/common.json#/$defs/Version"
+        },
+        "updated_at": {
+          "$ref": "../../schemas/common.json#/$defs/Instant"
+        }
+      }
+    },
+    "GoogleCalendarStatus": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "mode",
+        "oauth_configured",
+        "connected",
+        "redirect_uri",
+        "account",
+        "linked_resources_count",
+        "active_resources_count",
+        "last_sync_at",
+        "last_error_code",
+        "has_conflicts",
+        "states"
+      ],
+      "properties": {
+        "mode": {
+          "type": "string",
+          "enum": [
+            "fake",
+            "live",
+            "disabled"
+          ]
+        },
+        "oauth_configured": {
+          "type": "boolean"
+        },
+        "connected": {
+          "type": "boolean"
+        },
+        "redirect_uri": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 500
+        },
+        "account": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/GoogleCalendarAccountSummary"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "linked_resources_count": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "active_resources_count": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "last_sync_at": {
+          "$ref": "../../schemas/common.json#/$defs/NullableInstant"
+        },
+        "last_error_code": {
+          "anyOf": [
+            {
+              "type": "string",
+              "minLength": 0,
+              "maxLength": 100
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "has_conflicts": {
+          "type": "boolean"
+        },
+        "states": {
+          "type": "array",
+          "minItems": 0,
+          "items": {
+            "$ref": "#/$defs/GoogleCalendarStateItem"
+          }
+        }
+      }
+    },
+    "GoogleCalendarStatusResponse": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "data"
+      ],
+      "properties": {
+        "data": {
+          "$ref": "#/$defs/GoogleCalendarStatus"
+        }
+      }
+    },
+    "GoogleOAuthStartResult": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "authorization_url",
+        "mode"
+      ],
+      "properties": {
+        "authorization_url": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 2048
+        },
+        "mode": {
+          "type": "string",
+          "enum": [
+            "fake",
+            "live",
+            "disabled"
+          ]
+        }
+      }
+    },
+    "GoogleOAuthStartResponse": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "data"
+      ],
+      "properties": {
+        "data": {
+          "$ref": "#/$defs/GoogleOAuthStartResult"
+        }
+      }
+    },
     "PublicBookingAdminItem": {
       "type": "object",
       "additionalProperties": false,

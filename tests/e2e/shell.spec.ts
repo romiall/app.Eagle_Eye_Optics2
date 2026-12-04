@@ -42,12 +42,16 @@ test.describe('coquille de l’application (F09)', () => {
     // (docs/implementation/modules.md) : actions d'accueil du dossier patient, raccourcis de travail par activité,
     // puis le changement de son mot de passe et l'aide ; ni message « aucun module livré », ni module futur.
     await expect(page.getByText('Aucun module métier livré pour l’instant')).toHaveCount(0)
-    await expect(page.getByRole('main').getByRole('link')).toHaveText([
-      'Voir la file du jour',
-      'Voir l’agenda',
-      'Voir la caisse du jour',
-      'Voir les alertes',
-      'Voir les alertes',
+    const main = page.getByRole('main')
+    const today = main.getByRole('region', { name: 'Aujourd’hui' })
+    for (const label of ['Voir la file du jour', 'Voir l’agenda', 'Voir la caisse du jour']) {
+      await expect(today.getByRole('link', { name: label })).toBeVisible()
+    }
+    await expect(today.getByRole('link', { name: 'Voir les alertes' })).toHaveCount(2)
+    // Actions, raccourcis par activité et liens de compte (hors tuiles conditionnelles de la base partagée dans « Aujourd’hui »).
+    await expect(
+      main.locator(':scope > section > :not([aria-labelledby="titre-accueil-jour"]) a'),
+    ).toHaveText([
       'Nouveau patient',
       'Nouvelle consultation',
       'Rechercher',
