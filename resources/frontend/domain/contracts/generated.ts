@@ -515,9 +515,9 @@ export type WorkshopOrderEyesEye = ("OD" | "OG")
  */
 export type WorkshopOrdersStatus = ("ORDERED" | "RECEIVED" | "MOUNTING" | "QUALITY_CHECK" | "READY" | "DELIVERED" | "CANCELLED")
 /**
- * Codes du fichier 08 et compléments documentés (F05, L2). Un nouveau code s'ajoute ici avec sa route. STATE_TRANSITION_REFUSED (409) : l'état actuel de la ressource ne permet pas l'opération (consultation déjà démarrée, visite non démarrable, consultation terminée) ; details.current_status porte ce statut. MODULE_NOT_ENABLED (409, O05) : la commande d'un poste relève d'un module fermé par le déploiement (EEO_ENABLED_MODULES) ; elle n'est jamais appliquée, elle reste dans l'inbox du serveur en conflit durable (CONFLICT_REQUIRES_REVIEW), et ne se rejoue qu'une fois le module ouvert, sur décision motivée de la gérante. INTEGRATION_UNAVAILABLE (503, L2) : connecteur externe indisponible ou injoignable. ASSISTANT_DISABLED (503, L2) : assistant automatisé désactivé pour le cabinet. KNOWLEDGE_CODE_EXISTS (409, L2) : une fiche de connaissance utilise déjà ce code dans ce cabinet.
+ * Codes du fichier 08 et compléments documentés (F05, L2). Un nouveau code s'ajoute ici avec sa route. STATE_TRANSITION_REFUSED (409) : l'état actuel de la ressource ne permet pas l'opération (consultation déjà démarrée, visite non démarrable, consultation terminée) ; details.current_status porte ce statut. MODULE_NOT_ENABLED (409, O05) : la commande d'un poste relève d'un module fermé par le déploiement (EEO_ENABLED_MODULES) ; elle n'est jamais appliquée, elle reste dans l'inbox du serveur en conflit durable (CONFLICT_REQUIRES_REVIEW), et ne se rejoue qu'une fois le module ouvert, sur décision motivée de la gérante. INTEGRATION_UNAVAILABLE (503, L2) : connecteur externe indisponible ou injoignable. GOOGLE_OAUTH_NOT_CONFIGURED (503, L2) : identifiants OAuth 2.0 Google Agenda absents sur le serveur. ASSISTANT_DISABLED (503, L2) : assistant automatisé désactivé pour le cabinet. KNOWLEDGE_CODE_EXISTS (409, L2) : une fiche de connaissance utilise déjà ce code dans ce cabinet.
  */
-export type ErrorCode = ("AUTH_REQUIRED" | "SESSION_CONTEXT_EXPIRED" | "SESSION_REQUIRED" | "ACTION_FORBIDDEN" | "RESOURCE_NOT_FOUND" | "METHOD_NOT_ALLOWED" | "VERSION_CONFLICT" | "STATE_TRANSITION_REFUSED" | "PAYMENT_EXCEEDS_BALANCE" | "STOCK_UNAVAILABLE" | "IDEMPOTENCY_PAYLOAD_MISMATCH" | "SLOT_UNAVAILABLE" | "VALIDATION_FAILED" | "EXAM_PAYMENT_REQUIRED" | "APPROVAL_REQUIRED_OR_EXPIRED" | "REAUTHENTICATION_REQUIRED" | "LOT_EXPIRED" | "RATE_LIMITED" | "DEPENDENCY_UNAVAILABLE" | "CLINIC_NOT_CONFIGURED" | "CLINIC_ALREADY_SET_UP" | "LAST_MANAGER_REQUIRED" | "MANAGER_RESET_REQUIRES_CONSOLE" | "SELF_DEACTIVATION_FORBIDDEN" | "SELF_OVERRIDE_FORBIDDEN" | "SELF_RESET_FORBIDDEN" | "SELF_ROLE_CHANGE_FORBIDDEN" | "WRITE_OWNER_REQUIRED" | "NUMBER_RANGE_EXHAUSTED" | "GRANT_EXPIRED_OR_REVOKED" | "AUTHORIZATION_REVIEW_REQUIRED" | "SYNC_INTEGRITY_FAILED" | "SYNC_SEQUENCE_GAP" | "SYNC_INCOMPLETE" | "NUMBER_RANGE_INVALID" | "DEPENDENCY_REJECTED" | "FINANCIAL_DEVICE_ELSEWHERE" | "DEVICE_REPLACED" | "PAYLOAD_TOO_LARGE" | "SERVER_BUSY" | "MODULE_NOT_ENABLED" | "INTEGRATION_UNAVAILABLE" | "ASSISTANT_DISABLED" | "KNOWLEDGE_CODE_EXISTS" | "HTTP_ERROR" | "INTERNAL_ERROR")
+export type ErrorCode = ("AUTH_REQUIRED" | "SESSION_CONTEXT_EXPIRED" | "SESSION_REQUIRED" | "ACTION_FORBIDDEN" | "RESOURCE_NOT_FOUND" | "METHOD_NOT_ALLOWED" | "VERSION_CONFLICT" | "STATE_TRANSITION_REFUSED" | "PAYMENT_EXCEEDS_BALANCE" | "STOCK_UNAVAILABLE" | "IDEMPOTENCY_PAYLOAD_MISMATCH" | "SLOT_UNAVAILABLE" | "VALIDATION_FAILED" | "EXAM_PAYMENT_REQUIRED" | "APPROVAL_REQUIRED_OR_EXPIRED" | "REAUTHENTICATION_REQUIRED" | "LOT_EXPIRED" | "RATE_LIMITED" | "DEPENDENCY_UNAVAILABLE" | "CLINIC_NOT_CONFIGURED" | "CLINIC_ALREADY_SET_UP" | "LAST_MANAGER_REQUIRED" | "MANAGER_RESET_REQUIRES_CONSOLE" | "SELF_DEACTIVATION_FORBIDDEN" | "SELF_OVERRIDE_FORBIDDEN" | "SELF_RESET_FORBIDDEN" | "SELF_ROLE_CHANGE_FORBIDDEN" | "WRITE_OWNER_REQUIRED" | "NUMBER_RANGE_EXHAUSTED" | "GRANT_EXPIRED_OR_REVOKED" | "AUTHORIZATION_REVIEW_REQUIRED" | "SYNC_INTEGRITY_FAILED" | "SYNC_SEQUENCE_GAP" | "SYNC_INCOMPLETE" | "NUMBER_RANGE_INVALID" | "DEPENDENCY_REJECTED" | "FINANCIAL_DEVICE_ELSEWHERE" | "DEVICE_REPLACED" | "PAYLOAD_TOO_LARGE" | "SERVER_BUSY" | "MODULE_NOT_ENABLED" | "INTEGRATION_UNAVAILABLE" | "GOOGLE_OAUTH_NOT_CONFIGURED" | "ASSISTANT_DISABLED" | "KNOWLEDGE_CODE_EXISTS" | "HTTP_ERROR" | "INTERNAL_ERROR")
 /**
  * Contenu exact de l'opération à approuver ; la nature (kind) fixe l'action, la cible et les champs.
  */
@@ -773,6 +773,8 @@ SchemasRequestsHttpJsonUpdateIntegrationAccountRequest?: UpdateIntegrationAccoun
 SchemasRequestsHttpJsonProcessOutboxRequest?: ProcessOutboxRequest
 SchemasRequestsHttpJsonSaveCalendarSyncStateRequest?: SaveCalendarSyncStateRequest
 SchemasRequestsHttpJsonCalendarSyncRunRequest?: CalendarSyncRunRequest
+SchemasRequestsHttpJsonStartGoogleOAuthRequest?: StartGoogleOAuthRequest
+SchemasRequestsHttpJsonSelectGoogleCalendarRequest?: SelectGoogleCalendarRequest
 SchemasRequestsHttpJsonDecidePublicBookingRequest?: DecidePublicBookingRequest
 SchemasRequestsHttpJsonSaveProspectContactRequest?: SaveProspectContactRequest
 SchemasRequestsHttpJsonUpdateProspectContactRequest?: UpdateProspectContactRequest
@@ -929,6 +931,13 @@ SchemasResourcesCommunicationJsonCalendarSyncStateList?: CalendarSyncStateList
 SchemasResourcesCommunicationJsonCalendarSyncStateResponse?: CalendarSyncStateResponse
 SchemasResourcesCommunicationJsonCalendarSyncRunResult?: CalendarSyncRunResult
 SchemasResourcesCommunicationJsonCalendarSyncRunResultResponse?: CalendarSyncRunResultResponse
+SchemasResourcesCommunicationJsonGoogleCalendarOption?: GoogleCalendarOption
+SchemasResourcesCommunicationJsonGoogleCalendarAccountSummary?: GoogleCalendarAccountSummary
+SchemasResourcesCommunicationJsonGoogleCalendarStateItem?: GoogleCalendarStateItem
+SchemasResourcesCommunicationJsonGoogleCalendarStatus?: GoogleCalendarStatus
+SchemasResourcesCommunicationJsonGoogleCalendarStatusResponse?: GoogleCalendarStatusResponse
+SchemasResourcesCommunicationJsonGoogleOAuthStartResult?: GoogleOAuthStartResult
+SchemasResourcesCommunicationJsonGoogleOAuthStartResponse?: GoogleOAuthStartResponse
 SchemasResourcesCommunicationJsonPublicBookingAdminItem?: PublicBookingAdminItem
 SchemasResourcesCommunicationJsonPublicBookingAdminPage?: PublicBookingAdminPage
 SchemasResourcesCommunicationJsonPublicBookingAdminResponse?: PublicBookingAdminResponse
@@ -7179,6 +7188,12 @@ export interface CalendarSyncRunRequest {
 resource_id?: NullableUlid
 full_resync?: boolean
 }
+export interface StartGoogleOAuthRequest {
+return_to?: (string | null)
+}
+export interface SelectGoogleCalendarRequest {
+calendar_id: string
+}
 export interface DecidePublicBookingRequest {
 resource_id?: NullableUlid
 reason?: (string | null)
@@ -9467,6 +9482,66 @@ states: CalendarSyncState[]
 }
 export interface CalendarSyncRunResultResponse {
 data: CalendarSyncRunResult
+}
+export interface GoogleCalendarOption {
+id: string
+summary: string
+primary: boolean
+}
+export interface GoogleCalendarAccountSummary {
+id: Ulid
+email: string
+display_name: string
+status: string
+calendar_id: string
+calendar_label: string
+/**
+ * @minItems 0
+ */
+available_calendars: GoogleCalendarOption[]
+auto_sync: boolean
+token_expires_at: NullableInstant
+updated_at: Instant
+}
+export interface GoogleCalendarStateItem {
+id: Ulid
+integration_account_id: Ulid
+resource_id: Ulid
+resource_name?: (string | null)
+external_calendar_id: string
+status: CalendarSyncStatesStatus
+last_full_sync_at: NullableInstant
+last_incremental_sync_at: NullableInstant
+last_error_code: (string | null)
+push_expires_at: NullableInstant
+version: Version
+updated_at: Instant
+}
+export interface GoogleCalendarStatus {
+mode: ("fake" | "live" | "disabled")
+oauth_configured: boolean
+connected: boolean
+redirect_uri: string
+account: (GoogleCalendarAccountSummary | null)
+linked_resources_count: number
+active_resources_count: number
+last_sync_at: NullableInstant
+last_error_code: (string | null)
+has_conflicts: boolean
+/**
+ * @minItems 0
+ */
+states: GoogleCalendarStateItem[]
+}
+export interface GoogleCalendarStatusResponse {
+data: GoogleCalendarStatus
+}
+export interface GoogleOAuthStartResult {
+authorization_url: string
+mode: ("fake" | "live" | "disabled")
+}
+export interface GoogleOAuthStartResponse {
+data: GoogleOAuthStartResult
 }
 export interface PublicBookingAdminItem {
 id: Ulid

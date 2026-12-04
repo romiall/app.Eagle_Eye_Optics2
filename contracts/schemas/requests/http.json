@@ -3204,6 +3204,39 @@
         }
       }
     },
+    "StartGoogleOAuthRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [],
+      "properties": {
+        "return_to": {
+          "anyOf": [
+            {
+              "type": "string",
+              "minLength": 0,
+              "maxLength": 500
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      }
+    },
+    "SelectGoogleCalendarRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "calendar_id"
+      ],
+      "properties": {
+        "calendar_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 255
+        }
+      }
+    },
     "DecidePublicBookingRequest": {
       "type": "object",
       "additionalProperties": false,

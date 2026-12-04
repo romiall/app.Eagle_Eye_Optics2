@@ -119,7 +119,11 @@ test.describe('nouvelle consultation (C01) sur la vraie application', () => {
     await expect(page.locator('[id="mesure-OBJECTIVE-OD-sphere"]')).toHaveValue('-1,25')
 
     // Pendant l'examen, un bloc mène à la prescription optique (écran à part, utilisable dès l'examen en cours).
-    await expect(page.getByRole('link', { name: 'Prescription optique' })).toBeVisible()
+    await expect(
+      page
+        .getByRole('region', { name: 'Prescription optique' })
+        .getByRole('link', { name: 'Prescription optique' }),
+    ).toBeVisible()
 
     // Un patient sans arrivée : recherché, son arrivée est enregistrée puis l'examen démarre.
     await page.goto('/consultations')

@@ -177,7 +177,10 @@ test.describe('G1 : tranche urgente persistante et rejouable (AT36 à AT38)', ()
       await expect(main.locator('[data-montant="due"]')).toContainText('50 000 FCFA')
       await expect(main).toContainText(/en attente de synchronisation/i)
       await expect(main).not.toContainText('Consolidé sur le serveur')
-      const [receipt1] = receiptNumbers(await main.innerText()).filter((r) => r !== initialReceipt)
+      const paymentsSection = main.getByRole('region', { name: 'Encaissements et reçus' })
+      const [receipt1] = receiptNumbers(await paymentsSection.innerText()).filter(
+        (r) => r !== initialReceipt,
+      )
       expect(receipt1).toMatch(/^TEST-REC-\d{4}-\d{6}$/)
 
       await page.getByRole('button', { name: 'Nouvel encaissement' }).click()
@@ -185,7 +188,7 @@ test.describe('G1 : tranche urgente persistante et rejouable (AT36 à AT38)', ()
       await expect(main).toContainText('Reste à encaisser maintenant : 0 FCFA')
       await expect(main.locator('[data-montant="due"]')).toContainText('0 FCFA')
       await expect(main.locator('[data-montant="collected"]')).toContainText('80 000 FCFA')
-      const [first, receipt2] = receiptNumbers(await main.innerText()).filter(
+      const [first, receipt2] = receiptNumbers(await paymentsSection.innerText()).filter(
         (r) => r !== initialReceipt,
       )
       expect(first).toBe(receipt1)
