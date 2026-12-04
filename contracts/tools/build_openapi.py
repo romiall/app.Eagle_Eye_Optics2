@@ -861,6 +861,21 @@ OPERATIONS_TABLE = [
        params=(('path', 'provider', 'Connecteur cible : google, kommo, meta ou sms.'),), errors=(400, 403, 413, 422, 429)),
 
     # --- Google Calendar et gestion des demandes publiques (L2D02) -------------------------------
+    op('get', '/v1/integrations/google/oauth/callback', 'CompleteGoogleOAuthCallback', 'Finaliser le retour OAuth 2.0 Google Agenda', 'Réservation publique (L2)',
+       status=302, implemented=True, task='L2D02', security='none', idempotent=False,
+       params=(('query', 'code', 'Code d\'autorisation OAuth 2.0 renvoyé par Google.'),
+               ('query', 'state', 'Jeton d\'état aléatoire à usage unique (PKCE).'),
+               ('query', 'error', 'Code d\'erreur éventuel renvoyé par Google.')),
+       errors=(429,),
+       description='Authentifiée par le jeton state à usage unique et PKCE (sans cookie cross-site) ; redirige vers /agenda.'),
+    op('get', '/v1/integrations/google/status', 'GetGoogleCalendarStatus', 'État de connexion Google Agenda du cabinet', 'Réservation publique (L2)',
+       permission=['integration.manage', 'agenda.read'], implemented=True, task='L2D02', idempotent=False),
+    op('post', '/v1/integrations/google/oauth/start', 'StartGoogleOAuth', 'Démarrer la connexion OAuth 2.0 Google Agenda', 'Réservation publique (L2)',
+       permission=['integration.manage', 'agenda.write'], implemented=True, task='L2D02', idempotent=False, errors=(422, 503)),
+    op('post', '/v1/integrations/google/calendar', 'SelectGoogleCalendar', 'Choisir l\'agenda Google cible du cabinet', 'Réservation publique (L2)',
+       permission=['integration.manage', 'agenda.write'], implemented=True, task='L2D02', idempotent=False, errors=(409, 422, 503)),
+    op('post', '/v1/integrations/google/disconnect', 'DisconnectGoogleCalendar', 'Déconnecter Google Agenda du cabinet', 'Réservation publique (L2)',
+       permission=['integration.manage', 'agenda.write'], implemented=True, task='L2D02', idempotent=False),
     op('get', '/v1/integrations/google/states', 'ListCalendarSyncStates', 'États de synchronisation Google Calendar par ressource', 'Réservation publique (L2)',
        permission=['integration.manage', 'agenda.read'], response=COMMUNICATION + 'CalendarSyncStateList', implemented=True, task='L2D02'),
     op('post', '/v1/integrations/google/states', 'SaveCalendarSyncState', 'Associer un agenda Google à une ressource du cabinet', 'Réservation publique (L2)',
@@ -1137,6 +1152,8 @@ def build_operation(spec):
             'description': 'Tableaux de gestion multi-domaines (CSV ou JSON avec dictionnaire et provenance).',
             'content': {'text/csv': {'schema': {'type': 'string'}}, 'application/json': {'schema': {'$ref': OPERATIONS + 'ManagementReportResponse'}}},
         }
+    elif spec['operation_id'] == 'CompleteGoogleOAuthCallback':
+        responses['302'] = {'description': 'Redirection vers l\'application avec le résultat de la connexion Google Agenda.'}
     else:
         responses[status] = {'description': 'Succès, sans contenu.'}
     codes = set(spec['errors'])

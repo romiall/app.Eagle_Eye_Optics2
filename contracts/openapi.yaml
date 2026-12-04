@@ -8953,6 +8953,151 @@ paths:
       x-idempotency: "none"
       x-implementation-status: "IMPLEMENTED"
       x-backlog-task: "L2D09"
+  /v1/integrations/google/oauth/callback:
+    get:
+      operationId: "CompleteGoogleOAuthCallback"
+      summary: "Finaliser le retour OAuth 2.0 Google Agenda"
+      tags:
+        - "Réservation publique (L2)"
+      description: "Authentifiée par le jeton state à usage unique et PKCE (sans cookie cross-site) ; redirige vers /agenda."
+      security: []
+      parameters:
+        - name: "code"
+          in: "query"
+          required: false
+          description: "Code d'autorisation OAuth 2.0 renvoyé par Google."
+          schema:
+            type: "string"
+        - name: "state"
+          in: "query"
+          required: false
+          description: "Jeton d'état aléatoire à usage unique (PKCE)."
+          schema:
+            type: "string"
+        - name: "error"
+          in: "query"
+          required: false
+          description: "Code d'erreur éventuel renvoyé par Google."
+          schema:
+            type: "string"
+      responses:
+        "302":
+          description: "Redirection vers l'application avec le résultat de la connexion Google Agenda."
+        "429":
+          $ref: "#/components/responses/RateLimited"
+      x-reauthentication: false
+      x-idempotency: "none"
+      x-implementation-status: "IMPLEMENTED"
+      x-backlog-task: "L2D02"
+  /v1/integrations/google/status:
+    get:
+      operationId: "GetGoogleCalendarStatus"
+      summary: "État de connexion Google Agenda du cabinet"
+      tags:
+        - "Réservation publique (L2)"
+      security:
+        - sessionCookie: []
+      responses:
+        "200":
+          description: "Succès, sans contenu."
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "419":
+          $ref: "#/components/responses/SessionExpired"
+      x-permission:
+        - "integration.manage"
+        - "agenda.read"
+      x-reauthentication: false
+      x-idempotency: "none"
+      x-implementation-status: "IMPLEMENTED"
+      x-backlog-task: "L2D02"
+  /v1/integrations/google/oauth/start:
+    post:
+      operationId: "StartGoogleOAuth"
+      summary: "Démarrer la connexion OAuth 2.0 Google Agenda"
+      tags:
+        - "Réservation publique (L2)"
+      security:
+        - sessionCookie: []
+          xsrfToken: []
+      responses:
+        "200":
+          description: "Succès, sans contenu."
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "419":
+          $ref: "#/components/responses/SessionExpired"
+        "422":
+          $ref: "#/components/responses/ValidationFailed"
+        "503":
+          $ref: "#/components/responses/Unavailable"
+      x-permission:
+        - "integration.manage"
+        - "agenda.write"
+      x-reauthentication: false
+      x-idempotency: "none"
+      x-implementation-status: "IMPLEMENTED"
+      x-backlog-task: "L2D02"
+  /v1/integrations/google/calendar:
+    post:
+      operationId: "SelectGoogleCalendar"
+      summary: "Choisir l'agenda Google cible du cabinet"
+      tags:
+        - "Réservation publique (L2)"
+      security:
+        - sessionCookie: []
+          xsrfToken: []
+      responses:
+        "200":
+          description: "Succès, sans contenu."
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "419":
+          $ref: "#/components/responses/SessionExpired"
+        "422":
+          $ref: "#/components/responses/ValidationFailed"
+        "503":
+          $ref: "#/components/responses/Unavailable"
+      x-permission:
+        - "integration.manage"
+        - "agenda.write"
+      x-reauthentication: false
+      x-idempotency: "none"
+      x-implementation-status: "IMPLEMENTED"
+      x-backlog-task: "L2D02"
+  /v1/integrations/google/disconnect:
+    post:
+      operationId: "DisconnectGoogleCalendar"
+      summary: "Déconnecter Google Agenda du cabinet"
+      tags:
+        - "Réservation publique (L2)"
+      security:
+        - sessionCookie: []
+          xsrfToken: []
+      responses:
+        "200":
+          description: "Succès, sans contenu."
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "419":
+          $ref: "#/components/responses/SessionExpired"
+      x-permission:
+        - "integration.manage"
+        - "agenda.write"
+      x-reauthentication: false
+      x-idempotency: "none"
+      x-implementation-status: "IMPLEMENTED"
+      x-backlog-task: "L2D02"
   /v1/integrations/google/states:
     get:
       operationId: "ListCalendarSyncStates"
