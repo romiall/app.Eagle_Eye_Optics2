@@ -16,7 +16,9 @@ import { patientDisplayName } from '@/domain/patients/identity'
 
 import StartExamButton from './StartExamButton.vue'
 
-const props = defineProps<{ visit: Visit }>()
+const props = withDefaults(defineProps<{ visit: Visit; compact?: boolean }>(), {
+  compact: false,
+})
 
 const emit = defineEmits<{ stale: [message: string] }>()
 
@@ -34,11 +36,18 @@ const name = computed(() =>
 </script>
 
 <template>
-  <StartExamButton v-if="action === 'start'" :visit="props.visit" @stale="emit('stale', $event)" />
+  <StartExamButton
+    v-if="action === 'start'"
+    :visit="props.visit"
+    :compact="props.compact"
+    @stale="emit('stale', $event)"
+  />
   <LinkButton
     v-else-if="action !== null && consultationId !== null"
     :to="{ name: 'consultation', params: { id: consultationId } }"
-    variant="secondary"
+    :variant="action === 'resume' ? 'primary' : 'secondary'"
+    :size="props.compact ? 'sm' : 'md'"
+    :class="props.compact ? 'xl:whitespace-nowrap' : undefined"
     :accessible-name="`${EXAM_ACTION_LABELS[action]} de ${name}`"
     >{{ EXAM_ACTION_LABELS[action] }}</LinkButton
   >

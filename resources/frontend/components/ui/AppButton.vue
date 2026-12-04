@@ -9,6 +9,7 @@
 const props = withDefaults(
   defineProps<{
     variant?: 'primary' | 'secondary' | 'danger' | 'ghost'
+    size?: 'md' | 'sm'
     type?: 'button' | 'submit'
     pending?: boolean
     disabled?: boolean
@@ -31,6 +32,7 @@ const props = withDefaults(
   }>(),
   {
     variant: 'primary',
+    size: 'md',
     type: 'button',
     pending: false,
     disabled: false,
@@ -54,6 +56,11 @@ const variants: Record<string, string> = {
   danger: 'border-transparent bg-danger text-primary-contrast shadow-card hover:bg-danger-strong',
   ghost: 'border-transparent bg-transparent text-primary hover:bg-primary-soft',
 }
+
+const sizes: Record<'md' | 'sm', string> = {
+  md: 'gap-2 px-4 py-2 text-base',
+  sm: 'gap-1.5 px-3 py-1.5 text-sm',
+}
 </script>
 
 <template>
@@ -68,10 +75,11 @@ const variants: Record<string, string> = {
     :aria-controls="props.controls"
     :aria-current="props.current"
     :class="[
-      'inline-flex min-h-11 items-center justify-center gap-2 rounded-lg border px-4 py-2 text-base font-semibold',
+      'inline-flex min-h-11 items-center justify-center rounded-lg border font-semibold',
       'disabled:cursor-not-allowed disabled:border-transparent disabled:bg-disabled disabled:text-disabled-ink disabled:shadow-none',
       // Bouton à bascule enfoncé : fond doré léger, bordure et filet dorés (en plus d'`aria-pressed`).
       'aria-pressed:border-gold aria-pressed:bg-primary-soft aria-pressed:text-primary aria-pressed:shadow-[inset_0_-3px_0_var(--color-gold)]',
+      sizes[props.size],
       variants[props.variant],
     ]"
     @click="emit('click', $event)"

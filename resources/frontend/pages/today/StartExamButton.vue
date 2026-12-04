@@ -26,9 +26,10 @@ import { patientDisplayName } from '@/domain/patients/identity'
 import { statusLabel } from '@/domain/patients/visits'
 import { isUlid } from '@/domain/values/ulid'
 
-const props = withDefaults(defineProps<{ visit: Visit; autostart?: boolean }>(), {
-  autostart: false,
-})
+const props = withDefaults(
+  defineProps<{ visit: Visit; autostart?: boolean; compact?: boolean }>(),
+  { autostart: false, compact: false },
+)
 
 const emit = defineEmits<{ stale: [message: string] }>()
 
@@ -123,12 +124,14 @@ onMounted(() => {
   <div class="space-y-2">
     <AppButton
       variant="primary"
+      :size="props.compact ? 'sm' : 'md'"
+      :class="props.compact ? 'xl:whitespace-nowrap' : undefined"
       :pending="state === 'saving'"
       pending-label="Démarrage en cours…"
       :disabled="opened"
       :accessible-name="`${unresolved ? 'Réessayer de démarrer' : 'Démarrer'} l’examen de ${name}`"
       @click="start"
-      ><AppIcon :name="unresolved ? 'refresh' : 'stethoscope'" :size="18" />{{
+      ><AppIcon :name="unresolved ? 'refresh' : 'stethoscope'" :size="props.compact ? 16 : 18" />{{
         unresolved ? 'Réessayer de démarrer l’examen' : 'Démarrer l’examen'
       }}</AppButton
     >

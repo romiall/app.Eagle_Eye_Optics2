@@ -247,12 +247,18 @@ function nameOf(visit: Visit): string {
   return patientDisplayName(visit.patient.last_name, visit.patient.first_names)
 }
 
+function ageLabelOf(visit: Visit): string {
+  return formatAge(patientAge(visit.patient.birth_date, today))
+}
+
 function identityLine(visit: Visit): string {
-  return `Dossier ${visit.patient.record_number} · ${formatAge(patientAge(visit.patient.birth_date, today))}`
+  return `Dossier ${visit.patient.record_number} · ${ageLabelOf(visit)}`
 }
 
 const LINK_CLASS =
   'inline-flex min-h-11 items-center font-semibold break-words text-primary underline underline-offset-4 hover:decoration-gold hover:decoration-2'
+const TABLE_LINK_CLASS =
+  'inline-block py-0.5 text-sm leading-snug font-semibold break-words text-primary underline decoration-line underline-offset-4 hover:decoration-gold hover:decoration-2'
 </script>
 
 <template>
@@ -327,7 +333,13 @@ const LINK_CLASS =
           tone="gold"
           :hint="totalHint"
         />
-        <StatTile label="En attente" :value="counts.waiting" icon="clock" :hint="pageHint" />
+        <StatTile
+          label="En attente"
+          :value="counts.waiting"
+          icon="clock"
+          :tone="counts.waiting > 0 ? 'warning' : 'neutral'"
+          :hint="pageHint"
+        />
         <StatTile
           label="En consultation"
           :value="counts.inConsultation"
@@ -343,230 +355,279 @@ const LINK_CLASS =
         />
       </dl>
 
-      <div
-        v-if="result.data.length > 0"
-        class="card flex flex-col gap-3 p-3 sm:flex-row sm:flex-wrap sm:items-end sm:justify-between sm:p-4"
-      >
-        <div role="group" aria-label="Filtrer la file par statut" class="flex flex-wrap gap-2">
-          <AppButton variant="ghost" :pressed="statusFilter === 'all'" @click="statusFilter = 'all'"
-            >Toutes ({{ result.data.length }})</AppButton
-          >
-          <AppButton
-            variant="ghost"
-            :pressed="statusFilter === 'waiting'"
-            @click="statusFilter = 'waiting'"
-            >En attente ({{ counts.waiting }})</AppButton
-          >
-          <AppButton
-            variant="ghost"
-            :pressed="statusFilter === 'active'"
-            @click="statusFilter = 'active'"
-            >En cours ({{ counts.inConsultation }})</AppButton
-          >
-          <AppButton
-            variant="ghost"
-            :pressed="statusFilter === 'completed'"
-            @click="statusFilter = 'completed'"
-            >Terminées ({{ counts.completed }})</AppButton
-          >
-          <AppButton
-            v-if="counts.cancelled > 0"
-            variant="ghost"
-            :pressed="statusFilter === 'cancelled'"
-            @click="statusFilter = 'cancelled'"
-            >Annulées ({{ counts.cancelled }})</AppButton
-          >
-        </div>
-        <div class="w-full min-w-0 sm:max-w-xs sm:flex-1">
-          <TextField
-            v-model="quickFilter"
-            label="Filtrer la file par patient"
-            type="search"
-            inputmode="search"
-            icon="search"
-            control-id="file-filtre-patient"
-            placeholder="Nom, prénom ou n° dossier…"
-          />
-        </div>
-      </div>
-
-      <EmptyState
-        v-if="filteredVisits.length === 0 && hasActiveFilter"
-        title="Aucune visite ne correspond à ce filtre"
-        icon="filter"
-      >
-        Aucune visite chargée sur cette page ne correspond aux critères sélectionnés.
-        <template #action>
-          <AppButton variant="secondary" @click="resetQueueFilters"
-            >Réinitialiser le filtre</AppButton
-          >
-        </template>
-      </EmptyState>
-
-      <ul v-else id="file-cartes" class="grid gap-3 sm:grid-cols-2 sm:gap-4 lg:hidden">
-        <li
-          v-for="visit in filteredVisits"
-          :key="visit.id"
-          :class="[
-            'card flex min-w-0 flex-col gap-3 border-l-4 p-4',
-            visitStatusView(visit.status).accent,
-            visitStatusView(visit.status).quiet ? 'bg-canvas shadow-none' : '',
-          ]"
+      <div class="card">
+        <div
+          v-if="result.data.length > 0"
+          class="flex flex-col gap-3 rounded-t-xl border-b border-line bg-canvas px-3.5 py-3 sm:flex-row sm:flex-wrap sm:items-end sm:justify-between sm:px-5 sm:py-3.5"
         >
-          <div class="flex items-start gap-3">
-            <PatientInitials
-              :last-name="visit.patient.last_name"
-              :first-names="visit.patient.first_names"
+          <div role="group" aria-label="Filtrer la file par statut" class="flex flex-wrap gap-1.5">
+            <AppButton
+              variant="ghost"
+              size="sm"
+              :pressed="statusFilter === 'all'"
+              @click="statusFilter = 'all'"
+              >Toutes ({{ result.data.length }})</AppButton
+            >
+            <AppButton
+              variant="ghost"
+              size="sm"
+              :pressed="statusFilter === 'waiting'"
+              @click="statusFilter = 'waiting'"
+              >En attente ({{ counts.waiting }})</AppButton
+            >
+            <AppButton
+              variant="ghost"
+              size="sm"
+              :pressed="statusFilter === 'active'"
+              @click="statusFilter = 'active'"
+              >En cours ({{ counts.inConsultation }})</AppButton
+            >
+            <AppButton
+              variant="ghost"
+              size="sm"
+              :pressed="statusFilter === 'completed'"
+              @click="statusFilter = 'completed'"
+              >Terminées ({{ counts.completed }})</AppButton
+            >
+            <AppButton
+              v-if="counts.cancelled > 0"
+              variant="ghost"
+              size="sm"
+              :pressed="statusFilter === 'cancelled'"
+              @click="statusFilter = 'cancelled'"
+              >Annulées ({{ counts.cancelled }})</AppButton
+            >
+          </div>
+          <div class="w-full min-w-0 sm:max-w-xs sm:flex-1">
+            <TextField
+              v-model="quickFilter"
+              label="Filtrer la file par patient"
+              type="search"
+              inputmode="search"
+              icon="search"
+              control-id="file-filtre-patient"
+              placeholder="Nom, prénom ou n° dossier…"
             />
-            <p class="min-w-0 flex-1">
-              <RouterLink
-                v-if="canOpenPatient"
-                :to="{ name: 'patient', params: { id: visit.patient.id } }"
-                :class="LINK_CLASS"
-                >{{ nameOf(visit) }}</RouterLink
+          </div>
+        </div>
+
+        <div v-if="filteredVisits.length === 0 && hasActiveFilter" class="p-4 sm:p-6">
+          <EmptyState title="Aucune visite ne correspond à ce filtre" icon="filter">
+            Aucune visite chargée sur cette page ne correspond aux critères sélectionnés.
+            <template #action>
+              <AppButton variant="secondary" @click="resetQueueFilters"
+                >Réinitialiser le filtre</AppButton
               >
-              <span v-else class="block font-semibold break-words text-ink">{{
-                nameOf(visit)
-              }}</span>
-              <span class="block text-sm break-words text-muted">{{ identityLine(visit) }}</span>
-            </p>
-            <p class="flex shrink-0 items-center gap-1 text-lg font-semibold tabular-nums">
-              <AppIcon name="clock" :size="16" class="text-muted" />
-              <span class="sr-only">Arrivée à</span> {{ formatTimeFr(visit.occurred_at) }}
-            </p>
-          </div>
+            </template>
+          </EmptyState>
+        </div>
 
-          <p class="flex items-center gap-2 font-medium text-ink">
-            <AppIcon :name="reasonIcon(visit.reason)" :size="18" class="text-muted" />
-            <span><span class="sr-only">Motif : </span>{{ reasonLabel(visit.reason) }}</span>
-          </p>
-
-          <div class="flex flex-wrap items-center gap-2">
-            <StatusChip
-              :tone="visitStatusView(visit.status).tone"
-              :icon="visitStatusView(visit.status).icon"
-              ><span class="sr-only">Statut : </span>{{ statusLabel(visit.status) }}</StatusChip
-            >
-            <ExamFeeMarker
-              :control="visit.exam_fee_control"
-              :receipt-number="visit.exam_fee_receipt_number ?? null"
-            />
-          </div>
-
-          <p
-            v-if="visit.administrative_note"
-            class="rounded-lg bg-canvas px-3 py-2 text-sm break-words whitespace-pre-line text-muted"
+        <ul
+          v-else
+          id="file-cartes"
+          class="grid gap-3 p-3.5 sm:grid-cols-2 sm:gap-4 sm:p-4 lg:hidden"
+        >
+          <li
+            v-for="visit in filteredVisits"
+            :key="visit.id"
+            :class="[
+              'card flex min-w-0 flex-col gap-3 border-l-4 p-4',
+              visitStatusView(visit.status).accent,
+              visitStatusView(visit.status).quiet ? 'bg-canvas shadow-none' : '',
+            ]"
           >
-            Note : {{ visit.administrative_note }}
-          </p>
+            <div class="flex items-start gap-3">
+              <PatientInitials
+                :last-name="visit.patient.last_name"
+                :first-names="visit.patient.first_names"
+              />
+              <p class="min-w-0 flex-1">
+                <RouterLink
+                  v-if="canOpenPatient"
+                  :to="{ name: 'patient', params: { id: visit.patient.id } }"
+                  :class="LINK_CLASS"
+                  >{{ nameOf(visit) }}</RouterLink
+                >
+                <span v-else class="block font-semibold break-words text-ink">{{
+                  nameOf(visit)
+                }}</span>
+                <span class="block text-sm break-words text-muted">{{ identityLine(visit) }}</span>
+              </p>
+              <p class="flex shrink-0 items-center gap-1 text-lg font-semibold tabular-nums">
+                <AppIcon name="clock" :size="16" class="text-muted" />
+                <span class="sr-only">Arrivée à</span> {{ formatTimeFr(visit.occurred_at) }}
+              </p>
+            </div>
 
-          <div
-            class="mt-auto flex flex-wrap items-start gap-2 border-t border-line pt-3 empty:hidden"
-          >
-            <ExamFeeWaiverAction :visit="visit" @requested="onRequested" />
-            <ExamAction v-if="showExam" :visit="visit" @stale="onStale" />
-            <LinkButton
-              v-if="canInvoice && visit.status !== 'CANCELLED'"
-              :to="invoiceLink(visit)"
-              variant="secondary"
-              :accessible-name="`Créer une facture pour ${nameOf(visit)}`"
-              >Créer une facture</LinkButton
+            <p class="flex items-center gap-2 font-medium text-ink">
+              <AppIcon :name="reasonIcon(visit.reason)" :size="18" class="text-muted" />
+              <span><span class="sr-only">Motif : </span>{{ reasonLabel(visit.reason) }}</span>
+            </p>
+
+            <div class="flex flex-wrap items-center gap-2">
+              <StatusChip
+                :tone="visitStatusView(visit.status).tone"
+                :icon="visitStatusView(visit.status).icon"
+                ><span class="sr-only">Statut : </span>{{ statusLabel(visit.status) }}</StatusChip
+              >
+              <ExamFeeMarker
+                :control="visit.exam_fee_control"
+                :receipt-number="visit.exam_fee_receipt_number ?? null"
+              />
+            </div>
+
+            <p
+              v-if="visit.administrative_note"
+              class="rounded-lg bg-canvas px-3 py-2 text-sm break-words whitespace-pre-line text-muted"
             >
-            <CancelVisitAction
-              class="ml-auto"
-              :visit="visit"
-              @cancelled="onCancelled"
-              @stale="onStale"
-            />
-          </div>
-        </li>
-      </ul>
+              Note : {{ visit.administrative_note }}
+            </p>
 
-      <div v-if="filteredVisits.length > 0" class="data-table-wrap hidden lg:block">
-        <table id="file-tableau" class="data-table hidden lg:table">
-          <caption class="sr-only">
-            {{
-              props.title
-            }}
-          </caption>
-          <thead>
-            <tr>
-              <th scope="col">Arrivée</th>
-              <th scope="col">Patient</th>
-              <th scope="col">Motif</th>
-              <th scope="col">Statut</th>
-              <th scope="col">Paiement de l’examen</th>
-              <th v-if="showExam" scope="col">Examen</th>
-              <th v-if="canInvoice" scope="col">Facturation</th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr v-for="visit in filteredVisits" :key="visit.id">
-              <td class="font-semibold whitespace-nowrap tabular-nums">
-                {{ formatTimeFr(visit.occurred_at) }}
-              </td>
-              <td class="break-words">
-                <div class="flex items-start gap-3">
-                  <PatientInitials
-                    size="sm"
-                    class="mt-0.5"
-                    :last-name="visit.patient.last_name"
-                    :first-names="visit.patient.first_names"
-                  />
-                  <div class="min-w-0">
-                    <RouterLink
-                      v-if="canOpenPatient"
-                      :to="{ name: 'patient', params: { id: visit.patient.id } }"
-                      :class="LINK_CLASS"
-                      >{{ nameOf(visit) }}</RouterLink
-                    >
-                    <span v-else class="block font-semibold text-ink">{{ nameOf(visit) }}</span>
-                    <span class="block text-sm text-muted">{{ identityLine(visit) }}</span>
-                    <span
-                      v-if="visit.administrative_note"
-                      class="block text-sm break-words whitespace-pre-line text-muted"
-                      >Note : {{ visit.administrative_note }}</span
-                    >
+            <div
+              class="mt-auto flex flex-wrap items-start gap-2 border-t border-line pt-3 empty:hidden"
+            >
+              <ExamFeeWaiverAction :visit="visit" @requested="onRequested" />
+              <ExamAction v-if="showExam" :visit="visit" @stale="onStale" />
+              <LinkButton
+                v-if="canInvoice && visit.status !== 'CANCELLED'"
+                :to="invoiceLink(visit)"
+                variant="secondary"
+                :accessible-name="`Créer une facture pour ${nameOf(visit)}`"
+                >Créer une facture</LinkButton
+              >
+              <CancelVisitAction
+                class="ml-auto"
+                :visit="visit"
+                @cancelled="onCancelled"
+                @stale="onStale"
+              />
+            </div>
+          </li>
+        </ul>
+
+        <div
+          v-if="filteredVisits.length > 0"
+          class="data-table-wrap queue-table-wrap hidden lg:block"
+        >
+          <table id="file-tableau" class="data-table queue-table hidden lg:table">
+            <caption class="sr-only">
+              {{
+                props.title
+              }}
+            </caption>
+            <thead>
+              <tr>
+                <th scope="col" class="w-px whitespace-nowrap">Arrivée</th>
+                <th scope="col" class="min-w-[13.5rem]">Patient</th>
+                <th scope="col">Motif</th>
+                <th scope="col">Statut</th>
+                <th scope="col">Paiement de l’examen</th>
+                <th v-if="showExam" scope="col">Examen</th>
+                <th v-if="canInvoice" scope="col">Facturation</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr
+                v-for="visit in filteredVisits"
+                :key="visit.id"
+                :class="visitStatusView(visit.status).quiet ? 'bg-canvas' : undefined"
+              >
+                <td
+                  :class="[
+                    'w-px border-l-4 text-sm font-semibold whitespace-nowrap text-ink tabular-nums',
+                    visitStatusView(visit.status).accent,
+                  ]"
+                >
+                  {{ formatTimeFr(visit.occurred_at) }}
+                </td>
+                <td class="min-w-[13.5rem] break-words">
+                  <div class="flex items-center gap-2.5">
+                    <PatientInitials
+                      size="sm"
+                      :last-name="visit.patient.last_name"
+                      :first-names="visit.patient.first_names"
+                    />
+                    <div class="min-w-0">
+                      <RouterLink
+                        v-if="canOpenPatient"
+                        :to="{ name: 'patient', params: { id: visit.patient.id } }"
+                        :class="TABLE_LINK_CLASS"
+                        >{{ nameOf(visit) }}</RouterLink
+                      >
+                      <span v-else class="block text-sm leading-snug font-semibold text-ink">{{
+                        nameOf(visit)
+                      }}</span>
+                      <span class="mt-0.5 block text-xs leading-snug text-muted">
+                        <span class="font-medium whitespace-nowrap"
+                          >Dossier {{ visit.patient.record_number }}</span
+                        >
+                        · {{ ageLabelOf(visit) }}
+                      </span>
+                      <span
+                        v-if="visit.administrative_note"
+                        class="mt-1 block text-xs leading-snug break-words whitespace-pre-line text-muted"
+                        >Note : {{ visit.administrative_note }}</span
+                      >
+                    </div>
                   </div>
-                </div>
-              </td>
-              <td>
-                <span class="inline-flex items-center gap-2">
-                  <AppIcon :name="reasonIcon(visit.reason)" :size="18" class="text-muted" />
-                  {{ reasonLabel(visit.reason) }}
-                </span>
-              </td>
-              <td class="space-y-2">
-                <StatusChip
-                  as="p"
-                  :tone="visitStatusView(visit.status).tone"
-                  :icon="visitStatusView(visit.status).icon"
-                  >{{ statusLabel(visit.status) }}</StatusChip
-                >
-                <CancelVisitAction :visit="visit" @cancelled="onCancelled" @stale="onStale" />
-              </td>
-              <td class="space-y-2">
-                <ExamFeeMarker
-                  :control="visit.exam_fee_control"
-                  :receipt-number="visit.exam_fee_receipt_number ?? null"
-                />
-                <ExamFeeWaiverAction :visit="visit" @requested="onRequested" />
-              </td>
-              <td v-if="showExam">
-                <ExamAction :visit="visit" @stale="onStale" />
-              </td>
-              <td v-if="canInvoice">
-                <LinkButton
-                  v-if="visit.status !== 'CANCELLED'"
-                  :to="invoiceLink(visit)"
-                  variant="secondary"
-                  :accessible-name="`Créer une facture pour ${nameOf(visit)}`"
-                  >Créer une facture</LinkButton
-                >
-              </td>
-            </tr>
-          </tbody>
-        </table>
+                </td>
+                <td>
+                  <span
+                    class="inline-flex items-center gap-1.5 text-sm font-medium text-ink xl:whitespace-nowrap"
+                  >
+                    <AppIcon
+                      :name="reasonIcon(visit.reason)"
+                      :size="16"
+                      class="shrink-0 text-muted"
+                    />
+                    <span>{{ reasonLabel(visit.reason) }}</span>
+                  </span>
+                </td>
+                <td>
+                  <div class="flex flex-col items-start gap-1.5">
+                    <StatusChip
+                      as="p"
+                      class="xl:whitespace-nowrap"
+                      :tone="visitStatusView(visit.status).tone"
+                      :icon="visitStatusView(visit.status).icon"
+                      >{{ statusLabel(visit.status) }}</StatusChip
+                    >
+                    <CancelVisitAction
+                      :visit="visit"
+                      compact
+                      @cancelled="onCancelled"
+                      @stale="onStale"
+                    />
+                  </div>
+                </td>
+                <td>
+                  <div class="flex flex-col items-start gap-1.5">
+                    <ExamFeeMarker
+                      compact
+                      :control="visit.exam_fee_control"
+                      :receipt-number="visit.exam_fee_receipt_number ?? null"
+                    />
+                    <ExamFeeWaiverAction :visit="visit" @requested="onRequested" />
+                  </div>
+                </td>
+                <td v-if="showExam" class="w-px">
+                  <ExamAction :visit="visit" compact @stale="onStale" />
+                </td>
+                <td v-if="canInvoice" class="w-px">
+                  <LinkButton
+                    v-if="visit.status !== 'CANCELLED'"
+                    :to="invoiceLink(visit)"
+                    variant="secondary"
+                    size="sm"
+                    class="xl:whitespace-nowrap"
+                    :accessible-name="`Créer une facture pour ${nameOf(visit)}`"
+                    >Créer une facture</LinkButton
+                  >
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
       </div>
 
       <div class="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-end sm:justify-between">
@@ -588,3 +649,33 @@ const LINK_CLASS =
     </template>
   </section>
 </template>
+
+<style scoped>
+.queue-table-wrap {
+  border-width: 0;
+  border-radius: 0 0 calc(var(--radius-xl) - 1px) calc(var(--radius-xl) - 1px);
+  box-shadow: none;
+}
+
+.queue-table thead th {
+  padding: 0.625rem 0.625rem;
+  font-size: 0.75rem;
+  line-height: 1.125rem;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--color-muted);
+  vertical-align: middle;
+}
+
+.queue-table tbody td {
+  padding: 0.75rem 0.625rem;
+  vertical-align: middle;
+}
+
+@media (min-width: 80rem) {
+  .queue-table thead th,
+  .queue-table tbody td {
+    padding-inline: 0.75rem;
+  }
+}
+</style>

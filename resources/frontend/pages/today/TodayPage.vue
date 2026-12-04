@@ -121,7 +121,7 @@ function goToPage(next: number): void {
 </script>
 
 <template>
-  <section aria-labelledby="titre-aujourdhui" class="page-stack">
+  <section aria-labelledby="titre-aujourdhui" class="flex flex-col gap-4 sm:gap-5">
     <PageHeader
       title-id="titre-aujourdhui"
       title="Aujourd’hui"
@@ -138,16 +138,21 @@ function goToPage(next: number): void {
 
     <StateMessage v-if="flash" state="success" :title="flash" />
 
-    <details class="card p-3 sm:px-5 sm:py-3.5">
+    <details
+      :class="[
+        'group rounded-xl border border-line border-l-4 bg-surface px-3.5 py-2.5 shadow-card sm:px-4',
+        examFeeControlled ? 'border-l-accent' : 'border-l-warning',
+      ]"
+    >
       <summary class="flex cursor-pointer list-none items-center gap-3">
         <span
           aria-hidden="true"
           :class="[
-            'flex size-8 shrink-0 items-center justify-center rounded-lg',
+            'flex size-7 shrink-0 items-center justify-center rounded-lg',
             examFeeControlled ? 'bg-accent-soft text-accent' : 'bg-warning-soft text-warning',
           ]"
         >
-          <AppIcon :name="examFeeControlled ? 'shield' : 'alert'" :size="16" />
+          <AppIcon :name="examFeeControlled ? 'shield' : 'alert'" :size="15" />
         </span>
         <span class="min-w-0 flex-1 text-sm font-medium text-ink">
           <template v-if="examFeeControlled">
@@ -155,19 +160,24 @@ function goToPage(next: number): void {
           </template>
           <template v-else> Le contrôle du paiement de l’examen n’est pas encore actif. </template>
         </span>
-        <span class="shrink-0 text-sm font-medium text-primary underline underline-offset-4"
-          >En savoir plus</span
-        >
+        <span
+          class="inline-flex shrink-0 items-center gap-1 text-sm font-medium text-primary underline underline-offset-4"
+          >En savoir plus
+          <AppIcon
+            name="chevron-down"
+            :size="15"
+            class="transition-transform group-open:rotate-180"
+        /></span>
       </summary>
       <p
         v-if="examFeeControlled"
-        class="mt-3 max-w-prose border-t border-line pt-3 text-sm text-muted"
+        class="mt-2.5 max-w-prose border-t border-line pt-2.5 text-sm text-muted"
       >
         Les frais d’examen sont contrôlés : un examen de vue ou un contrôle de suivi ne démarre
         qu’avec la facture de frais de la visite encaissée, ou une dispense accordée par la gérante.
         Un achat direct ou un retrait de commande n’impose aucun examen.
       </p>
-      <p v-else class="mt-3 max-w-prose border-t border-line pt-3 text-sm text-muted">
+      <p v-else class="mt-2.5 max-w-prose border-t border-line pt-2.5 text-sm text-muted">
         Une arrivée pour un examen de vue ou un contrôle de suivi n’est donc pas bloquée faute de
         règlement, et cet écran ne dit rien de l’état du règlement de l’examen.
         <template v-if="mentionsExamStart">
@@ -177,23 +187,35 @@ function goToPage(next: number): void {
       </p>
     </details>
 
-    <div role="group" aria-label="Choisir le jour affiché" class="card toolbar p-4 sm:p-5">
+    <div
+      role="group"
+      aria-label="Choisir le jour affiché"
+      class="card toolbar gap-3 p-3.5 sm:px-5 sm:py-4"
+    >
       <!-- Deux blocs pleine largeur (`w-full`), quelle que soit la largeur du texte (la CI Linux a des
            polices plus larges que Windows) : la navigation du jour, seule sur sa ligne et sans
            décalage d'étiquette ; puis la date et « Actualiser la file », empilées jusqu'à 1024 px
            (à côté du menu, la colonne de la date rétrécit et son étiquette passerait sur deux lignes,
            ce qui décalerait la saisie du bouton) et côte à côte, alignés sur la saisie, au-delà. -->
-      <div class="flex w-full flex-wrap gap-2 *:grow sm:*:grow-0">
-        <AppButton variant="secondary" @click="shift(-1)"
-          ><AppIcon name="chevron-left" :size="18" />Jour précédent</AppButton
+      <div
+        class="flex w-full flex-wrap items-center justify-between gap-2 border-b border-line pb-3"
+      >
+        <div
+          class="inline-flex w-full flex-wrap gap-1 rounded-xl border border-line bg-canvas p-1 *:grow sm:w-auto sm:*:grow-0"
         >
-        <AppButton variant="secondary" @click="showToday">Aujourd’hui</AppButton>
-        <AppButton variant="secondary" @click="shift(1)"
-          >Jour suivant<AppIcon name="chevron-right" :size="18"
-        /></AppButton>
+          <AppButton variant="ghost" size="sm" @click="shift(-1)"
+            ><AppIcon name="chevron-left" :size="16" />Jour précédent</AppButton
+          >
+          <AppButton :variant="isToday ? 'secondary' : 'ghost'" size="sm" @click="showToday"
+            >Aujourd’hui</AppButton
+          >
+          <AppButton variant="ghost" size="sm" @click="shift(1)"
+            >Jour suivant<AppIcon name="chevron-right" :size="16"
+          /></AppButton>
+        </div>
       </div>
       <div class="flex w-full flex-col gap-3 lg:flex-row lg:items-start">
-        <div class="min-w-0 sm:w-56">
+        <div class="min-w-0 sm:w-80">
           <DateField
             :key="fieldKey"
             label="Jour affiché"
@@ -205,10 +227,11 @@ function goToPage(next: number): void {
           />
         </div>
         <AppButton
-          variant="ghost"
+          variant="secondary"
+          size="sm"
           class="sm:self-start lg:mt-(--field-label-offset) lg:ml-auto lg:self-auto"
           @click="refresh"
-          ><AppIcon name="refresh" :size="18" />Actualiser la file</AppButton
+          ><AppIcon name="refresh" :size="16" />Actualiser la file</AppButton
         >
       </div>
     </div>

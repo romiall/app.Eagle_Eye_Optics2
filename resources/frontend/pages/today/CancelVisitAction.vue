@@ -24,7 +24,9 @@ import {
   validateCancelReason,
 } from '@/domain/patients/visits'
 
-const props = defineProps<{ visit: Visit }>()
+const props = withDefaults(defineProps<{ visit: Visit; compact?: boolean }>(), {
+  compact: false,
+})
 
 const emit = defineEmits<{ cancelled: [message: string]; stale: [message: string] }>()
 
@@ -108,6 +110,8 @@ async function confirm(): Promise<void> {
   <div v-if="offered">
     <AppButton
       variant="ghost"
+      :size="props.compact ? 'sm' : 'md'"
+      :class="props.compact ? 'xl:whitespace-nowrap' : undefined"
       :accessible-name="`Annuler la visite de ${name}`"
       @click="open = true"
       >Annuler la visite</AppButton

@@ -17,8 +17,12 @@ import type { Visit } from '@/domain/contracts/generated'
 import { examFeeMarker } from '@/domain/patients/visits'
 
 const props = withDefaults(
-  defineProps<{ control: Visit['exam_fee_control']; receiptNumber?: string | null }>(),
-  { receiptNumber: null },
+  defineProps<{
+    control: Visit['exam_fee_control']
+    receiptNumber?: string | null
+    compact?: boolean
+  }>(),
+  { receiptNumber: null, compact: false },
 )
 
 const marker = computed(() => examFeeMarker(props.control, props.receiptNumber))
@@ -38,7 +42,10 @@ const tone = computed(() => {
 <template>
   <span
     :class="[
-      'inline-flex max-w-full items-start gap-1.5 rounded-2xl border px-2.5 py-0.5 text-sm font-medium',
+      'inline-flex max-w-full items-start gap-1.5 border font-medium',
+      props.compact
+        ? 'max-w-[11.5rem] rounded-lg px-2 py-1 text-xs leading-snug'
+        : 'rounded-2xl px-2.5 py-0.5 text-sm',
       tone.chip,
     ]"
     ><span aria-hidden="true" :class="tone.symbol">{{ marker.symbol }}</span

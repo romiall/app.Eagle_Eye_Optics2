@@ -10,10 +10,11 @@ const props = withDefaults(
   defineProps<{
     to: RouteLocationRaw
     variant?: 'primary' | 'secondary' | 'ghost'
+    size?: 'md' | 'sm'
     /** Nom accessible quand plusieurs liens portent le même libellé visible (il commence par ce libellé). */
     accessibleName?: string | undefined
   }>(),
-  { variant: 'secondary', accessibleName: undefined },
+  { variant: 'secondary', size: 'md', accessibleName: undefined },
 )
 
 const emit = defineEmits<{ click: [event: MouseEvent] }>()
@@ -25,6 +26,11 @@ const variants: Record<string, string> = {
     'border-field bg-surface text-primary shadow-card hover:border-primary hover:bg-primary-soft',
   ghost: 'border-transparent bg-transparent text-primary hover:bg-primary-soft',
 }
+
+const sizes: Record<'md' | 'sm', string> = {
+  md: 'gap-2 px-4 py-2 text-base',
+  sm: 'gap-1.5 px-3 py-1.5 text-sm',
+}
 </script>
 
 <template>
@@ -32,7 +38,8 @@ const variants: Record<string, string> = {
     :to="props.to"
     :aria-label="props.accessibleName"
     :class="[
-      'inline-flex min-h-11 items-center justify-center gap-2 rounded-lg border px-4 py-2 text-base font-semibold',
+      'inline-flex min-h-11 items-center justify-center rounded-lg border font-semibold',
+      sizes[props.size],
       variants[props.variant],
     ]"
     @click="emit('click', $event)"
