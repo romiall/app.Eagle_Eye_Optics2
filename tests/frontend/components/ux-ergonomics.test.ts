@@ -31,7 +31,7 @@ describe('TextField : visibilité du mot de passe et CapsLock', () => {
 
     expect(input.attributes('type')).toBe('password')
     expect(toggle.attributes('aria-pressed')).toBe('false')
-    expect(toggle.text()).toContain('Afficher la saisie')
+    expect(toggle.text()).toContain('Révéler la saisie')
 
     await toggle.trigger('click')
     expect(input.attributes('type')).toBe('text')

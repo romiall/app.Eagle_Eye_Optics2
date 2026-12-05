@@ -139,14 +139,14 @@ defineExpose({ focus })
         type="button"
         :disabled="props.disabled"
         :aria-pressed="revealed ? 'true' : 'false'"
-        :aria-label="revealed ? 'Masquer la saisie' : 'Afficher la saisie'"
-        :title="revealed ? 'Masquer la saisie' : 'Afficher la saisie'"
+        :aria-label="revealed ? 'Masquer la saisie' : 'Révéler la saisie'"
+        :title="revealed ? 'Masquer la saisie' : 'Révéler la saisie'"
         class="absolute inset-y-0 right-0 flex min-h-11 min-w-11 items-center justify-center rounded-r-lg text-muted transition-colors hover:text-primary disabled:cursor-not-allowed disabled:text-disabled-ink"
         @mousedown.prevent
         @click="toggleReveal"
       >
         <AppIcon :name="revealed ? 'eye-off' : 'eye'" :size="18" />
-        <span class="sr-only">{{ revealed ? 'Masquer la saisie' : 'Afficher la saisie' }}</span>
+        <span class="sr-only">{{ revealed ? 'Masquer la saisie' : 'Révéler la saisie' }}</span>
       </button>
     </div>
     <p

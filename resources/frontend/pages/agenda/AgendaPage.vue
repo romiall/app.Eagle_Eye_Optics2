@@ -306,8 +306,6 @@ const WEEKDAY_SHORT = ['Lun', 'Mar', 'Mer', 'Jeu', 'Ven', 'Sam', 'Dim'] as const
     <StateMessage v-if="flash" state="success" :title="flash" />
     <StateMessage v-if="stale" state="conflict" :title="stale" />
 
-    <GoogleCalendarSyncPanel @synced="read.reload()" />
-
     <div role="group" aria-label="Choisir les jours affichés" class="card space-y-4 p-4 sm:p-5">
       <div class="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
         <div class="grid grid-cols-3 gap-1 rounded-xl border border-line bg-canvas p-1">
@@ -809,5 +807,8 @@ const WEEKDAY_SHORT = ['Lun', 'Mar', 'Mer', 'Jeu', 'Ven', 'Sam', 'Dim'] as const
         :time-zone="timeZone"
       />
     </template>
+
+    <!-- Sous la barre et le calendrier : son chargement asynchrone ne déplace jamais les commandes au-dessus. -->
+    <GoogleCalendarSyncPanel @synced="read.reload()" />
   </section>
 </template>

@@ -8955,17 +8955,17 @@ paths:
       x-backlog-task: "L2D09"
   /v1/integrations/google/oauth/callback:
     get:
-      operationId: "CompleteGoogleOAuthCallback"
-      summary: "Finaliser le retour OAuth 2.0 Google Agenda"
+      operationId: "CompleteGoogleCalendarOAuth"
+      summary: "Finaliser le retour OAuth 2.0 Google Agenda (redirection vers l'application)"
       tags:
         - "Réservation publique (L2)"
-      description: "Authentifiée par le jeton state à usage unique et PKCE (sans cookie cross-site) ; redirige vers /agenda."
+      description: "Route de retour OAuth 2.0 sans cookie cross-site : authentifiée par state aléatoire à usage unique et PKCE S256, puis redirection vers l'application."
       security: []
       parameters:
         - name: "code"
           in: "query"
           required: false
-          description: "Code d'autorisation OAuth 2.0 renvoyé par Google."
+          description: "Code d'autorisation OAuth renvoyé par Google."
           schema:
             type: "string"
         - name: "state"
@@ -8982,7 +8982,7 @@ paths:
             type: "string"
       responses:
         "302":
-          description: "Redirection vers l'application avec le résultat de la connexion Google Agenda."
+          description: "Succès, sans contenu."
         "429":
           $ref: "#/components/responses/RateLimited"
       x-reauthentication: false
@@ -8999,7 +8999,11 @@ paths:
         - sessionCookie: []
       responses:
         "200":
-          description: "Succès, sans contenu."
+          description: "Succès."
+          content:
+            application/json:
+              schema:
+                $ref: "./schemas/resources/communication.json#/$defs/GoogleCalendarStatusResponse"
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
@@ -9015,24 +9019,34 @@ paths:
       x-backlog-task: "L2D02"
   /v1/integrations/google/oauth/start:
     post:
-      operationId: "StartGoogleOAuth"
-      summary: "Démarrer la connexion OAuth 2.0 Google Agenda"
+      operationId: "StartGoogleCalendarOAuth"
+      summary: "Démarrer la connexion OAuth 2.0 Google Agenda (PKCE)"
       tags:
         - "Réservation publique (L2)"
       security:
         - sessionCookie: []
           xsrfToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "./schemas/requests/http.json#/$defs/StartGoogleOAuthRequest"
       responses:
         "200":
-          description: "Succès, sans contenu."
+          description: "Succès."
+          content:
+            application/json:
+              schema:
+                $ref: "./schemas/resources/communication.json#/$defs/GoogleOAuthStartResponse"
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
           $ref: "#/components/responses/Forbidden"
+        "409":
+          $ref: "#/components/responses/Conflict"
         "419":
           $ref: "#/components/responses/SessionExpired"
-        "422":
-          $ref: "#/components/responses/ValidationFailed"
         "503":
           $ref: "#/components/responses/Unavailable"
       x-permission:
@@ -9045,21 +9059,31 @@ paths:
   /v1/integrations/google/calendar:
     post:
       operationId: "SelectGoogleCalendar"
-      summary: "Choisir l'agenda Google cible du cabinet"
+      summary: "Choisir l'agenda Google cible de synchronisation"
       tags:
         - "Réservation publique (L2)"
       security:
         - sessionCookie: []
           xsrfToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "./schemas/requests/http.json#/$defs/SelectGoogleCalendarRequest"
       responses:
         "200":
-          description: "Succès, sans contenu."
+          description: "Succès."
+          content:
+            application/json:
+              schema:
+                $ref: "./schemas/resources/communication.json#/$defs/GoogleCalendarStatusResponse"
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
           $ref: "#/components/responses/Forbidden"
-        "409":
-          $ref: "#/components/responses/Conflict"
+        "404":
+          $ref: "#/components/responses/NotFound"
         "419":
           $ref: "#/components/responses/SessionExpired"
         "422":
@@ -9076,7 +9100,7 @@ paths:
   /v1/integrations/google/disconnect:
     post:
       operationId: "DisconnectGoogleCalendar"
-      summary: "Déconnecter Google Agenda du cabinet"
+      summary: "Déconnecter le compte Google Agenda du cabinet"
       tags:
         - "Réservation publique (L2)"
       security:
@@ -9084,13 +9108,19 @@ paths:
           xsrfToken: []
       responses:
         "200":
-          description: "Succès, sans contenu."
+          description: "Succès."
+          content:
+            application/json:
+              schema:
+                $ref: "./schemas/resources/communication.json#/$defs/GoogleCalendarStatusResponse"
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
           $ref: "#/components/responses/Forbidden"
         "419":
           $ref: "#/components/responses/SessionExpired"
+        "503":
+          $ref: "#/components/responses/Unavailable"
       x-permission:
         - "integration.manage"
         - "agenda.write"

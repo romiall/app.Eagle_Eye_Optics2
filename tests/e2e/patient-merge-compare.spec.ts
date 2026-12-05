@@ -62,7 +62,7 @@ async function registerArrivalFromRecord(page: Page, lastName: string): Promise<
 async function completeExamFromQueue(
   page: Page,
   lastName: string,
-  complaint: string,
+  reasonLabel: string,
   acuityOd: string,
   conclusion: string,
 ): Promise<string> {
@@ -75,7 +75,7 @@ async function completeExamFromQueue(
   await expect(page).toHaveURL(/\/consultations\/[0-9A-HJKMNP-TV-Z]{26}$/)
   const consultationId = page.url().split('/').pop() ?? ''
 
-  await page.getByLabel('Plaintes et symptômes').fill(complaint)
+  await page.getByLabel(reasonLabel).check()
   await page.getByRole('button', { name: 'Enregistrer', exact: true }).click()
   await expect(page.getByText(/Enregistré sur le serveur à/)).toBeVisible()
 
@@ -131,14 +131,14 @@ test.describe('fusion manuelle et comparaison de deux examens (L1D08)', () => {
     const exam1Id = await completeExamFromQueue(
       page,
       survivorLast,
-      'Vision floue de loin initiale',
+      'Vision floue',
       '6/10',
       'Premier bilan optique',
     )
     await completeExamFromQueue(
       page,
       sourceLast,
-      'Contrôle de suivi après port',
+      'Contrôle de routine',
       '9/10',
       'Évolution favorable',
     )
