@@ -1178,7 +1178,9 @@ CREATE TABLE `expense_categories` (
 CREATE TABLE `invoices` (
   `id` CHAR(26) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
   `clinic_id` CHAR(26) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
-  `patient_id` CHAR(26) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+  `patient_id` CHAR(26) CHARACTER SET ascii COLLATE ascii_bin NULL,
+  `walk_in_customer_name` VARCHAR(180) NULL,
+  `walk_in_customer_phone` VARCHAR(32) NULL,
   `visit_id` CHAR(26) CHARACTER SET ascii COLLATE ascii_bin NULL,
   `quote_id` CHAR(26) CHARACTER SET ascii COLLATE ascii_bin NULL,
   `number` VARCHAR(64) NULL,
@@ -1218,21 +1220,24 @@ CREATE TABLE `invoices` (
   CONSTRAINT `ck_invoices_01` CHECK (currency = 'XAF'),
   CONSTRAINT `ck_invoices_02` CHECK (status <> 'ISSUED' OR (number IS NOT NULL AND number_usage_id IS NOT NULL AND issued_at IS NOT NULL AND issued_by IS NOT NULL AND patient_snapshot IS NOT NULL AND clinic_snapshot IS NOT NULL AND tax_snapshot IS NOT NULL)),
   CONSTRAINT `ck_invoices_03` CHECK (origin <> 'LEGACY_BALANCE' OR (legacy_reference IS NOT NULL AND legacy_opening_balance IS NOT NULL AND legacy_opening_balance = total_gross)),
-  CONSTRAINT `ck_invoices_04` CHECK (`status` IN ('DRAFT','ISSUED','ABANDONED')),
-  CONSTRAINT `ck_invoices_05` CHECK (`total_gross` BETWEEN 0 AND 1000000000000),
-  CONSTRAINT `ck_invoices_06` CHECK (`origin` IN ('NATIVE','LEGACY_BALANCE')),
-  CONSTRAINT `ck_invoices_07` CHECK (`legacy_opening_balance` BETWEEN 0 AND 1000000000000),
-  CONSTRAINT `ck_invoices_08` CHECK (id <> '00000000000000000000000000'),
-  CONSTRAINT `ck_invoices_09` CHECK (`patient_snapshot` IS NULL OR JSON_TYPE(`patient_snapshot`) = 'OBJECT'),
-  CONSTRAINT `ck_invoices_10` CHECK (`clinic_snapshot` IS NULL OR JSON_TYPE(`clinic_snapshot`) = 'OBJECT'),
-  CONSTRAINT `ck_invoices_11` CHECK (`tax_snapshot` IS NULL OR JSON_TYPE(`tax_snapshot`) = 'OBJECT')
+  CONSTRAINT `ck_invoices_04` CHECK ((patient_id IS NOT NULL) + (walk_in_customer_name IS NOT NULL) = 1),
+  CONSTRAINT `ck_invoices_05` CHECK (walk_in_customer_phone IS NULL OR walk_in_customer_name IS NOT NULL),
+  CONSTRAINT `ck_invoices_06` CHECK (patient_id IS NOT NULL OR (visit_id IS NULL AND quote_id IS NULL AND origin = 'NATIVE')),
+  CONSTRAINT `ck_invoices_07` CHECK (`status` IN ('DRAFT','ISSUED','ABANDONED')),
+  CONSTRAINT `ck_invoices_08` CHECK (`total_gross` BETWEEN 0 AND 1000000000000),
+  CONSTRAINT `ck_invoices_09` CHECK (`origin` IN ('NATIVE','LEGACY_BALANCE')),
+  CONSTRAINT `ck_invoices_10` CHECK (`legacy_opening_balance` BETWEEN 0 AND 1000000000000),
+  CONSTRAINT `ck_invoices_11` CHECK (id <> '00000000000000000000000000'),
+  CONSTRAINT `ck_invoices_12` CHECK (`patient_snapshot` IS NULL OR JSON_TYPE(`patient_snapshot`) = 'OBJECT'),
+  CONSTRAINT `ck_invoices_13` CHECK (`clinic_snapshot` IS NULL OR JSON_TYPE(`clinic_snapshot`) = 'OBJECT'),
+  CONSTRAINT `ck_invoices_14` CHECK (`tax_snapshot` IS NULL OR JSON_TYPE(`tax_snapshot`) = 'OBJECT')
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='Facture ou créance restante papier, jamais solde éditable';
 
 -- Catalogue et facturation : Lignes exactes, données de catalogue conservées à émission
 CREATE TABLE `invoice_lines` (
   `id` CHAR(26) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
   `clinic_id` CHAR(26) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
-  `patient_id` CHAR(26) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+  `patient_id` CHAR(26) CHARACTER SET ascii COLLATE ascii_bin NULL,
   `invoice_id` CHAR(26) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
   `position` SMALLINT UNSIGNED NOT NULL,
   `catalog_item_id` CHAR(26) CHARACTER SET ascii COLLATE ascii_bin NULL,
@@ -1266,11 +1271,12 @@ CREATE TABLE `invoice_lines` (
   CONSTRAINT `ck_invoice_lines_04` CHECK (line_total_gross = ROUND(quantity * unit_price_gross,0) - discount_gross),
   CONSTRAINT `ck_invoice_lines_05` CHECK (tax_rate_snapshot IS NULL OR tax_rate_snapshot BETWEEN 0 AND 100),
   CONSTRAINT `ck_invoice_lines_06` CHECK (tax_amount IS NULL OR tax_amount <= line_total_gross),
-  CONSTRAINT `ck_invoice_lines_07` CHECK (`unit_price_gross` BETWEEN 0 AND 1000000000000),
-  CONSTRAINT `ck_invoice_lines_08` CHECK (`discount_gross` BETWEEN 0 AND 1000000000000),
-  CONSTRAINT `ck_invoice_lines_09` CHECK (`line_total_gross` BETWEEN 0 AND 1000000000000),
-  CONSTRAINT `ck_invoice_lines_10` CHECK (`tax_amount` BETWEEN 0 AND 1000000000000),
-  CONSTRAINT `ck_invoice_lines_11` CHECK (id <> '00000000000000000000000000')
+  CONSTRAINT `ck_invoice_lines_07` CHECK (prescription_id IS NULL OR patient_id IS NOT NULL),
+  CONSTRAINT `ck_invoice_lines_08` CHECK (`unit_price_gross` BETWEEN 0 AND 1000000000000),
+  CONSTRAINT `ck_invoice_lines_09` CHECK (`discount_gross` BETWEEN 0 AND 1000000000000),
+  CONSTRAINT `ck_invoice_lines_10` CHECK (`line_total_gross` BETWEEN 0 AND 1000000000000),
+  CONSTRAINT `ck_invoice_lines_11` CHECK (`tax_amount` BETWEEN 0 AND 1000000000000),
+  CONSTRAINT `ck_invoice_lines_12` CHECK (id <> '00000000000000000000000000')
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='Lignes exactes, données de catalogue conservées à émission';
 
 -- Catalogue et facturation : Un encaissement, confirmation humaine ou attente, jamais taxe/caisse supposée

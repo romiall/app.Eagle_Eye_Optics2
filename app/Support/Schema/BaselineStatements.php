@@ -23,7 +23,7 @@ final class BaselineStatements
     public const EXPECTED_COUNTS = [
         'tables' => 117,
         'foreign_keys' => 466,
-        'checks' => 488,
+        'checks' => 492,
         'views' => 10,
         'triggers' => 88,
         'reference_inserts' => 6,

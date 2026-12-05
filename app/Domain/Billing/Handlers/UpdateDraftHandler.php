@@ -23,6 +23,7 @@ use App\Domain\Shared\BusinessError;
 use App\Domain\Shared\CommandContext;
 use App\Domain\Shared\RuleViolation;
 use App\Domain\Shared\ValueObjects\CivilDate;
+use App\Domain\Shared\ValueObjects\Text;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\DB;
 
@@ -62,17 +63,21 @@ final class UpdateDraftHandler implements CommandHandler
         if ($peek === null) {
             throw BusinessError::notFound('Facture introuvable dans ce cabinet.');
         }
-        $patientId = (string) $peek->patient_id;
+        $patientId = is_string($peek->patient_id) && $peek->patient_id !== '' ? $peek->patient_id : null;
 
         $errors = new FieldErrors;
         if ($visitId !== null) {
-            $visit = $locks->visit($visitId);
-            if ($visit === null) {
-                $errors->add('visit_id', 'Visite introuvable dans ce cabinet.');
-            } elseif ((string) $visit->patient_id !== $patientId) {
-                $errors->add('visit_id', 'Cette visite concerne un autre patient.');
-            } elseif ((string) $visit->status === 'CANCELLED') {
-                $errors->add('visit_id', 'Cette visite est annulée.');
+            if ($patientId === null) {
+                $errors->add('visit_id', 'Une vente à un client ponctuel ne peut pas être liée à une visite de consultation.');
+            } else {
+                $visit = $locks->visit($visitId);
+                if ($visit === null) {
+                    $errors->add('visit_id', 'Visite introuvable dans ce cabinet.');
+                } elseif ((string) $visit->patient_id !== $patientId) {
+                    $errors->add('visit_id', 'Cette visite concerne un autre patient.');
+                } elseif ((string) $visit->status === 'CANCELLED') {
+                    $errors->add('visit_id', 'Cette visite est annulée.');
+                }
             }
         }
         $invoice = $locks->invoice($invoiceId);
@@ -85,6 +90,45 @@ final class UpdateDraftHandler implements CommandHandler
         }
         if ((string) $invoice->created_by !== (string) $context->actorId && ! $this->rights->manager($context)) {
             throw BusinessError::forbidden('Ce brouillon appartient à un autre compte : seule la gérante le modifie.');
+        }
+
+        $walkInName = is_string($invoice->walk_in_customer_name ?? null) ? $invoice->walk_in_customer_name : null;
+        $walkInPhone = is_string($invoice->walk_in_customer_phone ?? null) ? $invoice->walk_in_customer_phone : null;
+        if (array_key_exists('walk_in_customer_name', $payload)) {
+            if ($patientId !== null) {
+                if ($payload['walk_in_customer_name'] !== null && $payload['walk_in_customer_name'] !== '') {
+                    $errors->add('walk_in_customer_name', 'Ce brouillon est rattaché à un dossier patient.');
+                }
+            } else {
+                $parsedName = null;
+                if (is_string($payload['walk_in_customer_name'])) {
+                    try {
+                        $parsedName = Text::optional($payload['walk_in_customer_name'], 180, 'walk_in_customer_name');
+                    } catch (RuleViolation $violation) {
+                        $errors->addViolation('', $violation);
+                    }
+                }
+                if ($parsedName === null || mb_strlen($parsedName) < 2) {
+                    $errors->add('walk_in_customer_name', 'Le nom du client ponctuel compte au moins 2 caractères.');
+                } else {
+                    $walkInName = $parsedName;
+                }
+            }
+        }
+        if (array_key_exists('walk_in_customer_phone', $payload)) {
+            if ($patientId !== null) {
+                if ($payload['walk_in_customer_phone'] !== null && $payload['walk_in_customer_phone'] !== '') {
+                    $errors->add('walk_in_customer_phone', 'Ce brouillon est rattaché à un dossier patient.');
+                }
+            } elseif ($payload['walk_in_customer_phone'] === null) {
+                $walkInPhone = null;
+            } elseif (is_string($payload['walk_in_customer_phone'])) {
+                try {
+                    $walkInPhone = Text::optional($payload['walk_in_customer_phone'], 32, 'walk_in_customer_phone');
+                } catch (RuleViolation $violation) {
+                    $errors->addViolation('', $violation);
+                }
+            }
         }
 
         $dueDate = null;
@@ -114,13 +158,18 @@ final class UpdateDraftHandler implements CommandHandler
         }
 
         $version = (int) $invoice->version + 1;
-        DB::table('invoices')->where('clinic_id', $context->clinicId)->where('id', $invoiceId)->update([
+        $updateFields = [
             'visit_id' => $visitId,
             'due_date' => $dueDate,
             'total_gross' => $total,
             'version' => $version,
             'updated_at' => $at->format('Y-m-d H:i:s.u'),
-        ]);
+        ];
+        if ($patientId === null) {
+            $updateFields['walk_in_customer_name'] = $walkInName;
+            $updateFields['walk_in_customer_phone'] = $walkInPhone;
+        }
+        DB::table('invoices')->where('clinic_id', $context->clinicId)->where('id', $invoiceId)->update($updateFields);
         $this->drafts->write($context->clinicId, $invoiceId, $patientId, $lines, $at, true);
 
         return new CommandOutcome(

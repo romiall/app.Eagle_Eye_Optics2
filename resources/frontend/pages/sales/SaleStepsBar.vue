@@ -9,7 +9,7 @@ const props = defineProps<{
 }>()
 
 const STEPS: readonly { number: 1 | 2 | 3 | 4; title: string; hint: string }[] = [
-  { number: 1, title: 'Qui achète', hint: 'Patient (existant ou nouveau)' },
+  { number: 1, title: 'Qui achète', hint: 'Patient ou client ponctuel' },
   { number: 2, title: 'Quoi', hint: 'Articles, quantités, prix' },
   { number: 3, title: 'Encaissement', hint: 'Montant et mode maintenant' },
   { number: 4, title: 'Reçu', hint: 'Facture figée et reçu' },

@@ -20,7 +20,7 @@
       "$ref": "../schemas/common.json#/$defs/Ulid"
     },
     "patient_id": {
-      "$ref": "../schemas/common.json#/$defs/Ulid"
+      "$ref": "../schemas/common.json#/$defs/NullableUlid"
     },
     "number": {
       "type": "string",

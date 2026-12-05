@@ -70,7 +70,7 @@ final readonly class ApprovalSubject
      * @param  list<mixed>  $lines  lignes du brouillon telles que la commande les porte (ou relues de l'audit d'une
      *                              demande : un élément qui n'est pas une ligne est ignoré, l'empreinte ne correspondra pas)
      */
-    public static function draftLineRights(string $invoiceId, string $patientId, array $lines): self
+    public static function draftLineRights(string $invoiceId, ?string $patientId, array $lines): self
     {
         $normalized = [];
         foreach ($lines as $line) {
@@ -254,7 +254,7 @@ final readonly class ApprovalSubject
 
         return match ($kind) {
             ApprovalKind::ExamFeeWaiver => self::examFeeWaiver($string('visit_id'), $string('patient_id')),
-            ApprovalKind::DraftLineRights => self::draftLineRights($string('invoice_id'), $string('patient_id'), $list('lines')),
+            ApprovalKind::DraftLineRights => self::draftLineRights($string('invoice_id'), $nullableString('patient_id'), $list('lines')),
             ApprovalKind::PaymentReversal => self::paymentReversal($string('invoice_id'), $string('payment_id'), $integer('amount')),
             ApprovalKind::CreditNote => self::creditNote($string('invoice_id'), $integer('amount_gross'), $list('lines')),
             ApprovalKind::Refund => self::refund($string('invoice_id'), $string('credit_note_id'), $integer('amount'), $string('method')),

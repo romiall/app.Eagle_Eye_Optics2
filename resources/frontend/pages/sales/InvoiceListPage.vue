@@ -151,10 +151,16 @@ function statusTone(invoiceStatus: InvoiceSummary['status']): ChipTone {
   return 'neutral'
 }
 
-/** Patient d'une ligne : identité de base rendue par le serveur (jamais une donnée clinique). */
+/** Acheteur d'une ligne : patient (identité de base) ou client ponctuel. */
 function rowPatient(invoice: InvoiceSummary): string | null {
-  if (invoice.patient === null) return null
-  return `${patientDisplayName(invoice.patient.last_name, invoice.patient.first_names)} · dossier ${invoice.patient.record_number}`
+  if (invoice.patient !== null) {
+    return `${patientDisplayName(invoice.patient.last_name, invoice.patient.first_names)} · dossier ${invoice.patient.record_number}`
+  }
+  if (invoice.walk_in_customer_name) {
+    const phone = invoice.walk_in_customer_phone ? ` · ${invoice.walk_in_customer_phone}` : ''
+    return `Client ponctuel · ${invoice.walk_in_customer_name}${phone}`
+  }
+  return null
 }
 
 const newInvoiceLink = computed(() =>

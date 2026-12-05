@@ -1,17 +1,17 @@
 {
  "task": "F04",
  "generated_by": "tools/dev/schema-parity.sh",
- "date_utc": "2026-10-14T13:39:44Z",
- "git_commit": "3fe6e93493541b67e7110e450cf4db4a015ba417",
- "working_tree_clean": true,
+ "date_utc": "2026-12-05T11:24:45Z",
+ "git_commit": "82eba6af07c39bb5c478c82b649c2fd6cc0e2cde",
+ "working_tree_clean": false,
  "mysql_version": "8.4.9",
- "mysql_client": "client mysql du conteneur eeo-mysql",
- "php_version": "8.3.6",
+ "mysql_client": "client mysql local (C:\\Program Files\\MySQL\\MySQL Server 8.4\\bin\\mysql.exe  Ver 8.4.9 for Win64 on x86_64 (MySQL Community Server - GPL))",
+ "php_version": "8.4.21",
  "inputs_sha256": {
-  "database/schema_catalog.json": "73bd5dc454c170f8b5caa2cd66c0e6b696525efb6ca94e5c81bec2046e2761eb",
-  "database/eagle_eye_optics_complet.sql": "62a2726c8c4a52a6adce8020708f52787c34dcbaf1ba8e81553e0ebf9896d589",
-  "database/baseline/statements.json": "419a7ccd55fd69d49e9ab1be2d35e5dd776e549226f378d5a548d23a0dd00630",
-  "database/baseline/metadata.json": "1f3db855f10cbcf01063ab25323f27bea9bd754ce85706395ee3a943124c6c2b"
+  "database/schema_catalog.json": "115be524f8b845b789b95e016219379ef44c1f3963169f8f665ab5d2070febd9",
+  "database/eagle_eye_optics_complet.sql": "482612460cf8b89ed2ce14ebddebe2d2802257870332937e23f04032d096775d",
+  "database/baseline/statements.json": "72df17e31ff7d859ed169d6d19347a480659fd6f0462cbef6af3febde191f897",
+  "database/baseline/metadata.json": "e5f918d2e15019215e18eef4cc661f449b2c8470b36deefb05506296e61fbb71"
  },
  "framework_tables_inventory": [
   "fw_cache",
@@ -32,15 +32,15 @@
    "observed": {
     "counts_sql": {
      "business_tables": 117,
-     "foreign_keys": 464,
-     "checks": 484,
+     "foreign_keys": 466,
+     "checks": 492,
      "views": 10,
      "triggers": 88
     },
     "counts_migrations": {
      "business_tables": 117,
-     "foreign_keys": 464,
-     "checks": 484,
+     "foreign_keys": 466,
+     "checks": 492,
      "views": 10,
      "triggers": 88
     }
@@ -68,16 +68,16 @@
    "check": "database/baseline/metadata.json identique à la photographie de l’import SQL",
    "pass": true,
    "observed": {
-    "metadata_sha256": "1f3db855f10cbcf01063ab25323f27bea9bd754ce85706395ee3a943124c6c2b"
+    "metadata_sha256": "e5f918d2e15019215e18eef4cc661f449b2c8470b36deefb05506296e61fbb71"
    }
   },
   {
-   "check": "Compteurs de la base migrée = 117 tables, 464 FK, 484 CHECK, 10 vues, 88 guards",
+   "check": "Compteurs de la base migrée = 117 tables, 466 FK, 492 CHECK, 10 vues, 88 guards",
    "pass": true,
    "observed": {
     "business_tables": 117,
-    "foreign_keys": 464,
-    "checks": 484,
+    "foreign_keys": 466,
+    "checks": 492,
     "views": 10,
     "triggers": 88
    }
@@ -132,8 +132,8 @@
     "exit": 0,
     "printed_counts": {
      "base_tables": "124",
-     "foreign_keys": "464",
-     "checks": "484",
+     "foreign_keys": "466",
+     "checks": "492",
      "triggers": "88",
      "views": "10"
     }
@@ -222,7 +222,7 @@
    "pass": true,
    "observed": {
     "exit": 1,
-    "message": "rection passe par une migration additive.',\n\n  1   app/Support/Testing/IsolatedDatabaseGuard.php:107\n      App\\Support\\Testing\\DestructiveDatabaseOperationRefused::for()\n\n  2   app/Support/Testing/BlockDestructiveDatabaseCommands.php:41\n      App\\Support\\Testing\\IsolatedDatabaseGuard::assertAllows()"
+    "message": "tive.',\n\n  1   app\\Support\\Testing\\IsolatedDatabaseGuard.php:107\n      App\\Support\\Testing\\DestructiveDatabaseOperationRefused::for(\"migrate:rollback\")\n\n  2   app\\Support\\Testing\\BlockDestructiveDatabaseCommands.php:41\n      App\\Support\\Testing\\IsolatedDatabaseGuard::assertAllows(\"migrate:rollback\")"
    }
   },
   {

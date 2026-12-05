@@ -8630,10 +8630,28 @@
         {
           "name": "patient_id",
           "type": "CHAR(26) CHARACTER SET ascii COLLATE ascii_bin",
-          "nullable": false,
+          "nullable": true,
           "default": null,
           "description": "",
           "ref": "patient_records",
+          "generated": null
+        },
+        {
+          "name": "walk_in_customer_name",
+          "type": "VARCHAR(180)",
+          "nullable": true,
+          "default": null,
+          "description": "",
+          "ref": null,
+          "generated": null
+        },
+        {
+          "name": "walk_in_customer_phone",
+          "type": "VARCHAR(32)",
+          "nullable": true,
+          "default": null,
+          "description": "",
+          "ref": null,
           "generated": null
         },
         {
@@ -8913,6 +8931,9 @@
         "currency = 'XAF'",
         "status <> 'ISSUED' OR (number IS NOT NULL AND number_usage_id IS NOT NULL AND issued_at IS NOT NULL AND issued_by IS NOT NULL AND patient_snapshot IS NOT NULL AND clinic_snapshot IS NOT NULL AND tax_snapshot IS NOT NULL)",
         "origin <> 'LEGACY_BALANCE' OR (legacy_reference IS NOT NULL AND legacy_opening_balance IS NOT NULL AND legacy_opening_balance = total_gross)",
+        "(patient_id IS NOT NULL) + (walk_in_customer_name IS NOT NULL) = 1",
+        "walk_in_customer_phone IS NULL OR walk_in_customer_name IS NOT NULL",
+        "patient_id IS NOT NULL OR (visit_id IS NULL AND quote_id IS NULL AND origin = 'NATIVE')",
         "`status` IN ('DRAFT','ISSUED','ABANDONED')",
         "`total_gross` BETWEEN 0 AND 1000000000000",
         "`origin` IN ('NATIVE','LEGACY_BALANCE')",
@@ -9063,7 +9084,7 @@
         {
           "name": "patient_id",
           "type": "CHAR(26) CHARACTER SET ascii COLLATE ascii_bin",
-          "nullable": false,
+          "nullable": true,
           "default": null,
           "description": "",
           "ref": "patient_records",
@@ -9281,6 +9302,7 @@
         "line_total_gross = ROUND(quantity * unit_price_gross,0) - discount_gross",
         "tax_rate_snapshot IS NULL OR tax_rate_snapshot BETWEEN 0 AND 100",
         "tax_amount IS NULL OR tax_amount <= line_total_gross",
+        "prescription_id IS NULL OR patient_id IS NOT NULL",
         "`unit_price_gross` BETWEEN 0 AND 1000000000000",
         "`discount_gross` BETWEEN 0 AND 1000000000000",
         "`line_total_gross` BETWEEN 0 AND 1000000000000",

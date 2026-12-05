@@ -31,6 +31,8 @@ final class InvoicePresenter
         return [
             'id' => $invoice->id,
             'patient_id' => $invoice->patient_id,
+            'walk_in_customer_name' => $invoice->walk_in_customer_name ?? null,
+            'walk_in_customer_phone' => $invoice->walk_in_customer_phone ?? null,
             'visit_id' => $invoice->visit_id,
             // Provenance (L1D07) : le devis dont ce brouillon est né, null sinon.
             'quote_id' => $invoice->quote_id ?? null,
@@ -100,8 +102,10 @@ final class InvoicePresenter
         return [
             'id' => $invoice->id,
             'patient_id' => $invoice->patient_id,
-            // Identité de base du patient (dossier courant, jamais une donnée clinique) : null si la ligne n'a pas été
-            // lue avec son patient (lecture sans jointure).
+            'walk_in_customer_name' => $invoice->walk_in_customer_name ?? null,
+            'walk_in_customer_phone' => $invoice->walk_in_customer_phone ?? null,
+            // Identité de base du patient (dossier courant, jamais une donnée clinique) : null si vente ponctuelle
+            // ou lecture sans jointure.
             'patient' => isset($invoice->patient_record_number) ? [
                 'id' => $invoice->patient_id,
                 'record_number' => (string) $invoice->patient_record_number,

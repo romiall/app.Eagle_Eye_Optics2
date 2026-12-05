@@ -1062,7 +1062,9 @@ Facture ou créance restante papier, jamais solde éditable.
 | --- | --- | --- | --- | --- |
 | `id` | `CHAR(26) CHARACTER SET ascii COLLATE ascii_bin` | Non | — |  |
 | `clinic_id` | `CHAR(26) CHARACTER SET ascii COLLATE ascii_bin` | Non | — | FK clinics |
-| `patient_id` | `CHAR(26) CHARACTER SET ascii COLLATE ascii_bin` | Non | — | FK patient_records |
+| `patient_id` | `CHAR(26) CHARACTER SET ascii COLLATE ascii_bin` | Oui | — | FK patient_records |
+| `walk_in_customer_name` | `VARCHAR(180)` | Oui | — |  |
+| `walk_in_customer_phone` | `VARCHAR(32)` | Oui | — |  |
 | `visit_id` | `CHAR(26) CHARACTER SET ascii COLLATE ascii_bin` | Oui | — | FK visits |
 | `quote_id` | `CHAR(26) CHARACTER SET ascii COLLATE ascii_bin` | Oui | — | FK quotes |
 | `number` | `VARCHAR(64)` | Oui | — |  |
@@ -1093,7 +1095,7 @@ Lignes exactes, données de catalogue conservées à émission.
 | --- | --- | --- | --- | --- |
 | `id` | `CHAR(26) CHARACTER SET ascii COLLATE ascii_bin` | Non | — |  |
 | `clinic_id` | `CHAR(26) CHARACTER SET ascii COLLATE ascii_bin` | Non | — | FK clinics |
-| `patient_id` | `CHAR(26) CHARACTER SET ascii COLLATE ascii_bin` | Non | — | FK patient_records |
+| `patient_id` | `CHAR(26) CHARACTER SET ascii COLLATE ascii_bin` | Oui | — | FK patient_records |
 | `invoice_id` | `CHAR(26) CHARACTER SET ascii COLLATE ascii_bin` | Non | — | FK invoices |
 | `position` | `SMALLINT UNSIGNED` | Non | — |  |
 | `catalog_item_id` | `CHAR(26) CHARACTER SET ascii COLLATE ascii_bin` | Oui | — | FK catalog_items |

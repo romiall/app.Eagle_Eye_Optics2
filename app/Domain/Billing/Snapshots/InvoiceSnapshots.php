@@ -32,6 +32,24 @@ final class InvoiceSnapshots
     }
 
     /**
+     * Identité figée d'un client ponctuel (hors dossier patient `patient_records`) : jamais de numéro de dossier
+     * inventé ; le nom saisi et le téléphone facultatif sont figés à l'émission sur la facture et ses reçus.
+     *
+     * @return array{patient_id: null, record_number: null, last_name: string, first_names: null, walk_in: true, phone: ?string}
+     */
+    public static function walkIn(string $name, ?string $phone): array
+    {
+        return [
+            'patient_id' => null,
+            'record_number' => null,
+            'last_name' => $name,
+            'first_names' => null,
+            'walk_in' => true,
+            'phone' => $phone,
+        ];
+    }
+
+    /**
      * Un document est TEST tant que les paramètres réels ne sont pas validés : il faut à la fois le réglage du cabinet
      * (`clinics.production_documents_enabled`) ET l'interrupteur d'environnement (`PRODUCTION_DOCUMENTS_ENABLED`).
      * Les deux sont faux par défaut : la combinaison est volontairement la plus prudente (L0-06 la précisera).

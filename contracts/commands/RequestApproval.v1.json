@@ -132,7 +132,7 @@
           "$ref": "../schemas/common.json#/$defs/Ulid"
         },
         "patient_id": {
-          "$ref": "../schemas/common.json#/$defs/Ulid"
+          "$ref": "../schemas/common.json#/$defs/NullableUlid"
         },
         "lines": {
           "type": "array",
@@ -180,7 +180,7 @@
           }
         }
       },
-      "description": "Prix hors catalogue, ligne libre ou remise au-delà du plafond : TOUTES les lignes du brouillon telles qu'elles seront enregistrées, sans leurs identifiants (action catalog.manage, cible invoices ; le brouillon peut ne pas encore exister)."
+      "description": "Prix hors catalogue, ligne libre ou remise au-delà du plafond : TOUTES les lignes du brouillon telles qu'elles seront enregistrées, sans leurs identifiants (action catalog.manage, cible invoices ; le brouillon peut ne pas encore exister ; patient_id null pour un client ponctuel)."
     },
     "PaymentReversalSubject": {
       "type": "object",

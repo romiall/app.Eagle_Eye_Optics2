@@ -335,7 +335,9 @@ final class ConfirmDeliveryHandler implements CommandHandler
         // 7. Faits : remise en brouillon, lignes, mouvements, puis confirmation figée.
         $nowDb = $at->format('Y-m-d H:i:s.u');
         $deliveredDb = CarbonImmutable::createFromTimestampMsUTC($deliveredAt->epochMilliseconds)->format('Y-m-d H:i:s.u');
-        $patient = DB::table('patient_records')->where('clinic_id', $context->clinicId)->where('id', $invoice->patient_id)->first();
+        $patient = $invoice->patient_id === null
+            ? null
+            : DB::table('patient_records')->where('clinic_id', $context->clinicId)->where('id', $invoice->patient_id)->first();
         $patientSnapshot = $patient instanceof stdClass
             ? InvoiceSnapshots::patient($patient)
             : json_decode((string) $invoice->patient_snapshot, true, 512, JSON_THROW_ON_ERROR);

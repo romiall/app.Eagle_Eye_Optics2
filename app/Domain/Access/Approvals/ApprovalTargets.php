@@ -37,7 +37,7 @@ final class ApprovalTargets
                 $this->examFeeWaiver($locks, $context, (string) $content['visit_id'], (string) $content['patient_id']);
                 break;
             case ApprovalKind::DraftLineRights:
-                $this->draft($locks, $context, (string) $content['invoice_id'], (string) $content['patient_id'], $lines);
+                $this->draft($locks, $context, (string) $content['invoice_id'], is_string($content['patient_id'] ?? null) ? $content['patient_id'] : null, $lines);
                 break;
             case ApprovalKind::PaymentReversal:
                 $this->reversal($locks, $context, (string) $content['invoice_id'], (string) $content['payment_id'], (int) $content['amount']);
@@ -187,13 +187,13 @@ final class ApprovalTargets
     /**
      * @param  array<int, mixed>  $lines
      */
-    private function draft(TransactionLocks $locks, CommandContext $context, string $invoiceId, string $patientId, array $lines): void
+    private function draft(TransactionLocks $locks, CommandContext $context, string $invoiceId, ?string $patientId, array $lines): void
     {
         if ($lines === []) {
             throw BusinessError::validation(['subject.lines' => ['Le brouillon à approuver comporte au moins une ligne.']]);
         }
-        $patient = $locks->patient($patientId);
-        if ($patient === null) {
+        $patient = $patientId === null ? null : $locks->patient($patientId);
+        if ($patientId !== null && $patient === null) {
             throw BusinessError::validation(['subject.patient_id' => ['Patient introuvable dans ce cabinet.']]);
         }
         $invoice = $locks->invoice($invoiceId);
@@ -202,7 +202,7 @@ final class ApprovalTargets
             if (DB::table('invoices')->where('id', $invoiceId)->exists()) {
                 throw BusinessError::validation(['subject.invoice_id' => ['Cet identifiant de facture est déjà utilisé.']]);
             }
-            if ($patient->archived_at !== null || $patient->merged_into_patient_id !== null) {
+            if ($patient !== null && ($patient->archived_at !== null || $patient->merged_into_patient_id !== null)) {
                 throw BusinessError::validation(['subject.patient_id' => ['Cette fiche est archivée ou fusionnée : ouvrez la fiche patient actuelle.']]);
             }
 
@@ -211,8 +211,9 @@ final class ApprovalTargets
         if ((string) $invoice->status !== 'DRAFT') {
             throw BusinessError::stateRefused('Cette facture n\'est plus un brouillon : ses lignes ne se modifient plus (avoir ou contre-écriture liés).', (string) $invoice->status);
         }
-        if ((string) $invoice->patient_id !== $patientId) {
-            throw BusinessError::validation(['subject.patient_id' => ['Ce brouillon concerne un autre patient.']]);
+        $invoicePatientId = is_string($invoice->patient_id) && $invoice->patient_id !== '' ? $invoice->patient_id : null;
+        if ($invoicePatientId !== $patientId) {
+            throw BusinessError::validation(['subject.patient_id' => ['Ce brouillon concerne un autre acheteur.']]);
         }
     }
 

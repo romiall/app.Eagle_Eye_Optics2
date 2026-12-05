@@ -71,7 +71,7 @@ EVENTS = {
     'AppointmentCancelled': ('appointments', 'Rendez-vous annulé : rappels annulés, créneau libéré.',
         {'appointment_id': ULID, 'patient_id': N_ULID, 'prospect_contact_id': N_ULID, 'starts_at': INSTANT, 'cancelled_at': INSTANT}),
     'InvoiceIssued': ('invoices', 'Facture émise (numéro définitif, pièce immuable).',
-        {'invoice_id': ULID, 'patient_id': ULID, 'number': {'type': 'string', 'minLength': 1, 'maxLength': 64},
+        {'invoice_id': ULID, 'patient_id': N_ULID, 'number': {'type': 'string', 'minLength': 1, 'maxLength': 64},
          'issued_at': INSTANT, 'total_gross': MONEY, 'currency': ref('Currency'), 'source_device_id': N_ULID}),
     'PaymentConfirmed': ('invoices', 'Encaissement confirmé et reçu numéroté émis (agrégat : la facture, dont la version ledger avance).',
         {'payment_id': ULID, 'invoice_id': ULID, 'receipt_id': ULID, 'receipt_number': {'type': 'string', 'minLength': 1, 'maxLength': 64},

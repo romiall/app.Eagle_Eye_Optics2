@@ -21,6 +21,7 @@ use App\Domain\Shared\BusinessError;
 use App\Domain\Shared\CommandContext;
 use App\Domain\Shared\RuleViolation;
 use App\Domain\Shared\ValueObjects\CivilDate;
+use App\Domain\Shared\ValueObjects\Text;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\DB;
 
@@ -56,26 +57,60 @@ final class CreateInvoiceDraftHandler implements CommandHandler
 
         $payload = $command->payload;
         $invoiceId = (string) $payload['invoice_id'];
-        $patientId = (string) $payload['patient_id'];
+        $patientId = is_string($payload['patient_id'] ?? null) && $payload['patient_id'] !== '' ? $payload['patient_id'] : null;
         $visitId = is_string($payload['visit_id'] ?? null) ? $payload['visit_id'] : null;
         $at = CarbonImmutable::now('UTC');
         $errors = new FieldErrors;
 
-        $patient = $locks->patient($patientId);
-        if ($patient === null) {
-            $errors->add('patient_id', 'Patient introuvable dans ce cabinet.');
-        } elseif ($patient->archived_at !== null || $patient->merged_into_patient_id !== null) {
-            $errors->add('patient_id', 'Cette fiche est archivée ou fusionnée : ouvrez la fiche patient actuelle.');
+        $walkInName = null;
+        $walkInPhone = null;
+        if (is_string($payload['walk_in_customer_name'] ?? null)) {
+            try {
+                $walkInName = Text::optional($payload['walk_in_customer_name'], 180, 'walk_in_customer_name');
+            } catch (RuleViolation $violation) {
+                $errors->addViolation('', $violation);
+            }
+        }
+        if (is_string($payload['walk_in_customer_phone'] ?? null)) {
+            try {
+                $walkInPhone = Text::optional($payload['walk_in_customer_phone'], 32, 'walk_in_customer_phone');
+            } catch (RuleViolation $violation) {
+                $errors->addViolation('', $violation);
+            }
         }
 
-        if ($visitId !== null) {
-            $visit = $locks->visit($visitId);
-            if ($visit === null) {
-                $errors->add('visit_id', 'Visite introuvable dans ce cabinet.');
-            } elseif ((string) $visit->patient_id !== $patientId) {
-                $errors->add('visit_id', 'Cette visite concerne un autre patient.');
-            } elseif ((string) $visit->status === 'CANCELLED') {
-                $errors->add('visit_id', 'Cette visite est annulée.');
+        if ($patientId === null && $walkInName === null) {
+            $errors->add('walk_in_customer_name', 'Choisissez un patient existant ou saisissez le nom du client ponctuel.');
+        } elseif ($patientId !== null && $walkInName !== null) {
+            $errors->add('walk_in_customer_name', 'Une facture concerne soit un patient, soit un client ponctuel, jamais les deux.');
+        } elseif ($walkInName !== null) {
+            if (mb_strlen($walkInName) < 2) {
+                $errors->add('walk_in_customer_name', 'Le nom du client ponctuel compte au moins 2 caractères.');
+            }
+            if ($visitId !== null) {
+                $errors->add('visit_id', 'Une vente à un client ponctuel ne peut pas être liée à une visite de consultation.');
+            }
+        } elseif ($walkInPhone !== null) {
+            $errors->add('walk_in_customer_phone', 'Le téléphone de client ponctuel ne s’utilise pas pour un patient ayant un dossier.');
+        }
+
+        if ($patientId !== null) {
+            $patient = $locks->patient($patientId);
+            if ($patient === null) {
+                $errors->add('patient_id', 'Patient introuvable dans ce cabinet.');
+            } elseif ($patient->archived_at !== null || $patient->merged_into_patient_id !== null) {
+                $errors->add('patient_id', 'Cette fiche est archivée ou fusionnée : ouvrez la fiche patient actuelle.');
+            }
+
+            if ($visitId !== null) {
+                $visit = $locks->visit($visitId);
+                if ($visit === null) {
+                    $errors->add('visit_id', 'Visite introuvable dans ce cabinet.');
+                } elseif ((string) $visit->patient_id !== $patientId) {
+                    $errors->add('visit_id', 'Cette visite concerne un autre patient.');
+                } elseif ((string) $visit->status === 'CANCELLED') {
+                    $errors->add('visit_id', 'Cette visite est annulée.');
+                }
             }
         }
 
@@ -117,6 +152,8 @@ final class CreateInvoiceDraftHandler implements CommandHandler
             'id' => $invoiceId,
             'clinic_id' => $context->clinicId,
             'patient_id' => $patientId,
+            'walk_in_customer_name' => $walkInName,
+            'walk_in_customer_phone' => $walkInPhone,
             'visit_id' => $visitId,
             'quote_id' => null,
             'number' => null,
@@ -148,6 +185,7 @@ final class CreateInvoiceDraftHandler implements CommandHandler
             resultId: $invoiceId,
             audit: [new AuditEntry('invoice.draft_created', 'invoices', $invoiceId, null, [
                 'patient_id' => $patientId,
+                'walk_in' => $patientId === null,
                 'visit_id' => $visitId,
                 'lines' => count($lines),
                 'total_gross' => $total,

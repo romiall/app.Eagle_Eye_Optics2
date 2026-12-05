@@ -139,7 +139,7 @@ final class CatalogMetadataConsistencyTest extends TestCase
             $foreignKeys += count($expectedFks);
         }
 
-        $this->assertSame(488, $checks);
+        $this->assertSame(492, $checks);
         $this->assertSame(466, $foreignKeys);
     }
 

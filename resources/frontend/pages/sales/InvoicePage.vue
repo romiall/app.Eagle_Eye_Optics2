@@ -100,7 +100,7 @@ const backLink = computed(() => {
   if (session.status !== 'local') {
     return { to: { name: 'factures' }, label: 'Retour aux ventes' }
   }
-  return invoice.value
+  return invoice.value && invoice.value.patient_id !== null
     ? {
         to: { name: 'patient', params: { id: invoice.value.patient_id } },
         label: 'Retour à la fiche du patient',
@@ -150,6 +150,8 @@ const backLink = computed(() => {
           :key="`brouillon-${invoice.id}`"
           :patient="patient"
           :patient-id="invoice.patient_id"
+          :walk-in-name="invoice.walk_in_customer_name ?? null"
+          :walk-in-phone="invoice.walk_in_customer_phone ?? null"
           :visit-id="invoice.visit_id"
           :initial="invoice"
           :local="onDevice"
@@ -194,7 +196,7 @@ const backLink = computed(() => {
         >Retour aux ventes</LinkButton
       >
       <LinkButton
-        v-else-if="invoice"
+        v-else-if="invoice && invoice.patient_id !== null"
         :to="{ name: 'patient', params: { id: invoice.patient_id } }"
         variant="ghost"
         >Retour à la fiche du patient</LinkButton

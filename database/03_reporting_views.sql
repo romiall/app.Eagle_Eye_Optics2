@@ -34,7 +34,7 @@ WHERE i.status='ISSUED';
 CREATE SQL SECURITY INVOKER VIEW vw_patient_account_balances AS
 SELECT clinic_id,patient_id,COUNT(*) AS invoice_count,
        SUM(amount_due) AS amount_due,SUM(refundable_credit) AS refundable_credit
-FROM vw_invoice_balances GROUP BY clinic_id,patient_id;
+FROM vw_invoice_balances WHERE patient_id IS NOT NULL GROUP BY clinic_id,patient_id;
 
 CREATE SQL SECURITY INVOKER VIEW vw_revenue_events AS
 SELECT i.clinic_id,i.id AS source_id,'INVOICE' AS event_type,i.id AS invoice_id,

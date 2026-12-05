@@ -85,6 +85,7 @@ final class AdoptBaselineTest extends TestCase
                 '2026_10_14_000000_create_framework_tables',
                 '2026_11_18_000001_update_cash_movements_for_expenses_and_sync',
                 '2026_11_18_000002_auto_collect_existing_issued_invoices',
+                '2026_12_05_000001_support_walk_in_customers_on_invoices',
             ],
             $this->recordedMigrations(),
         );

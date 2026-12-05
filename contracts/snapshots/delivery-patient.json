@@ -13,17 +13,24 @@
   ],
   "properties": {
     "patient_id": {
-      "$ref": "../schemas/common.json#/$defs/Ulid"
+      "$ref": "../schemas/common.json#/$defs/NullableUlid"
     },
     "record_number": {
-      "type": "string",
-      "minLength": 1,
-      "maxLength": 64
+      "anyOf": [
+        {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 64
+        },
+        {
+          "type": "null"
+        }
+      ]
     },
     "last_name": {
       "type": "string",
       "minLength": 1,
-      "maxLength": 120
+      "maxLength": 180
     },
     "first_names": {
       "anyOf": [
@@ -31,6 +38,21 @@
           "type": "string",
           "minLength": 0,
           "maxLength": 180
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "walk_in": {
+      "type": "boolean"
+    },
+    "phone": {
+      "anyOf": [
+        {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 32
         },
         {
           "type": "null"

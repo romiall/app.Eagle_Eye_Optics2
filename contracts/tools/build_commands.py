@@ -270,10 +270,10 @@ def kind(value):
 APPROVAL_SUBJECTS = {
     'ExamFeeWaiverSubject': obj({'kind': kind('EXAM_FEE_WAIVER'), 'visit_id': ULID, 'patient_id': ULID},
         {'description': 'Dispense des frais d\'examen d\'UNE visite de CE patient (action exam_fee.collect, cible visits).'}),
-    'DraftLineRightsSubject': obj({'kind': kind('DRAFT_LINE_RIGHTS'), 'invoice_id': ULID, 'patient_id': ULID,
+    'DraftLineRightsSubject': obj({'kind': kind('DRAFT_LINE_RIGHTS'), 'invoice_id': ULID, 'patient_id': N_ULID,
         'lines': array(obj({'position': integer(1, 999), 'catalog_item_id': N_ULID, 'description': text(500), 'quantity': QUANTITY,
                             'unit_price_gross': MONEY, 'discount_gross': MONEY, 'prescription_id': N_ULID}), min_items=1, max_items=200)},
-        {'description': 'Prix hors catalogue, ligne libre ou remise au-delà du plafond : TOUTES les lignes du brouillon telles qu\'elles seront enregistrées, sans leurs identifiants (action catalog.manage, cible invoices ; le brouillon peut ne pas encore exister).'}),
+        {'description': 'Prix hors catalogue, ligne libre ou remise au-delà du plafond : TOUTES les lignes du brouillon telles qu\'elles seront enregistrées, sans leurs identifiants (action catalog.manage, cible invoices ; le brouillon peut ne pas encore exister ; patient_id null pour un client ponctuel).'}),
     'PaymentReversalSubject': obj({'kind': kind('PAYMENT_REVERSAL'), 'invoice_id': ULID, 'payment_id': ULID, 'amount': POSITIVE_MONEY},
         {'description': 'Contre-écriture d\'un paiement (action payment.reverse, cible payments).'}),
     'CreditNoteSubject': obj({'kind': kind('CREDIT_NOTE'), 'invoice_id': ULID, 'amount_gross': POSITIVE_MONEY,
@@ -361,8 +361,8 @@ COMMANDS = {
         {'prescription_id': ULID, 'document_id': ULID},
         []),
     'CreateInvoiceDraft': ('invoices', 'invoice.create', 'none', 'POST /invoices',
-        'Brouillon de facture : lignes identifiées par le poste ; prix et remises soumis aux droits.',
-        {'invoice_id': ULID, 'patient_id': ULID, 'visit_id': N_ULID, 'due_date': N_DATE, 'lines': array(INVOICE_LINE, min_items=0, max_items=200)},
+        'Brouillon de facture (patient avec dossier OU client ponctuel hors dossier patient) : lignes identifiées par le poste ; prix et remises soumis aux droits.',
+        {'invoice_id': ULID, 'patient_id': N_ULID, 'visit_id': N_ULID, 'due_date': N_DATE, 'lines': array(INVOICE_LINE, min_items=0, max_items=200)},
         []),
     'UpdateDraft': ('invoices', 'invoice.create', 'draft', 'PATCH /invoices/{id}',
         'Modification du brouillon (version brouillon attendue) : la liste de lignes remplace la précédente.',
@@ -500,6 +500,19 @@ NUMBERED = {
 
 SCHEMA_VERSION = '1'
 
+# Propriétés FACULTATIVES ajoutées à la fois à `payload` et à `DirectRequest` (compatibles avec les
+# commandes existantes qui ne les envoient pas).
+PAYLOAD_OPTIONAL_PROPERTIES = {
+    'CreateInvoiceDraft': {
+        'walk_in_customer_name': nullable(text(180)),
+        'walk_in_customer_phone': nullable(text(32)),
+    },
+    'UpdateDraft': {
+        'walk_in_customer_name': nullable(text(180)),
+        'walk_in_customer_phone': nullable(text(32)),
+    },
+}
+
 # Propriétés FACULTATIVES ajoutées uniquement à `DirectRequest` (route en ligne) : absentes du cœur signé
 # hors-ligne (`payload`), donc compatibles avec tous les postes préparés et toutes les fixtures existantes.
 DIRECT_OPTIONAL_PROPERTIES = {
@@ -528,6 +541,9 @@ DIRECT_OPTIONAL_PROPERTIES = {
 def build_command(name, spec):
     entity, permission, version_kind, route, description, properties, rules = spec
     payload = obj(copy.deepcopy(properties))
+    payload_optional = PAYLOAD_OPTIONAL_PROPERTIES.get(name)
+    if payload_optional:
+        payload['properties'].update(copy.deepcopy(payload_optional))
     if rules:
         payload['allOf'] = copy.deepcopy(rules)
     version_schema = {'type': 'null'} if version_kind in ('none', 'state') else ref('Version')
@@ -536,6 +552,8 @@ def build_command(name, spec):
     if numbered:
         direct_properties[numbered[2]] = {'description': 'Numéro central attribué par le serveur sous verrou : null dans la requête directe.', 'type': 'null'}
     direct = obj(direct_properties)
+    if payload_optional:
+        direct['properties'].update(copy.deepcopy(payload_optional))
     extra_optional = DIRECT_OPTIONAL_PROPERTIES.get(name)
     if extra_optional:
         direct['properties'].update(copy.deepcopy(extra_optional))

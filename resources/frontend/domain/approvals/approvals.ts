@@ -112,7 +112,7 @@ export interface DraftLinePayload {
  */
 export function draftLineRightsSubject(
   invoiceId: string,
-  patientId: string,
+  patientId: string | null,
   lines: readonly DraftLinePayload[],
 ): DraftLineRightsSubject {
   if (lines.length === 0) {

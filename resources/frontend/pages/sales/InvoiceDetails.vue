@@ -63,7 +63,11 @@ const canCollect = computed(() => canOnScreen('payment.collect') || canOnScreen(
 const canReadCash = computed(() => canOnScreen('cash.own_session'))
 const canOpenPatient = computed(() => canOnScreen('patient.read') && moduleOpenOnScreen('patients'))
 const canWorkshop = computed(
-  () => !props.local && canOnScreen('workshop.manage') && moduleOpenOnScreen('workshop'),
+  () =>
+    !props.local &&
+    props.invoice.patient_id !== null &&
+    canOnScreen('workshop.manage') &&
+    moduleOpenOnScreen('workshop'),
 )
 // Facture détenue par un poste préparé : encaissée sur CE poste seulement (coffre ouvert, O04, O05), jamais par la
 // route directe ; ailleurs, l'écran le dit et ne propose pas d'encaisser.
@@ -131,6 +135,12 @@ const localReceipts = computed(() => {
 /** Dernier encaissement enregistré sur ce poste depuis cet écran (message, numéro du reçu). */
 const localNotice = ref<{ receiptNumber: string | null } | null>(null)
 const patient = computed(() => props.invoice.patient_snapshot)
+const isWalkIn = computed(
+  () =>
+    props.invoice.patient_id === null ||
+    patient.value?.walk_in === true ||
+    patient.value?.patient_id === null,
+)
 const testDocument = computed(() => props.invoice.clinic_snapshot?.test_document === true)
 
 /** Session de caisse du compte, lue pour les espèces (null : aucune, ou non lue). */
@@ -316,7 +326,12 @@ async function printLatestReceiptDirect(): Promise<void> {
         {{ props.invoice.issued_at === null ? '—' : formatInstantFr(props.invoice.issued_at) }} :
         elle ne se modifie plus.
       </p>
-      <p v-if="patient" class="text-base break-words">
+      <p v-if="patient && isWalkIn" class="text-base break-words">
+        Client ponctuel (identité figée à l’émission) :
+        <strong>{{ patient.last_name }}</strong>
+        <template v-if="patient.phone"> · Tél. {{ patient.phone }}</template>
+      </p>
+      <p v-else-if="patient && props.invoice.patient_id" class="text-base break-words">
         Patient (identité figée à l’émission) :
         <RouterLink
           v-if="canOpenPatient"
@@ -557,6 +572,7 @@ async function printLatestReceiptDirect(): Promise<void> {
           de fabrication et de montage au laboratoire.
         </p>
         <LinkButton
+          v-if="props.invoice.patient_id"
           :to="{
             name: 'atelier-nouveau',
             query: {

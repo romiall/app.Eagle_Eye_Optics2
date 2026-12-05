@@ -494,7 +494,8 @@ def billing_resources():
         'InvoiceBalance': balance,
         'InvoicePayment': payment,
         'DocumentState': document_state,
-        'Invoice': obj({'id': ulid(), 'patient_id': ulid(), 'visit_id': n_ulid(), 'quote_id': n_ulid(), 'number': n_text(64), 'status': enum('invoices.status'),
+        'Invoice': obj({'id': ulid(), 'patient_id': n_ulid(), 'walk_in_customer_name': n_text(180), 'walk_in_customer_phone': n_text(32),
+                        'visit_id': n_ulid(), 'quote_id': n_ulid(), 'number': n_text(64), 'status': enum('invoices.status'),
                         'issued_at': n_instant(), 'issued_by': n_ulid(), 'issued_by_name': n_text(180),
                         'due_date': ref('NullableCivilDate'), 'currency': ref('Currency'),
                         'total_gross': money(), 'origin': enum('invoices.origin'), 'legacy_reference': n_text(100),
@@ -518,7 +519,7 @@ def billing_resources():
                         'patient_snapshot': nullable({'$ref': '../../snapshots/invoice-patient.json'}),
                         'clinic_snapshot': nullable({'$ref': '../../snapshots/invoice-clinic.json'}),
                         'tax_snapshot': nullable({'$ref': '../../snapshots/invoice-tax.json'})},
-                       optional=('reversals', 'quote_id'),
+                       optional=('reversals', 'quote_id', 'walk_in_customer_name', 'walk_in_customer_phone'),
                        description='Facture : draft_version (version du brouillon, figée à l\'émission) et ledger_version (projection après émission, null pour un brouillon) nommées distinctement (fichier 08). patient_snapshot, clinic_snapshot et tax_snapshot sont les contenus FIGÉS à l\'émission (null pour un brouillon) : le document d\'une facture émise est produit d\'eux, jamais de l\'identité ni des prix actuels (fichier 11). Un document dont clinic_snapshot.test_document vaut true est un document TEST.')
         | {'allOf': [
             {'if': {'properties': {'status': {'const': 'DRAFT'}}, 'required': ['status']},
@@ -530,13 +531,15 @@ def billing_resources():
                                      'clinic_snapshot': {'$ref': '../../snapshots/invoice-clinic.json'},
                                      'tax_snapshot': {'$ref': '../../snapshots/invoice-tax.json'}}}},
         ]},
-        'InvoiceSummary': obj({'id': ulid(), 'patient_id': ulid(),
+        'InvoiceSummary': obj({'id': ulid(), 'patient_id': n_ulid(),
+                               'walk_in_customer_name': n_text(180), 'walk_in_customer_phone': n_text(32),
                                'patient': nullable(obj({'id': ulid(), 'record_number': text(64), 'last_name': text(120),
                                                         'first_names': n_text(180)})),
                                'number': n_text(64), 'status': enum('invoices.status'), 'issued_at': n_instant(),
                                'total_gross': money(), 'balance_due': signed_money(), 'draft_version': ref('Version'),
                                'ledger_version': nullable(ref('Version'))},
-                              description='Ligne de la liste des factures : identité de BASE du patient (dossier courant, jamais clinique), reste dû projeté.'),
+                              optional=('walk_in_customer_name', 'walk_in_customer_phone'),
+                              description='Ligne de la liste des factures : identité de BASE du patient (ou nom/téléphone d’un client ponctuel), reste dû projeté.'),
         'InvoiceResponse': data('Invoice'),
         # Devis versionnés (L1D07) : ni créance, ni encaissement, ni réserve ; chaque révision émise est figée.
         'QuoteRecipient': obj({'kind': {'type': 'string', 'enum': ['PATIENT', 'PROSPECT']}, 'patient_id': n_ulid(),
@@ -2290,7 +2293,10 @@ def requests():
 def snapshots():
     global CURRENT
     CURRENT = S
-    patient = obj({'patient_id': ulid(), 'record_number': text(64), 'last_name': text(120), 'first_names': n_text(180)})
+    clinical_patient = obj({'patient_id': ulid(), 'record_number': text(64), 'last_name': text(120), 'first_names': n_text(180)})
+    patient = obj({'patient_id': n_ulid(), 'record_number': n_text(64), 'last_name': text(180), 'first_names': n_text(180),
+                   'walk_in': boolean(), 'phone': n_text(32)},
+                  optional=('walk_in', 'phone'))
     clinic = obj({'clinic_id': ulid(), 'name': text(180), 'address': n_text(2000), 'phone': n_text(32), 'email': n_text(254),
                   'tax_identifier': n_text(100), 'professional_mentions': n_text(4000), 'document_settings': nullable({'type': 'object'}),
                   'currency': ref('Currency'), 'timezone': text(64), 'test_document': boolean()},
@@ -2353,7 +2359,7 @@ def snapshots():
     snap('delivery-patient.json', 'Snapshot patient d\'une remise (deliveries.patient_snapshot)', 'Identité minimale du bénéficiaire de la remise.', patient)
     snap('clinical-revision.json', 'Snapshot d\'une révision clinique (clinical_revisions.snapshot)',
          'Consultation figée à la finalisation ou à la correction : toutes les rubriques, auteur, motif ; clinical_revisions.sha256 = SHA-256 de JCS(snapshot). Jamais dans une outbox de communication.',
-         obj({'consultation_id': ulid(), 'revision_no': integer(1), 'recorded_at': instant(), 'author': actor, 'patient': patient,
+         obj({'consultation_id': ulid(), 'revision_no': integer(1), 'recorded_at': instant(), 'author': actor, 'patient': clinical_patient,
               'visit_id': ulid(), 'effective_at': instant(), 'steps': step('AllSteps'), 'finalization_missing_data_reason': n_text(),
               'previous_revision_id': n_ulid(), 'amendment_reason': n_text()}))
     lens_index_snap = nullable({'type': 'string', 'pattern': '^(0|[1-9][0-9]?)(\\.[0-9]{1,2})?$'})

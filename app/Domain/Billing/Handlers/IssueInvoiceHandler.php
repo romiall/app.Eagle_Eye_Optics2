@@ -230,12 +230,15 @@ final class IssueInvoiceHandler implements CommandHandler
         }
 
         // 2. Patient (45), visite éventuelle (46), propriété (50) et facture (60), dans l'ordre du contrat.
-        $patientId = (string) $peek->patient_id;
-        $patient = $locks->patient($patientId);
-        if ($patient === null) {
-            throw BusinessError::notFound('Patient introuvable dans ce cabinet.');
+        $patientId = is_string($peek->patient_id) && $peek->patient_id !== '' ? $peek->patient_id : null;
+        $patient = null;
+        if ($patientId !== null) {
+            $patient = $locks->patient($patientId);
+            if ($patient === null) {
+                throw BusinessError::notFound('Patient introuvable dans ce cabinet.');
+            }
         }
-        $visit = $autoCollect ? $this->visits->lockForInvoice($locks, $context->clinicId, $invoiceId) : null;
+        $visit = ($autoCollect && $patientId !== null) ? $this->visits->lockForInvoice($locks, $context->clinicId, $invoiceId) : null;
         $owners = $locks->invoiceOwners($invoiceId);
         $ownedHere = false;
         foreach ($owners as $owner) {
@@ -261,8 +264,11 @@ final class IssueInvoiceHandler implements CommandHandler
         if ($this->examFee->restricted($context, 'invoice.issue')) {
             $this->examFee->assertExamFeeInvoice($context->clinicId, $invoiceId);
         }
-        if ($patient->merged_into_patient_id !== null) {
+        if ($patient !== null && $patient->merged_into_patient_id !== null) {
             throw BusinessError::validation(['patient_id' => ['Ce dossier a été fusionné : la facture ne peut plus être émise sur cette fiche.']]);
+        }
+        if ($patient === null && (! is_string($invoice->walk_in_customer_name ?? null) || trim($invoice->walk_in_customer_name) === '')) {
+            throw BusinessError::validation(['walk_in_customer_name' => ['Le nom du client ponctuel est obligatoire pour émettre cette facture.']]);
         }
 
         // 3. Lignes : recalcul et figement (mêmes règles que le brouillon, sans règle de droit).
@@ -356,7 +362,14 @@ final class IssueInvoiceHandler implements CommandHandler
             $importedOwner = ['owner_id' => $ownerId, 'epoch' => $epoch];
         }
 
-        $patientSnapshotJson = self::json(InvoiceSnapshots::patient($patient));
+        $patientSnapshotJson = self::json(
+            $patient !== null
+                ? InvoiceSnapshots::patient($patient)
+                : InvoiceSnapshots::walkIn(
+                    trim((string) $invoice->walk_in_customer_name),
+                    is_string($invoice->walk_in_customer_phone ?? null) ? $invoice->walk_in_customer_phone : null,
+                ),
+        );
         DB::table('invoices')->where('clinic_id', $context->clinicId)->where('id', $invoiceId)->update([
             'number' => $number['rendered'],
             'issued_at' => $issuedDb,

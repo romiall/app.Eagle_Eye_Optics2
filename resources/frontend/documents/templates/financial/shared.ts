@@ -30,6 +30,18 @@ export function contentWidthOf(format: PageFormatId): number {
 }
 
 export function patientRows(patient: PatientIdentity, label = 'Patient'): FieldRow[] {
+  if (patient.walkIn === true || patient.recordNumber === null) {
+    const rows: FieldRow[] = [
+      {
+        label: label === 'Patient' ? 'Client ponctuel' : label,
+        value: formatPersonName(patient.lastName, patient.firstNames),
+      },
+    ]
+    if (patient.phone) {
+      rows.push({ label: 'Téléphone', value: patient.phone })
+    }
+    return rows
+  }
   return [
     { label, value: formatPersonName(patient.lastName, patient.firstNames) },
     { label: 'Dossier n°', value: patient.recordNumber },

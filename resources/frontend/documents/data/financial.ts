@@ -27,10 +27,12 @@ import { clinicFromSnapshot, type DocumentClinic } from './clinic'
  * l'appelant fournit cabinet, patient et régime fiscal courants.
  */
 export interface PatientIdentity {
-  patientId: string
-  recordNumber: string
+  patientId: string | null
+  recordNumber: string | null
   lastName: string
   firstNames: string | null
+  walkIn?: boolean
+  phone?: string | null
 }
 
 export interface TaxRuleData {
@@ -271,10 +273,12 @@ export interface CashSessionReportData {
 // --- Adaptateurs depuis les contrats du serveur ----------------------------------------------------
 
 interface SnapshotPatient {
-  patient_id: string
-  record_number: string
+  patient_id: string | null
+  record_number: string | null
   last_name: string
   first_names: string | null
+  walk_in?: boolean
+  phone?: string | null
 }
 
 export function patientFromSnapshot(snapshot: SnapshotPatient): PatientIdentity {
@@ -283,6 +287,8 @@ export function patientFromSnapshot(snapshot: SnapshotPatient): PatientIdentity 
     recordNumber: snapshot.record_number,
     lastName: snapshot.last_name,
     firstNames: snapshot.first_names,
+    walkIn: snapshot.walk_in === true || snapshot.patient_id === null,
+    phone: snapshot.phone ?? null,
   }
 }
 

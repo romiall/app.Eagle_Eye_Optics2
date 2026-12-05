@@ -2,14 +2,14 @@
     "provenance": {
         "source": "Import client mysql de database/eagle_eye_optics_complet.sql sur MySQL 8.4.9",
         "mysql_version": "8.4.9",
-        "baseline_catalog_sha256": "58435d62f86b7ecc1c3d6aedb6f2f9d107193ecb7a58bd27459985a9d5744e8d",
+        "baseline_catalog_sha256": "115be524f8b845b789b95e016219379ef44c1f3963169f8f665ab5d2070febd9",
         "sources_sha256": {
-            "schema_catalog.json": "58435d62f86b7ecc1c3d6aedb6f2f9d107193ecb7a58bd27459985a9d5744e8d",
-            "01_schema.sql": "22b689cc53bcaddf953ceacea880b6c05e488974ff0558295bdbf416d5494191",
+            "schema_catalog.json": "115be524f8b845b789b95e016219379ef44c1f3963169f8f665ab5d2070febd9",
+            "01_schema.sql": "fcc0635a066f150b1b5a024a7cbb6332dd8c66817e19ca2b2aaecaddf81ac21f",
             "02_reference_data.sql": "df737c320e4678f5515c45ea6b235e4384a925d417f8ebfcc5003e47f69cb670",
-            "03_reporting_views.sql": "8051612a7bf70d3810c3f65966b671c27f34c0e59bf5598105102dd82d48a7e8",
+            "03_reporting_views.sql": "86d90425d1c0f8f57d7b190983b062587d00af9ba3cddcef25acc431846619c5",
             "04_history_guards.sql": "1d75d7d85802dfab4aef68830c5428582eff614acca4234c7f7e479231c95682",
-            "eagle_eye_optics_complet.sql": "bb9adada82f22543272bcaab5039c5f9a8f4d21daad6c84b17db4d34a9c5de2d"
+            "eagle_eye_optics_complet.sql": "482612460cf8b89ed2ce14ebddebe2d2802257870332937e23f04032d096775d"
         },
         "generator": "php artisan eeo:schema:snapshot"
     },
@@ -17,7 +17,7 @@
         "counts": {
             "business_tables": 117,
             "foreign_keys": 466,
-            "checks": 488,
+            "checks": 492,
             "views": 10,
             "triggers": 88
         },
@@ -19462,7 +19462,7 @@
                     "patient_id": {
                         "position": 3,
                         "type": "char(26)",
-                        "nullable": "NO",
+                        "nullable": "YES",
                         "default": null,
                         "extra": "",
                         "generation": "",
@@ -19934,22 +19934,26 @@
                         "enforced": "YES"
                     },
                     "ck_invoice_lines_07": {
-                        "clause": "(`unit_price_gross` between 0 and 1000000000000)",
+                        "clause": "((`prescription_id` is null) or (`patient_id` is not null))",
                         "enforced": "YES"
                     },
                     "ck_invoice_lines_08": {
-                        "clause": "(`discount_gross` between 0 and 1000000000000)",
+                        "clause": "(`unit_price_gross` between 0 and 1000000000000)",
                         "enforced": "YES"
                     },
                     "ck_invoice_lines_09": {
-                        "clause": "(`line_total_gross` between 0 and 1000000000000)",
+                        "clause": "(`discount_gross` between 0 and 1000000000000)",
                         "enforced": "YES"
                     },
                     "ck_invoice_lines_10": {
-                        "clause": "(`tax_amount` between 0 and 1000000000000)",
+                        "clause": "(`line_total_gross` between 0 and 1000000000000)",
                         "enforced": "YES"
                     },
                     "ck_invoice_lines_11": {
+                        "clause": "(`tax_amount` between 0 and 1000000000000)",
+                        "enforced": "YES"
+                    },
+                    "ck_invoice_lines_12": {
                         "clause": "(`id` <> _ascii\\'00000000000000000000000000\\')",
                         "enforced": "YES"
                     }
@@ -20402,7 +20406,7 @@
                     "patient_id": {
                         "position": 3,
                         "type": "char(26)",
-                        "nullable": "NO",
+                        "nullable": "YES",
                         "default": null,
                         "extra": "",
                         "generation": "",
@@ -20411,8 +20415,32 @@
                         "comment": "",
                         "srs_id": null
                     },
-                    "visit_id": {
+                    "walk_in_customer_name": {
                         "position": 4,
+                        "type": "varchar(180)",
+                        "nullable": "YES",
+                        "default": null,
+                        "extra": "",
+                        "generation": "",
+                        "charset": "utf8mb4",
+                        "collation": "utf8mb4_0900_ai_ci",
+                        "comment": "",
+                        "srs_id": null
+                    },
+                    "walk_in_customer_phone": {
+                        "position": 5,
+                        "type": "varchar(32)",
+                        "nullable": "YES",
+                        "default": null,
+                        "extra": "",
+                        "generation": "",
+                        "charset": "utf8mb4",
+                        "collation": "utf8mb4_0900_ai_ci",
+                        "comment": "",
+                        "srs_id": null
+                    },
+                    "visit_id": {
+                        "position": 6,
                         "type": "char(26)",
                         "nullable": "YES",
                         "default": null,
@@ -20424,7 +20452,7 @@
                         "srs_id": null
                     },
                     "quote_id": {
-                        "position": 5,
+                        "position": 7,
                         "type": "char(26)",
                         "nullable": "YES",
                         "default": null,
@@ -20436,7 +20464,7 @@
                         "srs_id": null
                     },
                     "number": {
-                        "position": 6,
+                        "position": 8,
                         "type": "varchar(64)",
                         "nullable": "YES",
                         "default": null,
@@ -20448,7 +20476,7 @@
                         "srs_id": null
                     },
                     "issued_at": {
-                        "position": 7,
+                        "position": 9,
                         "type": "datetime(6)",
                         "nullable": "YES",
                         "default": null,
@@ -20460,7 +20488,7 @@
                         "srs_id": null
                     },
                     "issued_by": {
-                        "position": 8,
+                        "position": 10,
                         "type": "char(26)",
                         "nullable": "YES",
                         "default": null,
@@ -20472,7 +20500,7 @@
                         "srs_id": null
                     },
                     "number_usage_id": {
-                        "position": 9,
+                        "position": 11,
                         "type": "char(26)",
                         "nullable": "YES",
                         "default": null,
@@ -20484,7 +20512,7 @@
                         "srs_id": null
                     },
                     "status": {
-                        "position": 10,
+                        "position": 12,
                         "type": "varchar(40)",
                         "nullable": "NO",
                         "default": "DRAFT",
@@ -20496,7 +20524,7 @@
                         "srs_id": null
                     },
                     "due_date": {
-                        "position": 11,
+                        "position": 13,
                         "type": "date",
                         "nullable": "YES",
                         "default": null,
@@ -20508,7 +20536,7 @@
                         "srs_id": null
                     },
                     "currency": {
-                        "position": 12,
+                        "position": 14,
                         "type": "char(3)",
                         "nullable": "NO",
                         "default": "XAF",
@@ -20520,7 +20548,7 @@
                         "srs_id": null
                     },
                     "total_gross": {
-                        "position": 13,
+                        "position": 15,
                         "type": "bigint",
                         "nullable": "NO",
                         "default": "0",
@@ -20532,30 +20560,6 @@
                         "srs_id": null
                     },
                     "patient_snapshot": {
-                        "position": 14,
-                        "type": "json",
-                        "nullable": "YES",
-                        "default": null,
-                        "extra": "",
-                        "generation": "",
-                        "charset": null,
-                        "collation": null,
-                        "comment": "",
-                        "srs_id": null
-                    },
-                    "clinic_snapshot": {
-                        "position": 15,
-                        "type": "json",
-                        "nullable": "YES",
-                        "default": null,
-                        "extra": "",
-                        "generation": "",
-                        "charset": null,
-                        "collation": null,
-                        "comment": "",
-                        "srs_id": null
-                    },
-                    "tax_snapshot": {
                         "position": 16,
                         "type": "json",
                         "nullable": "YES",
@@ -20567,8 +20571,32 @@
                         "comment": "",
                         "srs_id": null
                     },
-                    "origin": {
+                    "clinic_snapshot": {
                         "position": 17,
+                        "type": "json",
+                        "nullable": "YES",
+                        "default": null,
+                        "extra": "",
+                        "generation": "",
+                        "charset": null,
+                        "collation": null,
+                        "comment": "",
+                        "srs_id": null
+                    },
+                    "tax_snapshot": {
+                        "position": 18,
+                        "type": "json",
+                        "nullable": "YES",
+                        "default": null,
+                        "extra": "",
+                        "generation": "",
+                        "charset": null,
+                        "collation": null,
+                        "comment": "",
+                        "srs_id": null
+                    },
+                    "origin": {
+                        "position": 19,
                         "type": "varchar(40)",
                         "nullable": "NO",
                         "default": "NATIVE",
@@ -20580,7 +20608,7 @@
                         "srs_id": null
                     },
                     "legacy_reference": {
-                        "position": 18,
+                        "position": 20,
                         "type": "varchar(100)",
                         "nullable": "YES",
                         "default": null,
@@ -20592,7 +20620,7 @@
                         "srs_id": null
                     },
                     "legacy_opening_balance": {
-                        "position": 19,
+                        "position": 21,
                         "type": "bigint",
                         "nullable": "YES",
                         "default": null,
@@ -20604,30 +20632,6 @@
                         "srs_id": null
                     },
                     "source_invoice_id": {
-                        "position": 20,
-                        "type": "char(26)",
-                        "nullable": "YES",
-                        "default": null,
-                        "extra": "",
-                        "generation": "",
-                        "charset": "ascii",
-                        "collation": "ascii_bin",
-                        "comment": "",
-                        "srs_id": null
-                    },
-                    "created_by": {
-                        "position": 21,
-                        "type": "char(26)",
-                        "nullable": "NO",
-                        "default": null,
-                        "extra": "",
-                        "generation": "",
-                        "charset": "ascii",
-                        "collation": "ascii_bin",
-                        "comment": "",
-                        "srs_id": null
-                    },
-                    "source_device_id": {
                         "position": 22,
                         "type": "char(26)",
                         "nullable": "YES",
@@ -20639,8 +20643,32 @@
                         "comment": "",
                         "srs_id": null
                     },
-                    "version": {
+                    "created_by": {
                         "position": 23,
+                        "type": "char(26)",
+                        "nullable": "NO",
+                        "default": null,
+                        "extra": "",
+                        "generation": "",
+                        "charset": "ascii",
+                        "collation": "ascii_bin",
+                        "comment": "",
+                        "srs_id": null
+                    },
+                    "source_device_id": {
+                        "position": 24,
+                        "type": "char(26)",
+                        "nullable": "YES",
+                        "default": null,
+                        "extra": "",
+                        "generation": "",
+                        "charset": "ascii",
+                        "collation": "ascii_bin",
+                        "comment": "",
+                        "srs_id": null
+                    },
+                    "version": {
+                        "position": 25,
                         "type": "int unsigned",
                         "nullable": "NO",
                         "default": "1",
@@ -20652,7 +20680,7 @@
                         "srs_id": null
                     },
                     "created_at": {
-                        "position": 24,
+                        "position": 26,
                         "type": "datetime(6)",
                         "nullable": "NO",
                         "default": "CURRENT_TIMESTAMP(6)",
@@ -20664,7 +20692,7 @@
                         "srs_id": null
                     },
                     "updated_at": {
-                        "position": 25,
+                        "position": 27,
                         "type": "datetime(6)",
                         "nullable": "NO",
                         "default": "CURRENT_TIMESTAMP(6)",
@@ -21002,34 +21030,46 @@
                         "enforced": "YES"
                     },
                     "ck_invoices_04": {
-                        "clause": "(`status` in (_ascii\\'DRAFT\\',_ascii\\'ISSUED\\',_ascii\\'ABANDONED\\'))",
+                        "clause": "(((`patient_id` is not null) + (`walk_in_customer_name` is not null)) = 1)",
                         "enforced": "YES"
                     },
                     "ck_invoices_05": {
-                        "clause": "(`total_gross` between 0 and 1000000000000)",
+                        "clause": "((`walk_in_customer_phone` is null) or (`walk_in_customer_name` is not null))",
                         "enforced": "YES"
                     },
                     "ck_invoices_06": {
-                        "clause": "(`origin` in (_ascii\\'NATIVE\\',_ascii\\'LEGACY_BALANCE\\'))",
+                        "clause": "((`patient_id` is not null) or ((`visit_id` is null) and (`quote_id` is null) and (`origin` = _ascii\\'NATIVE\\')))",
                         "enforced": "YES"
                     },
                     "ck_invoices_07": {
-                        "clause": "(`legacy_opening_balance` between 0 and 1000000000000)",
+                        "clause": "(`status` in (_ascii\\'DRAFT\\',_ascii\\'ISSUED\\',_ascii\\'ABANDONED\\'))",
                         "enforced": "YES"
                     },
                     "ck_invoices_08": {
-                        "clause": "(`id` <> _ascii\\'00000000000000000000000000\\')",
+                        "clause": "(`total_gross` between 0 and 1000000000000)",
                         "enforced": "YES"
                     },
                     "ck_invoices_09": {
-                        "clause": "((`patient_snapshot` is null) or (json_type(`patient_snapshot`) = _utf8mb4\\'OBJECT\\'))",
+                        "clause": "(`origin` in (_ascii\\'NATIVE\\',_ascii\\'LEGACY_BALANCE\\'))",
                         "enforced": "YES"
                     },
                     "ck_invoices_10": {
-                        "clause": "((`clinic_snapshot` is null) or (json_type(`clinic_snapshot`) = _utf8mb4\\'OBJECT\\'))",
+                        "clause": "(`legacy_opening_balance` between 0 and 1000000000000)",
                         "enforced": "YES"
                     },
                     "ck_invoices_11": {
+                        "clause": "(`id` <> _ascii\\'00000000000000000000000000\\')",
+                        "enforced": "YES"
+                    },
+                    "ck_invoices_12": {
+                        "clause": "((`patient_snapshot` is null) or (json_type(`patient_snapshot`) = _utf8mb4\\'OBJECT\\'))",
+                        "enforced": "YES"
+                    },
+                    "ck_invoices_13": {
+                        "clause": "((`clinic_snapshot` is null) or (json_type(`clinic_snapshot`) = _utf8mb4\\'OBJECT\\'))",
+                        "enforced": "YES"
+                    },
+                    "ck_invoices_14": {
                         "clause": "((`tax_snapshot` is null) or (json_type(`tax_snapshot`) = _utf8mb4\\'OBJECT\\'))",
                         "enforced": "YES"
                     }
@@ -41594,7 +41634,7 @@
                 "security_type": "INVOKER"
             },
             "vw_patient_account_balances": {
-                "definition": "select `vw_invoice_balances`.`clinic_id` AS `clinic_id`,`vw_invoice_balances`.`patient_id` AS `patient_id`,count(0) AS `invoice_count`,sum(`vw_invoice_balances`.`amount_due`) AS `amount_due`,sum(`vw_invoice_balances`.`refundable_credit`) AS `refundable_credit` from `vw_invoice_balances` group by `vw_invoice_balances`.`clinic_id`,`vw_invoice_balances`.`patient_id`",
+                "definition": "select `vw_invoice_balances`.`clinic_id` AS `clinic_id`,`vw_invoice_balances`.`patient_id` AS `patient_id`,count(0) AS `invoice_count`,sum(`vw_invoice_balances`.`amount_due`) AS `amount_due`,sum(`vw_invoice_balances`.`refundable_credit`) AS `refundable_credit` from `vw_invoice_balances` where (`vw_invoice_balances`.`patient_id` is not null) group by `vw_invoice_balances`.`clinic_id`,`vw_invoice_balances`.`patient_id`",
                 "check_option": "NONE",
                 "is_updatable": "NO",
                 "security_type": "INVOKER"

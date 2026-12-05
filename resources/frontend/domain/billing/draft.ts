@@ -265,32 +265,52 @@ export function draftLinesPayload(lines: readonly DraftLineForm[]): PayloadLine[
 
 export function buildCreateDraftPayload(input: {
   invoiceId: string
-  patientId: string
+  patientId: string | null
+  walkInCustomerName?: string | null
+  walkInCustomerPhone?: string | null
   visitId: string | null
   dueDate: string | null
   lines: readonly DraftLineForm[]
 }): CreateDraftRequestPayload {
-  return {
+  const payload: CreateDraftRequestPayload = {
     invoice_id: input.invoiceId,
     patient_id: input.patientId,
     visit_id: input.visitId,
     due_date: input.dueDate,
     lines: draftLinesPayload(input.lines),
   }
+  if (input.patientId === null) {
+    const trimmedName = input.walkInCustomerName?.trim() ?? ''
+    const trimmedPhone = input.walkInCustomerPhone?.trim() ?? ''
+    payload.walk_in_customer_name = trimmedName === '' ? null : trimmedName
+    payload.walk_in_customer_phone = trimmedPhone === '' ? null : trimmedPhone
+  }
+  return payload
 }
 
 export function buildUpdateDraftPayload(input: {
   invoiceId: string
   visitId: string | null
   dueDate: string | null
+  walkInCustomerName?: string | null
+  walkInCustomerPhone?: string | null
   lines: readonly DraftLineForm[]
 }): UpdateDraftRequestPayload {
-  return {
+  const payload: UpdateDraftRequestPayload = {
     invoice_id: input.invoiceId,
     visit_id: input.visitId,
     due_date: input.dueDate,
     lines: draftLinesPayload(input.lines),
   }
+  if (input.walkInCustomerName !== undefined) {
+    const trimmedName = input.walkInCustomerName?.trim() ?? ''
+    payload.walk_in_customer_name = trimmedName === '' ? null : trimmedName
+  }
+  if (input.walkInCustomerPhone !== undefined) {
+    const trimmedPhone = input.walkInCustomerPhone?.trim() ?? ''
+    payload.walk_in_customer_phone = trimmedPhone === '' ? null : trimmedPhone
+  }
+  return payload
 }
 
 /** Même contenu de lignes (ordre, article, désignation, quantité, prix, remise) : rien à enregistrer. */

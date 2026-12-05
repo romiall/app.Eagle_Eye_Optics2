@@ -7762,7 +7762,9 @@ document_status: GeneratedDocumentsStatus
  */
 export interface Invoice {
 id: Ulid
-patient_id: Ulid
+patient_id: NullableUlid
+walk_in_customer_name?: (string | null)
+walk_in_customer_phone?: (string | null)
 visit_id: NullableUlid
 quote_id?: NullableUlid
 number: (string | null)
@@ -7877,10 +7879,12 @@ clinic_snapshot: (InvoiceClinicSnapshot | null)
 tax_snapshot: (InvoiceTaxSnapshot | null)
 }
 export interface InvoicePatientSnapshot {
-patient_id: Ulid
-record_number: string
+patient_id: NullableUlid
+record_number: (string | null)
 last_name: string
 first_names: (string | null)
+walk_in?: boolean
+phone?: (string | null)
 }
 export interface InvoiceClinicSnapshot {
 clinic_id: Ulid
@@ -7912,11 +7916,13 @@ legal_note: (string | null)
 }[]
 }
 /**
- * Ligne de la liste des factures : identité de BASE du patient (dossier courant, jamais clinique), reste dû projeté.
+ * Ligne de la liste des factures : identité de BASE du patient (ou nom/téléphone d’un client ponctuel), reste dû projeté.
  */
 export interface InvoiceSummary {
 id: Ulid
-patient_id: Ulid
+patient_id: NullableUlid
+walk_in_customer_name?: (string | null)
+walk_in_customer_phone?: (string | null)
 patient: ({
 id: Ulid
 record_number: string
@@ -8312,10 +8318,12 @@ issued_at: Instant
 total_gross: MoneyXaf
 }
 patient: {
-patient_id: Ulid
-record_number: string
+patient_id: NullableUlid
+record_number: (string | null)
 last_name: string
 first_names: (string | null)
+walk_in?: boolean
+phone?: (string | null)
 }
 /**
  * @minItems 1
@@ -8417,10 +8425,12 @@ issued_at: Instant
 total_gross: MoneyXaf
 }
 beneficiary: {
-patient_id: Ulid
-record_number: string
+patient_id: NullableUlid
+record_number: (string | null)
 last_name: string
 first_names: (string | null)
+walk_in?: boolean
+phone?: (string | null)
 }
 amount: PositiveMoneyXaf
 currency: Currency
@@ -8487,12 +8497,12 @@ visit_id: Ulid
 patient_id: Ulid
 }
 /**
- * Prix hors catalogue, ligne libre ou remise au-delà du plafond : TOUTES les lignes du brouillon telles qu'elles seront enregistrées, sans leurs identifiants (action catalog.manage, cible invoices ; le brouillon peut ne pas encore exister).
+ * Prix hors catalogue, ligne libre ou remise au-delà du plafond : TOUTES les lignes du brouillon telles qu'elles seront enregistrées, sans leurs identifiants (action catalog.manage, cible invoices ; le brouillon peut ne pas encore exister ; patient_id null pour un client ponctuel).
  */
 export interface DraftLineRightsSubject {
 kind: "DRAFT_LINE_RIGHTS"
 invoice_id: Ulid
-patient_id: Ulid
+patient_id: NullableUlid
 /**
  * @minItems 1
  * @maxItems 200
@@ -8676,10 +8686,12 @@ issued_at: Instant
 total_gross: MoneyXaf
 }
 patient: {
-patient_id: Ulid
-record_number: string
+patient_id: NullableUlid
+record_number: (string | null)
 last_name: string
 first_names: (string | null)
+walk_in?: boolean
+phone?: (string | null)
 }
 payment: {
 payment_id: Ulid
@@ -13081,7 +13093,7 @@ notes: (string | null)
 }
 export interface CreateInvoiceDraftPayload {
 invoice_id: Ulid
-patient_id: Ulid
+patient_id: NullableUlid
 visit_id: NullableUlid
 due_date: NullableCivilDate
 /**
@@ -13100,6 +13112,8 @@ unit_price_gross: MoneyXaf
 discount_gross: MoneyXaf
 prescription_id: NullableUlid
 }[]
+walk_in_customer_name?: (string | null)
+walk_in_customer_phone?: (string | null)
 }
 /**
  * Corps de la route directe POST /invoices : même charge + expected_version (Création : expected_version vaut null.) ; en-tête Idempotency-Key obligatoire.
@@ -13107,7 +13121,7 @@ prescription_id: NullableUlid
 export interface CreateInvoiceDraftDirectRequest {
 expected_version: null
 invoice_id: Ulid
-patient_id: Ulid
+patient_id: NullableUlid
 visit_id: NullableUlid
 due_date: NullableCivilDate
 /**
@@ -13126,6 +13140,8 @@ unit_price_gross: MoneyXaf
 discount_gross: MoneyXaf
 prescription_id: NullableUlid
 }[]
+walk_in_customer_name?: (string | null)
+walk_in_customer_phone?: (string | null)
 }
 export interface CreatePatientPayload {
 patient_id: Ulid
@@ -15427,6 +15443,8 @@ unit_price_gross: MoneyXaf
 discount_gross: MoneyXaf
 prescription_id: NullableUlid
 }[]
+walk_in_customer_name?: (string | null)
+walk_in_customer_phone?: (string | null)
 }
 /**
  * Corps de la route directe PATCH /invoices/{id} : même charge + expected_version (Version du brouillon (invoices.version), figée à l'émission.) ; en-tête Idempotency-Key obligatoire.
@@ -15452,6 +15470,8 @@ unit_price_gross: MoneyXaf
 discount_gross: MoneyXaf
 prescription_id: NullableUlid
 }[]
+walk_in_customer_name?: (string | null)
+walk_in_customer_phone?: (string | null)
 }
 export interface UpdatePatientPayload {
 patient_id: Ulid
@@ -15586,7 +15606,7 @@ occurred_at: Instant
 }
 export interface InvoiceIssuedEventPayload {
 invoice_id: Ulid
-patient_id: Ulid
+patient_id: NullableUlid
 number: string
 issued_at: Instant
 total_gross: MoneyXaf
@@ -15656,8 +15676,10 @@ payload: {
 }
 }
 export interface DeliveryPatientSnapshot {
-patient_id: Ulid
-record_number: string
+patient_id: NullableUlid
+record_number: (string | null)
 last_name: string
 first_names: (string | null)
+walk_in?: boolean
+phone?: (string | null)
 }

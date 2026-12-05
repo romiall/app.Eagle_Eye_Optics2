@@ -987,7 +987,7 @@ Lignes de devis, prix figés dans la version remise.
 
 Facture ou créance restante papier, jamais solde éditable.
 
-**Attributs** : `id`, `clinic_id`, `patient_id`, `visit_id` ?, `quote_id` ?, `number` ?, `issued_at` ?, `issued_by` ?, `number_usage_id` ?, `status`, `due_date` ?, `currency`, `total_gross`, `patient_snapshot` ?, `clinic_snapshot` ?, `tax_snapshot` ?, `origin`, `legacy_reference` ?, `legacy_opening_balance` ?, `source_invoice_id` ?, `created_by`, `source_device_id` ?, `version`, `created_at`, `updated_at`.
+**Attributs** : `id`, `clinic_id`, `patient_id` ?, `walk_in_customer_name` ?, `walk_in_customer_phone` ?, `visit_id` ?, `quote_id` ?, `number` ?, `issued_at` ?, `issued_by` ?, `number_usage_id` ?, `status`, `due_date` ?, `currency`, `total_gross`, `patient_snapshot` ?, `clinic_snapshot` ?, `tax_snapshot` ?, `origin`, `legacy_reference` ?, `legacy_opening_balance` ?, `source_invoice_id` ?, `created_by`, `source_device_id` ?, `version`, `created_at`, `updated_at`.
 
 **PK** : `id`.
 
@@ -1006,14 +1006,14 @@ Facture ou créance restante papier, jamais solde éditable.
 | `(clinic_id,created_by)` | `users(clinic_id,id)` |
 | `(clinic_id,source_device_id)` | `enrolled_devices(clinic_id,id)` |
 
-**Contrôles CHECK** : 11 ; expressions exactes dans le SQL et le catalogue.
+**Contrôles CHECK** : 14 ; expressions exactes dans le SQL et le catalogue.
 
 **Historique** : garde de cycle de vie `issued` dans le script 04.
 ### invoice_lines
 
 Lignes exactes, données de catalogue conservées à émission.
 
-**Attributs** : `id`, `clinic_id`, `patient_id`, `invoice_id`, `position`, `catalog_item_id` ?, `reference_snapshot` ?, `description_snapshot`, `category_snapshot`, `unit_snapshot`, `quantity`, `unit_price_gross`, `discount_gross`, `line_total_gross`, `tax_code_snapshot`, `tax_rate_snapshot` ?, `tax_amount` ?, `prescription_id` ?, `created_at`, `updated_at`.
+**Attributs** : `id`, `clinic_id`, `patient_id` ?, `invoice_id`, `position`, `catalog_item_id` ?, `reference_snapshot` ?, `description_snapshot`, `category_snapshot`, `unit_snapshot`, `quantity`, `unit_price_gross`, `discount_gross`, `line_total_gross`, `tax_code_snapshot`, `tax_rate_snapshot` ?, `tax_amount` ?, `prescription_id` ?, `created_at`, `updated_at`.
 
 **PK** : `id`.
 
@@ -1029,7 +1029,7 @@ Lignes exactes, données de catalogue conservées à émission.
 | `(clinic_id,catalog_item_id)` | `catalog_items(clinic_id,id)` |
 | `(clinic_id,prescription_id)` | `optical_prescriptions(clinic_id,id)` |
 
-**Contrôles CHECK** : 11 ; expressions exactes dans le SQL et le catalogue.
+**Contrôles CHECK** : 12 ; expressions exactes dans le SQL et le catalogue.
 
 **Historique** : garde de cycle de vie `invoice_child` dans le script 04.
 ### payments

@@ -102,16 +102,19 @@ import { useSalesSettings } from './useSalesSettings'
 
 const props = withDefaults(
   defineProps<{
-    /** Identité du patient affichée (fiche lue), ou null si elle n'a pas pu être lue. */
+    /** Identité du patient affichée (fiche lue), ou null si client ponctuel ou fiche non lue. */
     patient: HeaderPatient | null
-    patientId: string
+    patientId: string | null
+    /** Client ponctuel (lorsque patientId === null) : nom obligatoire, téléphone facultatif. */
+    walkInName?: string | null
+    walkInPhone?: string | null
     visitId?: string | null
     /** Brouillon relu sur le serveur ; null : nouveau brouillon. */
     initial?: Invoice | null
     /** Brouillon lu sur la copie de ce poste (le serveur ne le connaît pas encore) : l'abandon n'est pas offert. */
     local?: boolean
   }>(),
-  { visitId: null, initial: null, local: false },
+  { walkInName: null, walkInPhone: null, visitId: null, initial: null, local: false },
 )
 
 const emit = defineEmits<{
@@ -194,7 +197,28 @@ watch(
   () => void probeOpenCashSession(),
 )
 
+const isWalkIn = computed(() => props.patientId === null)
 const baseline = shallowRef<Invoice | null>(props.initial)
+const editableWalkInName = ref<string>(
+  props.initial?.walk_in_customer_name ?? props.walkInName ?? '',
+)
+const editableWalkInPhone = ref<string>(
+  props.initial?.walk_in_customer_phone ?? props.walkInPhone ?? '',
+)
+const savedWalkInName = ref<string>(editableWalkInName.value)
+const savedWalkInPhone = ref<string>(editableWalkInPhone.value)
+watch(
+  () => props.walkInName,
+  (next) => {
+    if (baseline.value === null && next !== undefined) editableWalkInName.value = next ?? ''
+  },
+)
+watch(
+  () => props.walkInPhone,
+  (next) => {
+    if (baseline.value === null && next !== undefined) editableWalkInPhone.value = next ?? ''
+  },
+)
 const lines = ref<DraftLineForm[]>(props.initial === null ? [] : linesFromInvoice(props.initial))
 const savedLines = shallowRef<DraftLineForm[]>(lines.value.map((line) => ({ ...line })))
 const savedAt = ref<string | null>(null)
@@ -229,7 +253,14 @@ function setCard(lineId: string, element: unknown): void {
 onBeforeUnmount(() => cards.clear())
 
 const totals = computed(() => draftTotals(lines.value))
-const dirty = computed(() => !sameDraftLines(lines.value, savedLines.value))
+const dirty = computed(
+  () =>
+    !sameDraftLines(lines.value, savedLines.value) ||
+    (isWalkIn.value &&
+      baseline.value !== null &&
+      (editableWalkInName.value.trim() !== savedWalkInName.value.trim() ||
+        editableWalkInPhone.value.trim() !== savedWalkInPhone.value.trim())),
+)
 useUnsavedChangesGuard(dirty)
 
 const saving = computed(() => draftMutation.state.value === 'saving')
@@ -407,6 +438,12 @@ function afterServerInvoice(invoice: Invoice): void {
   baseline.value = invoice
   lines.value = withKnownStock(linesFromInvoice(invoice))
   savedLines.value = lines.value.map((line) => ({ ...line }))
+  if (invoice.patient_id === null) {
+    editableWalkInName.value = invoice.walk_in_customer_name ?? ''
+    editableWalkInPhone.value = invoice.walk_in_customer_phone ?? ''
+    savedWalkInName.value = editableWalkInName.value
+    savedWalkInPhone.value = editableWalkInPhone.value
+  }
 }
 
 /**
@@ -508,12 +545,27 @@ async function save(): Promise<void> {
   clearFeedback()
   const committed = commitCards()
   const check = validateDraftLines(lines.value)
-  if (!committed || check.errors.length > 0 || check.general !== null) {
-    showLineErrors(check.errors)
-    if (check.general !== null) generalErrors.value = [check.general]
-    else if (!committed && check.errors.length === 0) {
-      generalErrors.value = ['Certaines valeurs saisies sont refusées : corrigez-les.']
+  const walkInErrors: string[] = []
+  if (isWalkIn.value) {
+    const trimmedName = editableWalkInName.value.trim()
+    const trimmedPhone = editableWalkInPhone.value.trim()
+    if (trimmedName.length < 2) {
+      walkInErrors.push('Indiquez le nom du client ponctuel (au moins 2 caractères).')
+    } else if (trimmedName.length > 180) {
+      walkInErrors.push('Le nom du client ponctuel compte au plus 180 caractères.')
     }
+    if (trimmedPhone.length > 32) {
+      walkInErrors.push('Le téléphone du client ponctuel compte au plus 32 caractères.')
+    }
+  }
+  if (!committed || check.errors.length > 0 || check.general !== null || walkInErrors.length > 0) {
+    showLineErrors(check.errors)
+    const general: string[] = [...walkInErrors]
+    if (check.general !== null) general.push(check.general)
+    else if (!committed && check.errors.length === 0 && walkInErrors.length === 0) {
+      general.push('Certaines valeurs saisies sont refusées : corrigez-les.')
+    }
+    generalErrors.value = general
     await summaryBox.value?.focus()
     return
   }
@@ -526,7 +578,9 @@ async function save(): Promise<void> {
     const payload = buildCreateDraftPayload({
       invoiceId: draftMutation.effectId('invoice_id'),
       patientId: props.patientId,
-      visitId: props.visitId,
+      walkInCustomerName: isWalkIn.value ? editableWalkInName.value : null,
+      walkInCustomerPhone: isWalkIn.value ? editableWalkInPhone.value : null,
+      visitId: isWalkIn.value ? null : props.visitId,
       dueDate: null,
       lines: lines.value,
     })
@@ -538,6 +592,12 @@ async function save(): Promise<void> {
     invoiceId: base.id,
     visitId: base.visit_id,
     dueDate: base.due_date,
+    ...(isWalkIn.value
+      ? {
+          walkInCustomerName: editableWalkInName.value,
+          walkInCustomerPhone: editableWalkInPhone.value,
+        }
+      : {}),
     lines: lines.value,
   })
   lastSent = { invoiceId: base.id, lines: payload.lines }
@@ -1073,11 +1133,33 @@ const saveStatus = computed(() => {
   <div class="space-y-6">
     <SaleStepsBar v-if="baseline !== null" :current="confirmingIssue ? 3 : 2" />
 
-    <PatientIdentityHeader v-if="props.patient" :patient="props.patient" />
-    <StateMessage v-else state="offline" title="Identité du patient non lue">
-      La fiche du patient n’a pas pu être lue : la facture reste rattachée à son dossier, sans
-      ressaisie.
-    </StateMessage>
+    <template v-if="!isWalkIn">
+      <PatientIdentityHeader v-if="props.patient" :patient="props.patient" />
+      <StateMessage v-else state="offline" title="Identité du patient non lue">
+        La fiche du patient n’a pas pu être lue : la facture reste rattachée à son dossier, sans
+        ressaisie.
+      </StateMessage>
+    </template>
+    <div v-else-if="baseline !== null" class="card space-y-3 border-l-4 border-l-gold p-4">
+      <p class="text-sm font-semibold text-ink">Client ponctuel (hors fichier patients)</p>
+      <div class="grid gap-3 sm:grid-cols-2">
+        <TextField
+          v-model="editableWalkInName"
+          label="Nom du client ponctuel"
+          control-id="brouillon-client-ponctuel-nom"
+          :maxlength="180"
+          :disabled="busy"
+          required
+        />
+        <TextField
+          v-model="editableWalkInPhone"
+          label="Téléphone (facultatif)"
+          control-id="brouillon-client-ponctuel-telephone"
+          :maxlength="32"
+          :disabled="busy"
+        />
+      </div>
+    </div>
 
     <p class="text-base">
       <span aria-hidden="true">✎ </span>

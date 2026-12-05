@@ -71,7 +71,9 @@ interface ConsolidatedPayment {
 }
 
 interface Working {
-  patientId: string
+  patientId: string | null
+  walkInCustomerName: string | null
+  walkInCustomerPhone: string | null
   visitId: string | null
   dueDate: string | null
   draftVersion: number
@@ -212,7 +214,21 @@ function invoiceOf(
   }
 
   const issued = working.issued
-  const patient = issued === null ? null : context.patient(working.patientId)
+  const patient: InvoicePatientSnapshot | null =
+    issued === null
+      ? null
+      : working.patientId !== null
+        ? context.patient(working.patientId)
+        : working.walkInCustomerName !== null
+          ? {
+              patient_id: null,
+              record_number: null,
+              last_name: working.walkInCustomerName,
+              first_names: null,
+              walk_in: true,
+              phone: working.walkInCustomerPhone,
+            }
+          : null
   const clinic = issued === null ? null : context.clinic
   // Une émission dont l'identité du patient ou l'en-tête du cabinet ne sont pas connus du poste n'est pas présentée émise :
   // ses figés manqueraient (PDF, reçus). Le brouillon, lui, reste lisible.
@@ -224,6 +240,8 @@ function invoiceOf(
   const invoice: Invoice = {
     id,
     patient_id: working.patientId,
+    walk_in_customer_name: working.walkInCustomerName,
+    walk_in_customer_phone: working.walkInCustomerPhone,
     visit_id: working.visitId,
     quote_id: null,
     number: issued?.number ?? null,
@@ -286,9 +304,12 @@ export function foldLocalInvoices(
     const id = text(payload['invoice_id']) ?? fact.entityId
     if (fact.commandName === 'CreateInvoiceDraft') {
       const patientId = text(payload['patient_id'])
-      if (patientId === null) continue
+      const walkInCustomerName = text(payload['walk_in_customer_name'])
+      if (patientId === null && walkInCustomerName === null) continue
       drafts.set(id, {
         patientId,
+        walkInCustomerName,
+        walkInCustomerPhone: text(payload['walk_in_customer_phone']),
         visitId: text(payload['visit_id']),
         dueDate: text(payload['due_date']),
         draftVersion: 1,
@@ -334,6 +355,14 @@ export function foldLocalInvoices(
     if (fact.commandName === 'UpdateDraft') {
       current.visitId = text(payload['visit_id'])
       current.dueDate = text(payload['due_date'])
+      if (current.patientId === null) {
+        if ('walk_in_customer_name' in payload) {
+          current.walkInCustomerName = text(payload['walk_in_customer_name'])
+        }
+        if ('walk_in_customer_phone' in payload) {
+          current.walkInCustomerPhone = text(payload['walk_in_customer_phone'])
+        }
+      }
       current.lines = Array.isArray(payload['lines']) ? payload['lines'] : []
       current.draftVersion += 1
       current.state = state

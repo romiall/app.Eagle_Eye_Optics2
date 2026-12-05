@@ -56,7 +56,7 @@ final class InvoiceDrafts
      * @param  (callable(): bool)|null  $approveRights
      * @return list<DraftLine>
      */
-    public function validated(string $clinicId, string $invoiceId, string $patientId, array $payloadLines, DraftPolicy $policy, bool $checkReferences = true, ?callable $approveRights = null): array
+    public function validated(string $clinicId, string $invoiceId, ?string $patientId, array $payloadLines, DraftPolicy $policy, bool $checkReferences = true, ?callable $approveRights = null): array
     {
         $itemIds = [];
         foreach ($payloadLines as $line) {
@@ -105,7 +105,7 @@ final class InvoiceDrafts
      *
      * @param  list<DraftLine>  $lines
      */
-    public function write(string $clinicId, string $invoiceId, string $patientId, array $lines, CarbonImmutable $at, bool $replace): void
+    public function write(string $clinicId, string $invoiceId, ?string $patientId, array $lines, CarbonImmutable $at, bool $replace): void
     {
         $now = $at->utc()->format('Y-m-d H:i:s.u');
 
@@ -145,7 +145,7 @@ final class InvoiceDrafts
      *
      * @param  list<array<string, mixed>>  $payloadLines
      */
-    private function checkReferences(string $clinicId, string $invoiceId, string $patientId, array $payloadLines, FieldErrors $validation): void
+    private function checkReferences(string $clinicId, string $invoiceId, ?string $patientId, array $payloadLines, FieldErrors $validation): void
     {
         $lineIds = [];
         $prescriptions = [];
@@ -169,6 +169,15 @@ final class InvoiceDrafts
         }
 
         if ($prescriptions !== []) {
+            if ($patientId === null) {
+                foreach ($prescriptions as $indexes) {
+                    foreach ($indexes as $index) {
+                        $validation->add('lines.'.$index.'.prescription_id', 'Une prescription optique ne s’associe qu’à un patient ayant un dossier.');
+                    }
+                }
+
+                return;
+            }
             $found = DB::table('optical_prescriptions')
                 ->where('clinic_id', $clinicId)
                 ->whereIn('id', array_keys($prescriptions))
