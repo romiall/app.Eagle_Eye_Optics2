@@ -3818,7 +3818,33 @@
         }
       }
     },
+    "LastClosedCashSession": {
+      "description": "Résumé de la dernière clôture de caisse du cabinet : montant compté à la clôture précédente et date, pour la confirmation matinale du fond de caisse.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "cash_register_id",
+        "counted_amount",
+        "closed_at"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "../../schemas/common.json#/$defs/Ulid"
+        },
+        "cash_register_id": {
+          "$ref": "../../schemas/common.json#/$defs/Ulid"
+        },
+        "counted_amount": {
+          "$ref": "../../schemas/common.json#/$defs/MoneyXaf"
+        },
+        "closed_at": {
+          "$ref": "../../schemas/common.json#/$defs/Instant"
+        }
+      }
+    },
     "CurrentCashSessionResponse": {
+      "description": "Session de caisse ouverte du compte connecté (ou null), accompagnée du résumé de la dernière clôture du cabinet.",
       "type": "object",
       "additionalProperties": false,
       "required": [
@@ -3829,6 +3855,16 @@
           "anyOf": [
             {
               "$ref": "#/$defs/CashSession"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "last_closed_session": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/LastClosedCashSession"
             },
             {
               "type": "null"

@@ -1,14 +1,19 @@
 import { computed, ref, shallowRef, watch } from 'vue'
 
+import { clinicToday } from '@/app/clinicTime'
 import {
   getCashSessionReport,
-  getCurrentCashSession,
+  getCurrentCashSessionWithContext,
   listCashSessions,
 } from '@/app/services/billing'
 import { loadLocalDrawerDelta } from '@/app/services/localCash'
 import { canOnScreen, moduleOpenOnScreen, session as appSession } from '@/app/session'
 import { sessionCashSummary, type SessionCashSummary } from '@/domain/billing/cashReport'
-import type { CashSession, CashSessionReport } from '@/domain/contracts/generated'
+import type {
+  CashSession,
+  CashSessionReport,
+  LastClosedCashSession,
+} from '@/domain/contracts/generated'
 
 /**
  * État réactif partagé du tiroir-caisse du compte connecté : alimente la carte verticale persistante
@@ -20,10 +25,12 @@ export interface CashDrawerSnapshot {
   session: CashSession | null
   report: CashSessionReport | null
   summary: SessionCashSummary | null
-  lastClosed: CashSession | null
+  lastClosed: LastClosedCashSession | null
   localDelta: number
   /** Espèces attendues dans le tiroir (incluant d’éventuelles dépenses locales en attente), ou null si caisse fermée / inconnue. */
   drawerAmount: number | null
+  /** Jour civil ISO pour lequel la fenêtre matinale d’ouverture de caisse a été différée (autres modes). */
+  morningGateDismissedDay: string | null
   loading: boolean
   loaded: boolean
   unavailable: boolean
@@ -33,7 +40,8 @@ export interface CashDrawerSnapshot {
 
 const currentSession = shallowRef<CashSession | null>(null)
 const currentReport = shallowRef<CashSessionReport | null>(null)
-const lastClosedSession = shallowRef<CashSession | null>(null)
+const lastClosedSession = shallowRef<LastClosedCashSession | null>(null)
+const morningGateDismissedDay = ref<string | null>(null)
 const localDelta = ref(0)
 const loading = ref(false)
 const loaded = ref(false)
@@ -50,12 +58,18 @@ export function resetCashDrawerState(): void {
   currentSession.value = null
   currentReport.value = null
   lastClosedSession.value = null
+  morningGateDismissedDay.value = null
   localDelta.value = 0
   loading.value = false
   loaded.value = false
   unavailable.value = false
   serverAsOf.value = null
   loadedAccountId.value = null
+}
+
+/** Diffère la fenêtre d’ouverture matinale pour la journée civile en cours (autres modes hors espèces). */
+export function dismissMorningCashGateForToday(): void {
+  morningGateDismissedDay.value = clinicToday().toString()
 }
 
 watch(
@@ -89,6 +103,7 @@ export const cashDrawer = computed<CashDrawerSnapshot>(() => {
       lastClosed: null,
       localDelta: 0,
       drawerAmount: null,
+      morningGateDismissedDay: morningGateDismissedDay.value,
       loading: loading.value,
       loaded: false,
       unavailable: false,
@@ -108,6 +123,7 @@ export const cashDrawer = computed<CashDrawerSnapshot>(() => {
     lastClosed: lastClosedSession.value,
     localDelta: localDelta.value,
     drawerAmount,
+    morningGateDismissedDay: morningGateDismissedDay.value,
     loading: loading.value,
     loaded: loaded.value,
     unavailable: unavailable.value,
@@ -140,12 +156,14 @@ export async function refreshCashDrawer(options: { force?: boolean } = {}): Prom
   const task = (async (): Promise<void> => {
     try {
       let openSession: CashSession | null = null
+      let lastClosed: LastClosedCashSession | null = null
       let asOf: string | null = null
 
       if (canOnScreen('cash.own_session')) {
-        const current = await getCurrentCashSession()
+        const current = await getCurrentCashSessionWithContext()
         if (run !== generation) return
-        openSession = current.data
+        openSession = current.data.session
+        lastClosed = current.data.lastClosed
         asOf = current.freshness.serverAsOf
       }
 
@@ -169,14 +187,18 @@ export async function refreshCashDrawer(options: { force?: boolean } = {}): Prom
         delta = local
       }
 
-      let lastClosed: CashSession | null = null
-      if (canOnScreen('cash.manage')) {
+      if (lastClosed === null && canOnScreen('cash.manage')) {
         const closedPage = await listCashSessions({ state: 'closed', page: 1 }).catch(() => null)
         if (run !== generation) return
-        lastClosed = closedPage?.data.data[0] ?? null
-      } else if (openSession === null && canOnScreen('cash.own_session')) {
-        // Repli : dernière session clôturée exposée si l’API l’ajoute sur la réponse courante (Lot 3).
-        lastClosed = lastClosedSession.value
+        const first = closedPage?.data.data[0] ?? null
+        if (first !== null && first.closed_at !== null && first.counted_amount !== null) {
+          lastClosed = {
+            id: first.id,
+            cash_register_id: first.cash_register_id,
+            counted_amount: first.counted_amount,
+            closed_at: first.closed_at,
+          }
+        }
       }
 
       currentSession.value = openSession

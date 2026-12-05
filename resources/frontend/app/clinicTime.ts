@@ -29,6 +29,50 @@ export function clinicToday(now: number = Date.now()): CivilDate {
   }
 }
 
+export interface ClinicClock {
+  /** Jour civil ISO du cabinet (`YYYY-MM-DD`). */
+  day: string
+  /** Heure locale du cabinet (`0` à `23`). */
+  hour: number
+  /** Minute locale du cabinet (`0` à `59`). */
+  minute: number
+  /** Nombre de minutes écoulées depuis minuit local (`0` à `1439`). */
+  minutesSinceMidnight: number
+}
+
+/** Jour civil ISO (`YYYY-MM-DD`) d'un instant ISO UTC dans le fuseau du cabinet. */
+export function civilDayOfInstant(instant: string): string {
+  return clinicToday(Date.parse(instant)).toString()
+}
+
+/** Horloge locale du cabinet (jour civil, heure, minute) à l'instant `now` (millisecondes). */
+export function clinicClock(now: number = Date.now()): ClinicClock {
+  const readInZone = (timeZone: string): ClinicClock => {
+    const parts = new Intl.DateTimeFormat('en-GB', {
+      timeZone,
+      hour: '2-digit',
+      minute: '2-digit',
+      hourCycle: 'h23',
+    }).formatToParts(new Date(now))
+    const valueOf = (type: Intl.DateTimeFormatPartTypes): number =>
+      Number.parseInt(parts.find((part) => part.type === type)?.value ?? '0', 10)
+    const hour = valueOf('hour') % 24
+    const minute = valueOf('minute')
+    return {
+      day: CivilDate.fromEpochMilliseconds(now, timeZone).toString(),
+      hour,
+      minute,
+      minutesSinceMidnight: hour * 60 + minute,
+    }
+  }
+  try {
+    return readInZone(clinicTimeZone())
+  } catch (error) {
+    if (!(error instanceof RangeError)) throw error
+    return readInZone(DEFAULT_CLINIC_TIME_ZONE)
+  }
+}
+
 /** Heure d'un instant UTC à l'heure du cabinet : « 10h42 » (file du jour, arrivées). */
 export function formatTimeFr(instant: string): string {
   const stamp = (timeZone: string): string => {

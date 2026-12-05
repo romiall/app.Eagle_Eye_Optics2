@@ -27,6 +27,22 @@ final class CashSessions
     }
 
     /**
+     * Dernière session clôturée du cabinet (pour rappeler le montant compté à la dernière clôture
+     * lors de l'ouverture matinale et dans la carte « État de la caisse »).
+     */
+    public static function lastClosed(string $clinicId): ?stdClass
+    {
+        $row = DB::table('cash_sessions')
+            ->where('clinic_id', $clinicId)
+            ->whereNotNull('closed_at')
+            ->orderByDesc('closed_at')
+            ->orderByDesc('id')
+            ->first();
+
+        return $row instanceof stdClass ? $row : null;
+    }
+
+    /**
      * Session ouverte recevant l'encaissement automatique à l'émission d'une facture : d'abord celle de
      * l'auteur si elle est ouverte avant `$atDb`, sinon la plus ancienne session ouverte active du cabinet.
      */

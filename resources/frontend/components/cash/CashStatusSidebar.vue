@@ -8,7 +8,7 @@
 import { computed, onMounted, watch } from 'vue'
 import { useRoute } from 'vue-router'
 
-import { formatInstantFr, formatTimeFr } from '@/app/clinicTime'
+import { civilDayOfInstant, clinicToday, formatInstantFr, formatTimeFr } from '@/app/clinicTime'
 import { canViewCashDrawer, cashDrawer, refreshCashDrawer } from '@/app/services/cashDrawerState'
 import { session as appSession } from '@/app/session'
 import StatusChip from '@/components/layout/StatusChip.vue'
@@ -22,6 +22,11 @@ const route = useRoute()
 const visible = computed(() => canViewCashDrawer())
 const state = cashDrawer
 const onCashPage = computed(() => route?.name === 'caisse')
+const sessionFromPreviousDay = computed(() => {
+  const openSession = state.value.session
+  if (openSession === null) return false
+  return civilDayOfInstant(openSession.opened_at) < clinicToday().toString()
+})
 
 onMounted(() => {
   if (visible.value) void refreshCashDrawer()
@@ -126,6 +131,12 @@ function reload(): void {
       </dl>
 
       <p class="text-xs text-muted">Ouverte le {{ formatInstantFr(state.session.opened_at) }}</p>
+      <p
+        v-if="sessionFromPreviousDay"
+        class="rounded-lg border border-warning bg-warning-soft px-2.5 py-2 text-xs font-medium text-warning-ink"
+      >
+        Session d’une journée précédente — à clôturer avant d’ouvrir celle d’aujourd’hui.
+      </p>
     </template>
 
     <template v-else>

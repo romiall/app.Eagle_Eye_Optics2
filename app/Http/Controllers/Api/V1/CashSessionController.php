@@ -32,9 +32,14 @@ final class CashSessionController extends CommandController
     public function current(Request $request): JsonResponse
     {
         $actor = $this->actor($request);
-        $session = CashSessions::current((string) $actor->clinic_id, (string) $actor->getKey());
+        $clinicId = (string) $actor->clinic_id;
+        $session = CashSessions::current($clinicId, (string) $actor->getKey());
+        $lastClosed = CashSessions::lastClosed($clinicId);
 
-        return new JsonResponse(['data' => $session === null ? null : CashPresenter::session($session)]);
+        return new JsonResponse([
+            'data' => $session === null ? null : CashPresenter::session($session),
+            'last_closed_session' => $lastClosed === null ? null : CashPresenter::lastClosedSummary($lastClosed),
+        ]);
     }
 
     /**

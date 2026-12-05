@@ -24,6 +24,7 @@ import type {
   InvoicePage,
   InvoiceResponse,
   InvoicesStatus,
+  LastClosedCashSession,
   PaymentsMethod,
   Receipt,
   ReceiptResponse,
@@ -277,6 +278,28 @@ export async function getCurrentCashSession(): Promise<ReadOutcome<CashSession |
     '/api/v1/cash-sessions/current',
   )
   return answered(response.data)
+}
+
+export interface CurrentCashSessionContext {
+  session: CashSession | null
+  lastClosed: LastClosedCashSession | null
+}
+
+/**
+ * Session de caisse ouverte du compte connecté (ou null) accompagnée du résumé de la dernière
+ * session clôturée du cabinet (confirmation matinale du fond de caisse).
+ */
+export async function getCurrentCashSessionWithContext(): Promise<
+  ReadOutcome<CurrentCashSessionContext>
+> {
+  const response = await apiRequest<CurrentCashSessionResponse>(
+    'GET',
+    '/api/v1/cash-sessions/current',
+  )
+  return answered({
+    session: response.data,
+    lastClosed: response.last_closed_session ?? null,
+  })
 }
 
 /**

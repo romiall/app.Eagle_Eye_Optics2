@@ -12,15 +12,15 @@
  * caissière. Relevé de sa session en PDF (provisoire tant qu'elle est ouverte) ; « Caisse du jour »
  * résume les encaissements du jour par mode.
  */
-import { computed, ref, shallowRef, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
 
-import { clinicTimeZone, formatInstantFr } from '@/app/clinicTime'
+import { civilDayOfInstant, clinicClock, clinicTimeZone, formatInstantFr } from '@/app/clinicTime'
 import {
   getCashSessionReport,
-  getCurrentCashSession,
+  getCurrentCashSessionWithContext,
   listCashRegisters,
 } from '@/app/services/billing'
-import { refreshCashDrawer } from '@/app/services/cashDrawerState'
+import { cashDrawer, refreshCashDrawer } from '@/app/services/cashDrawerState'
 import type { MutationOutcome } from '@/app/services/mutations'
 import type { ReadOutcome } from '@/app/services/reads'
 import { useMutation } from '@/app/services/useMutation'
@@ -52,6 +52,7 @@ import type {
   CashSession,
   CashSessionReport,
   CashSessionResponse,
+  LastClosedCashSession,
 } from '@/domain/contracts/generated'
 import { currentInstant } from '@/domain/patients/visits'
 import { formatMoney } from '@/domain/values/money'
@@ -64,15 +65,21 @@ import { loadLocalDrawerDelta } from '@/app/services/localCash'
 
 import CashSessionJournal from './CashSessionJournal.vue'
 import CashSessionsManager from './CashSessionsManager.vue'
-import Expenses from './Expenses.vue'
+import Expenses, { type MovementPreset } from './Expenses.vue'
 import SessionReportButton from './SessionReportButton.vue'
 
 interface CashView {
   registers: CashRegister[]
   session: CashSession | null
+  lastClosed: LastClosedCashSession | null
 }
 
+const EVENING_NUDGE_MINUTES = 16 * 60 + 30
+
 const journalVersion = ref(0)
+const nowMs = ref(Date.now())
+const expensesPanel = ref<{ preparePreset: (preset: MovementPreset) => void } | null>(null)
+let clockTimer: ReturnType<typeof setInterval> | null = null
 
 const FIELD_IDS = {
   register: 'caisse-poste',
@@ -82,9 +89,16 @@ const FIELD_IDS = {
 } as const
 
 async function loadCash(): Promise<ReadOutcome<CashView>> {
-  const [registers, current] = await Promise.all([listCashRegisters(), getCurrentCashSession()])
+  const [registers, current] = await Promise.all([
+    listCashRegisters(),
+    getCurrentCashSessionWithContext(),
+  ])
   return {
-    data: { registers: registers.data, session: current.data },
+    data: {
+      registers: registers.data,
+      session: current.data.session,
+      lastClosed: current.data.lastClosed,
+    },
     freshness: current.freshness,
     live: true,
   }
@@ -97,6 +111,42 @@ const closeMutation = useMutation()
 
 const registers = computed(() => read.data.value?.registers ?? [])
 const session = computed(() => read.data.value?.session ?? null)
+const lastClosed = computed(() => read.data.value?.lastClosed ?? null)
+const clock = computed(() => clinicClock(nowMs.value))
+const isSessionFromPreviousDay = computed(() => {
+  const current = session.value
+  if (current === null) return false
+  return civilDayOfInstant(current.opened_at) < clock.value.day
+})
+const showEveningNudge = computed(() => {
+  const current = session.value
+  if (current === null || isSessionFromPreviousDay.value) return false
+  return clock.value.minutesSinceMidnight >= EVENING_NUDGE_MINUTES
+})
+
+onMounted(() => {
+  nowMs.value = Date.now()
+  clockTimer = setInterval(() => {
+    nowMs.value = Date.now()
+  }, 60_000)
+})
+
+onBeforeUnmount(() => {
+  if (clockTimer !== null) {
+    clearInterval(clockTimer)
+    clockTimer = null
+  }
+})
+
+// Si la fenêtre matinale d’ouverture vient d’ouvrir la caisse pendant que l’écran Caisse est affiché, on recharge.
+watch(
+  () => cashDrawer.value.session?.id ?? null,
+  (drawerSessionId) => {
+    if (ready.value && drawerSessionId !== null && session.value?.id !== drawerSessionId) {
+      void read.reload()
+    }
+  },
+)
 const sessionReport = shallowRef<CashSessionReport | null>(null)
 const summary = computed(() =>
   sessionReport.value === null ? null : sessionCashSummary(sessionReport.value),
@@ -253,6 +303,27 @@ async function openSession(): Promise<void> {
       }),
     }),
   )
+}
+
+function useLastClosedAmount(): void {
+  const previous = lastClosed.value
+  if (previous === null) return
+  openingAmount.value = previous.counted_amount
+  if (registers.value.some((register) => register.id === previous.cash_register_id)) {
+    registerId.value = previous.cash_register_id
+  }
+}
+
+function scrollToSection(elementId: string): void {
+  const target = document.getElementById(elementId)
+  if (target instanceof HTMLElement && typeof target.scrollIntoView === 'function') {
+    target.scrollIntoView({ behavior: 'smooth', block: 'start' })
+  }
+}
+
+function prepareEndOfDayDeposit(): void {
+  expensesPanel.value?.preparePreset('depot-fin-journee')
+  scrollToSection('titre-nouveau-mouvement')
 }
 
 async function retryOpen(): Promise<void> {
@@ -491,6 +562,30 @@ async function retryClose(): Promise<void> {
           @submit.prevent="openSession"
         >
           <h2 id="titre-ouverture" class="text-lg font-semibold">Ouvrir la caisse</h2>
+          <div
+            v-if="lastClosed"
+            class="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-gold/40 bg-gold-soft/40 p-3 text-sm"
+          >
+            <div>
+              <p class="font-medium text-ink">
+                Dernière clôture :
+                <strong class="tabular-nums">{{ formatMoney(lastClosed.counted_amount) }}</strong>
+              </p>
+              <p class="text-xs text-muted">
+                Clôturée le {{ formatInstantFr(lastClosed.closed_at) }}. Confirmez ce montant ou
+                saisissez le montant réellement compté dans le tiroir.
+              </p>
+            </div>
+            <AppButton
+              type="button"
+              variant="secondary"
+              size="sm"
+              :disabled="opening"
+              @click="useLastClosedAmount"
+            >
+              Reprendre la dernière clôture ({{ formatMoney(lastClosed.counted_amount) }})
+            </AppButton>
+          </div>
           <ErrorSummary ref="openSummary" :errors="openErrors" />
           <StateMessage v-if="openFailure" :state="openFailure.state" :title="openFailure.title">
             {{ openMutation.failureMessage.value }}
@@ -540,6 +635,58 @@ async function retryClose(): Promise<void> {
       </template>
 
       <template v-if="session">
+        <div
+          v-if="isSessionFromPreviousDay"
+          role="status"
+          data-caisse-routine="veille"
+          class="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-warning bg-warning-soft p-4 text-sm text-ink"
+        >
+          <div class="space-y-1">
+            <p class="font-semibold">Session d’une journée précédente encore ouverte</p>
+            <p class="text-muted">
+              Cette session a été ouverte le {{ formatInstantFr(session.opened_at) }}. Comptez le
+              tiroir et clôturez-la avant d’ouvrir la caisse d’aujourd’hui.
+            </p>
+          </div>
+          <AppButton
+            type="button"
+            variant="primary"
+            size="sm"
+            @click="scrollToSection('titre-cloture')"
+          >
+            Aller à la clôture
+          </AppButton>
+        </div>
+
+        <div
+          v-else-if="showEveningNudge"
+          role="status"
+          data-caisse-routine="soir"
+          class="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-gold bg-gold-soft/50 p-4 text-sm text-ink"
+        >
+          <div class="space-y-1">
+            <p class="font-semibold">Fin de journée : pensez au dépôt et à la clôture</p>
+            <p class="text-muted">
+              À partir de 16h30, préparez votre dépôt fin de journée si besoin puis clôturez la
+              caisse une fois les dernières ventes terminées. Vous pouvez continuer à encaisser tant
+              que le cabinet reste ouvert.
+            </p>
+          </div>
+          <div class="flex flex-wrap gap-2">
+            <AppButton type="button" variant="secondary" size="sm" @click="prepareEndOfDayDeposit">
+              Enregistrer un dépôt fin de journée
+            </AppButton>
+            <AppButton
+              type="button"
+              variant="primary"
+              size="sm"
+              @click="scrollToSection('titre-cloture')"
+            >
+              Aller à la clôture
+            </AppButton>
+          </div>
+        </div>
+
         <section aria-labelledby="titre-session" class="space-y-4">
           <div class="flex flex-wrap items-baseline justify-between gap-2">
             <h2 id="titre-session" class="text-lg font-semibold">
@@ -680,6 +827,7 @@ async function retryClose(): Promise<void> {
         </section>
 
         <Expenses
+          ref="expensesPanel"
           :session-id="session.id"
           :open="true"
           :available="adjustedAvailable"

@@ -871,6 +871,7 @@ SchemasResourcesBillingJsonReceipt?: Receipt
 SchemasResourcesBillingJsonReceiptResponse?: ReceiptResponse
 SchemasResourcesBillingJsonCashSession?: CashSession
 SchemasResourcesBillingJsonCashSessionResponse?: CashSessionResponse
+SchemasResourcesBillingJsonLastClosedCashSession?: LastClosedCashSession
 SchemasResourcesBillingJsonCurrentCashSessionResponse?: CurrentCashSessionResponse
 SchemasResourcesBillingJsonDelivery?: Delivery
 SchemasResourcesBillingJsonDeliveryResponse?: DeliveryResponse
@@ -8756,8 +8757,21 @@ theoretical_cash: SignedMoneyXaf
 export interface CashSessionResponse {
 data: CashSession
 }
+/**
+ * Résumé de la dernière clôture de caisse du cabinet : montant compté à la clôture précédente et date, pour la confirmation matinale du fond de caisse.
+ */
+export interface LastClosedCashSession {
+id: Ulid
+cash_register_id: Ulid
+counted_amount: MoneyXaf
+closed_at: Instant
+}
+/**
+ * Session de caisse ouverte du compte connecté (ou null), accompagnée du résumé de la dernière clôture du cabinet.
+ */
 export interface CurrentCashSessionResponse {
 data: (CashSession | null)
+last_closed_session?: (LastClosedCashSession | null)
 }
 export interface Delivery {
 id: Ulid

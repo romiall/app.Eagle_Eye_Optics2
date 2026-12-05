@@ -8,7 +8,7 @@
  *  - Totaux séparés par nature et filtres sur les mouvements de la session.
  * Une session clôturée est figée : la liste reste lisible, aucun ajout.
  */
-import { computed, ref, shallowRef, watch } from 'vue'
+import { computed, nextTick, ref, shallowRef, watch } from 'vue'
 
 import { ApiError, NetworkUnavailable } from '@/app/api'
 import { formatInstantFr } from '@/app/clinicTime'
@@ -150,6 +150,10 @@ watch(
   { immediate: true },
 )
 
+const PRESET_REASONS = new Set(['Approvisionnement de caisse', 'Dépôt fin de journée'])
+
+export type MovementPreset = 'approvisionnement' | 'depense' | 'depot-fin-journee'
+
 function chooseKind(next: CashMovementKind): void {
   if (kind.value === next) return
   kind.value = next
@@ -159,6 +163,33 @@ function chooseKind(next: CashMovementKind): void {
   done.value = null
   command.reset()
 }
+
+function preparePreset(preset: MovementPreset): void {
+  if (preset === 'approvisionnement') {
+    chooseKind('DEPOSIT')
+    if (reason.value.trim() === '' || PRESET_REASONS.has(reason.value.trim())) {
+      reason.value = 'Approvisionnement de caisse'
+    }
+  } else if (preset === 'depot-fin-journee') {
+    chooseKind('WITHDRAWAL')
+    if (reason.value.trim() === '' || PRESET_REASONS.has(reason.value.trim())) {
+      reason.value = 'Dépôt fin de journée'
+    }
+  } else {
+    chooseKind('EXPENSE')
+    if (PRESET_REASONS.has(reason.value.trim())) {
+      reason.value = ''
+    }
+  }
+  void nextTick(() => {
+    const el = document.getElementById('mouvement-montant')
+    if (el instanceof HTMLElement) {
+      el.focus()
+    }
+  })
+}
+
+defineExpose({ preparePreset })
 
 const directionOptions = [
   { value: 'IN', label: 'Ajouter des espèces (ouverture sous-estimée)' },
@@ -524,6 +555,51 @@ function approvalLabel(mode: 'DIRECT' | 'APPROVED' | null): string {
         <h3 id="titre-nouveau-mouvement" class="font-semibold">
           Enregistrer un mouvement au tiroir
         </h3>
+
+        <div
+          aria-label="Raccourcis d’opérations courantes"
+          class="grid gap-3 rounded-xl border border-line bg-canvas p-3 sm:grid-cols-2"
+        >
+          <div class="space-y-1.5">
+            <p class="text-xs font-semibold uppercase tracking-wide text-accent">
+              Entrée en caisse
+            </p>
+            <AppButton
+              type="button"
+              variant="secondary"
+              size="sm"
+              :pressed="kind === 'DEPOSIT' && reason.trim() === 'Approvisionnement de caisse'"
+              @click="preparePreset('approvisionnement')"
+            >
+              Approvisionnement
+            </AppButton>
+          </div>
+          <div class="space-y-1.5">
+            <p class="text-xs font-semibold uppercase tracking-wide text-danger">
+              Sorties de caisse
+            </p>
+            <div class="flex flex-wrap gap-2">
+              <AppButton
+                type="button"
+                variant="secondary"
+                size="sm"
+                :pressed="kind === 'EXPENSE'"
+                @click="preparePreset('depense')"
+              >
+                Dépense rapide
+              </AppButton>
+              <AppButton
+                type="button"
+                variant="secondary"
+                size="sm"
+                :pressed="kind === 'WITHDRAWAL' && reason.trim() === 'Dépôt fin de journée'"
+                @click="preparePreset('depot-fin-journee')"
+              >
+                Dépôt fin de journée
+              </AppButton>
+            </div>
+          </div>
+        </div>
 
         <div
           role="group"

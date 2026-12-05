@@ -9,6 +9,7 @@ import { computed } from 'vue'
 import { canViewCashDrawer } from '@/app/services/cashDrawerState'
 
 import CashStatusSidebar from './CashStatusSidebar.vue'
+import DailyCashGateModal from './DailyCashGateModal.vue'
 
 const showSidebar = computed(() => canViewCashDrawer())
 </script>
@@ -23,5 +24,6 @@ const showSidebar = computed(() => canViewCashDrawer())
       <slot />
     </div>
     <CashStatusSidebar v-if="showSidebar" />
+    <DailyCashGateModal v-if="showSidebar" />
   </div>
 </template>

@@ -79,8 +79,37 @@ final class CashSessionTest extends TestCase
     {
         $response = $this->read('/api/v1/cash-sessions/current', $this->cashier)->assertOk();
 
-        $response->assertJsonPath('data', null);
+        $response->assertJsonPath('data', null)->assertJsonPath('last_closed_session', null);
         $this->assertMatchesContract($response, 'schemas/resources/billing.json#/$defs/CurrentCashSessionResponse');
+    }
+
+    public function test_la_session_courante_expose_la_derniere_cloture_du_cabinet(): void
+    {
+        $first = $this->openedSession($this->cashier, 20000);
+        $this->write('POST', '/api/v1/cash-sessions/'.$first.'/close', $this->closeSessionBody($first, 20000, 20000), $this->cashier)->assertOk();
+
+        $this->travel(2)->hours();
+        $later = CarbonImmutable::now('UTC')->toIso8601ZuluString('millisecond');
+        $secondBody = $this->openSessionBody(35000, ['opened_at' => $later]);
+        $this->write('POST', '/api/v1/cash-sessions', $secondBody, $this->cashier)->assertCreated();
+        $second = (string) $secondBody['cash_session_id'];
+        $this->write(
+            'POST',
+            '/api/v1/cash-sessions/'.$second.'/close',
+            $this->closeSessionBody($second, 35000, 35000, null, ['closed_at' => $later]),
+            $this->cashier,
+        )->assertOk();
+
+        // Caissière et gérante voient toutes deux le montant compté de la dernière clôture.
+        foreach ([$this->cashier, $this->manager] as $account) {
+            $response = $this->read('/api/v1/cash-sessions/current', $account)->assertOk();
+            $response->assertJsonPath('data', null)
+                ->assertJsonPath('last_closed_session.id', $second)
+                ->assertJsonPath('last_closed_session.cash_register_id', $this->registerId)
+                ->assertJsonPath('last_closed_session.counted_amount', 35000)
+                ->assertJsonPath('last_closed_session.closed_at', $later);
+            $this->assertMatchesContract($response, 'schemas/resources/billing.json#/$defs/CurrentCashSessionResponse');
+        }
     }
 
     public function test_la_session_courante_est_celle_du_compte_connecte(): void
