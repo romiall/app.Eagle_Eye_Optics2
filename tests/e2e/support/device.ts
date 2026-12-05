@@ -316,14 +316,14 @@ export async function issueInvoiceForDevice(
   const initialReceipt = autoPayment?.receipt_number ?? null
   if (autoPayment !== undefined) {
     const main = page.getByRole('main')
-    await page.getByRole('button', { name: /Contre-passer le paiement/ }).click()
-    await page.getByLabel('Montant à contre-passer').fill(String(autoPayment.amount))
-    await page.getByLabel('Montant à contre-passer').blur()
+    await page.getByRole('button', { name: /Corriger le paiement/ }).click()
+    await page.getByLabel('Montant à retirer de cet encaissement').fill(String(autoPayment.amount))
+    await page.getByLabel('Montant à retirer de cet encaissement').blur()
     await page
       .getByLabel('Motif (obligatoire)')
       .fill('Mise en attente encaissement hors ligne (e2e)')
-    await page.getByRole('button', { name: 'Enregistrer la contre-écriture' }).click()
-    await confirmPasswordIfAsked(page, main.getByText('Correction enregistrée'))
+    await page.getByRole('button', { name: 'Valider la correction du paiement' }).click()
+    await confirmPasswordIfAsked(page, main.getByText('Opération enregistrée'))
   }
 
   const meResponse = await request.get('/api/v1/auth/me', { headers })

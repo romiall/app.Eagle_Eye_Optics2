@@ -58,7 +58,7 @@ export const PAGES_FACTURE_DETAIL: readonly PageHelp[] = [
         anyPermission: ['credit_note.issue', 'approval.request'],
       },
       {
-        label: 'Contre-passer le paiement …',
+        label: 'Corriger le paiement …',
         effect:
           'Ouvre le formulaire de contre-écriture d’un encaissement saisi à tort ; le reçu d’origine reste tel quel.',
         anyPermission: ['payment.reverse', 'approval.request'],
@@ -111,7 +111,7 @@ export const PAGES_FACTURE_DETAIL: readonly PageHelp[] = [
           'Cliquez sur « Imprimer » : le PDF s’ouvre dans le navigateur, d’où vous imprimez avec Ctrl+P. Si le navigateur bloque l’ouverture, le PDF est téléchargé.',
           'Pour un reçu, cliquez sur « Voir le reçu » sous l’encaissement, dans « Encaissements et reçus », puis sur « Aperçu du reçu (PDF) ».',
           'Pour réimprimer, cliquez sur « Réimprimer la facture » ou « Réimprimer le reçu » : la pièce est la même, sans nouvel encaissement ni nouveau numéro.',
-          'Un avoir et un remboursement ont leur propre bouton, « PDF de l’avoir » et « PDF du remboursement », dans « Corrections de la facture ».',
+          'Un avoir et un remboursement ont leur propre bouton, « PDF de l’avoir » et « PDF du remboursement », dans « Corriger un paiement ou rembourser ».',
         ],
         result:
           'Le PDF reproduit la pièce telle qu’elle a été émise. Il n’est pas conservé après la fermeture du navigateur : rouvrez la fiche et réimprimez quand il le faut.',
@@ -154,7 +154,7 @@ export const PAGES_FACTURE_DETAIL: readonly PageHelp[] = [
         title: 'Émettre un avoir',
         anyPermission: ['credit_note.issue', 'approval.request'],
         steps: [
-          'Dans « Corrections de la facture », cliquez sur « Émettre un avoir ». Le bouton disparaît quand plus rien n’est créditable.',
+          'Dans « Corriger un paiement ou rembourser », cliquez sur « Émettre un avoir ». Le bouton disparaît quand plus rien n’est créditable.',
           'Pour chaque ligne concernée, saisissez le « Montant à créditer » : au plus le montant de la ligne. Laissez vides les autres lignes.',
           'Si besoin, indiquez la « Quantité concernée (facultative) » de la ligne.',
           'Vérifiez le « Total de l’avoir » : il ne peut pas dépasser la part encore créditable de la facture, affichée au-dessus.',
@@ -186,15 +186,15 @@ export const PAGES_FACTURE_DETAIL: readonly PageHelp[] = [
         title: 'Corriger un encaissement par une contre-écriture',
         anyPermission: ['payment.reverse', 'approval.request'],
         steps: [
-          'Dans « Corrections de la facture », cliquez sur « Contre-passer le paiement » suivi du numéro du reçu à corriger.',
-          'Saisissez le « Montant à contre-passer » : au plus la part encore contre-passable de ce paiement.',
+          'Dans « Corriger un paiement ou rembourser », cliquez sur « Corriger le paiement » suivi du numéro du reçu à corriger.',
+          'Saisissez le « Montant à retirer de cet encaissement » : au plus la part encore corrigeable de ce paiement.',
           'Écrivez le « Motif (obligatoire) », par exemple un encaissement saisi deux fois ou un mauvais montant.',
-          'Gérante : cliquez sur « Enregistrer la contre-écriture », puis confirmez votre mot de passe si l’écran le demande.',
+          'Gérante : cliquez sur « Valider la correction du paiement », puis confirmez votre mot de passe si l’écran le demande.',
           'Caissière : cliquez sur « Demander l’autorisation » ; la gérante fera la contre-écriture elle-même.',
           'Si le bon montant doit encore être encaissé, encaissez-le ensuite : le reste à encaisser a remonté.',
         ],
         result:
-          '« Correction enregistrée » s’affiche et la contre-écriture figure sous « Contre-écritures ». Le paiement et son reçu restent tels qu’émis, avec leur numéro : le « Total encaissé » baisse, le « Reste à encaisser » remonte.',
+          '« Opération enregistrée » s’affiche et la correction figure sous « Paiements corrigés (contre-écritures) ». Le paiement et son reçu restent tels qu’émis, avec leur numéro : le « Total encaissé » baisse, le « Reste à encaisser » remonte.',
       },
     ],
     rules: [
@@ -256,7 +256,7 @@ export const PAGES_FACTURE_DETAIL: readonly PageHelp[] = [
       },
       {
         symptom:
-          '« Remise non enregistrée », « Retour non enregistré », « Avoir non émis », « Remboursement non enregistré » ou « Correction non enregistrée »',
+          '« Remise non enregistrée », « Retour non enregistré », « Avoir non émis », « Remboursement non enregistré » ou « Modification non enregistrée »',
         remedy:
           'Lisez le message dessous. Le plus souvent la facture a changé (elle est relue : vérifiez les montants et recommencez), ou une autorisation de la gérante manque ou n’est plus valable : redemandez-la. Un lot expiré n’est pas remis : voyez la gérante.',
       },

@@ -133,6 +133,21 @@ final class WalkInInvoiceTest extends TestCase
         $this->assertTrue(DB::table('vw_invoice_balances')->where('invoice_id', $invoiceId)->exists());
         $this->assertFalse(DB::table('vw_patient_account_balances')->whereNull('patient_id')->exists());
         $this->assertSame($patientsBefore, DB::table('patient_records')->count());
+
+        // Rapports financiers et Caisse du jour : la vente client ponctuel compte dans le CA et les encaissements.
+        $today = '2026-10-22';
+        $financial = $this->read('/api/v1/reports/financial?from='.$today.'&to='.$today, $this->manager)->assertOk();
+        $financial->assertJsonPath('data.revenue.issued.count', 1)
+            ->assertJsonPath('data.revenue.issued.total_gross', 55000)
+            ->assertJsonPath('data.revenue.net', 55000)
+            ->assertJsonPath('data.collections.net_total', 55000)
+            ->assertJsonPath('data.receivables.amount_due', 0);
+
+        $cashDay = $this->read('/api/v1/reports/cash-day?date='.$today, $this->manager)->assertOk();
+        $cashDay->assertJsonPath('data.issued.count', 1)
+            ->assertJsonPath('data.issued.total_gross', 55000)
+            ->assertJsonPath('data.net_total', 55000)
+            ->assertJsonPath('data.outstanding.amount_due', 0);
     }
 
     public function test_refuse_les_combinaisons_invalides_client_ponctuel(): void

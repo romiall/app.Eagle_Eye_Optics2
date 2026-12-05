@@ -457,20 +457,20 @@ export const TOPICS_PARCOURS_GESTION: readonly HandbookTopic[] = [
           ],
           [
             'Encaissement saisi à tort (mauvais montant, saisi deux fois)',
-            '« Contre-passer le paiement » : une contre-écriture',
-            'Facture, « Corrections de la facture »',
+            '« Corriger le paiement » : une contre-écriture',
+            'Facture, « Corriger un paiement ou rembourser »',
             'La gérante',
           ],
           [
             'Vente à réduire après l’émission (remise accordée après coup, article non fourni)',
             '« Émettre un avoir »',
-            'Facture, « Corrections de la facture »',
+            'Facture, « Corriger un paiement ou rembourser »',
             'La gérante',
           ],
           [
             'Argent à rendre au patient',
             '« Rembourser » le crédit d’un avoir',
-            'Facture, « Corrections de la facture »',
+            'Facture, « Corriger un paiement ou rembourser »',
             'La gérante',
           ],
           [
@@ -485,15 +485,15 @@ export const TOPICS_PARCOURS_GESTION: readonly HandbookTopic[] = [
         kind: 'steps',
         title: 'Contre-passer un encaissement saisi à tort',
         items: [
-          'Ouvrez la facture. Dans « Corrections de la facture », cliquez sur « Contre-passer le paiement », suivi du numéro du reçu.',
-          'Saisissez le « Montant à contre-passer » (au plus la part encore contre-passable) et le « Motif (obligatoire) ».',
-          'Cliquez sur « Enregistrer la contre-écriture ». Si l’écran demande votre mot de passe, confirmez-le.',
+          'Ouvrez la facture. Dans « Corriger un paiement ou rembourser », cliquez sur « Corriger le paiement », suivi du numéro du reçu.',
+          'Saisissez le « Montant à retirer de cet encaissement » (au plus la part encore corrigeable) et le « Motif (obligatoire) ».',
+          'Cliquez sur « Valider la correction du paiement ». Si l’écran demande votre mot de passe, confirmez-le.',
         ],
       },
       {
         kind: 'note',
         tone: 'info',
-        text: 'L’écran affiche « Correction enregistrée ». Le reçu d’origine garde son numéro. Si le bon montant n’a pas été encaissé, faites un nouvel encaissement.',
+        text: 'L’écran affiche « Opération enregistrée ». Le reçu d’origine garde son numéro. Si le bon montant n’a pas été encaissé, faites un nouvel encaissement.',
       },
       {
         kind: 'steps',

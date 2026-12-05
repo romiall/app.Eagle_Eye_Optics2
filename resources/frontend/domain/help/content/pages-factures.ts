@@ -11,7 +11,7 @@ export const PAGES_FACTURES: readonly PageHelp[] = [
     module: 'sales',
     anyPermission: ['invoice.read', 'payment.collect', 'cash.own_session', 'exam_fee.collect'],
     purpose:
-      'Point de départ des ventes et de la caisse : les cartes sont rangées par intention (« Vendre », « Encaisser un reste », « Caisse », « Catalogue et stock »). Pour démarrer une vente immédiatement, utilisez aussi l’entrée « Vente » dans le menu principal. Rien ne s’enregistre ici.',
+      'Point de départ des ventes et de la caisse : les cartes sont rangées entre « Ventes » et « Caisse ». Pour démarrer une vente immédiatement, utilisez aussi « Nouvelle vente » ou l’entrée « Ventes » dans le menu principal. Rien ne s’enregistre ici.',
     actions: [
       {
         label: 'Nouvelle vente',
@@ -355,7 +355,7 @@ export const PAGES_FACTURES: readonly PageHelp[] = [
         anyPermission: ['invoice.create', 'exam_fee.collect'],
       },
       {
-        label: 'Retour aux factures',
+        label: 'Retour aux ventes',
         effect:
           'Revient à la liste des factures. Le navigateur demande confirmation si des lignes ne sont pas enregistrées.',
       },
@@ -436,7 +436,7 @@ export const PAGES_FACTURES: readonly PageHelp[] = [
     ],
     tips: [
       'Depuis la file du jour, « Créer une facture » rattache la facture à la visite choisie. Depuis la fiche du patient, elle n’est liée à aucune visite.',
-      'Une fois le patient choisi, il ne se change plus ici. En cas d’erreur, cliquez sur « Retour aux factures », puis sur « Nouvelle facture », et recommencez.',
+      'Une fois le patient choisi, il ne se change plus ici. En cas d’erreur, cliquez sur « Retour aux ventes », puis sur « Nouvelle vente », et recommencez.',
       'Quand le module stock est ouvert, l’écran lit sous chaque article géré en stock la disponibilité sur le serveur. C’est une information : la réserve n’est prise qu’à l’émission.',
       'Tant que les séries de numéros ne sont pas choisies avec le cabinet, les numéros commencent par TEST, par exemple TEST-FAC-2026-000001.',
       'Un compte limité aux frais d’examen ne facture que l’article désigné pour ces frais ; le serveur refuse tout autre article.',

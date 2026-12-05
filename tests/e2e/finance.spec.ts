@@ -31,8 +31,8 @@ test.describe('finance du cabinet (R01) sur la vraie application', () => {
     const page = await context.newPage()
     await signIn(page, 'MANAGER')
 
-    // Depuis « Ventes et caisse » : l'entrée n'existe que pour la gérante.
-    await page.goto('/ventes')
+    // Depuis « Paramètres » : l'entrée n'existe que pour la gérante.
+    await page.goto('/parametres')
     await page.getByRole('link', { name: 'Finance du cabinet' }).click()
     await expect(page).toHaveURL(/\/ventes\/finance$/)
     const main = page.getByRole('main')

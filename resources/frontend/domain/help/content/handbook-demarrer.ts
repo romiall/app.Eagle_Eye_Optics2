@@ -217,7 +217,7 @@ export const TOPICS_DEMARRER: readonly HandbookTopic[] = [
         kind: 'points',
         title: 'Un écran, de haut en bas',
         items: [
-          'Le titre dit où vous êtes ; l’onglet du navigateur porte le même nom. Au-dessus, un lien de retour (par exemple « Retour aux factures ») ramène à l’écran précédent.',
+          'Le titre dit où vous êtes ; l’onglet du navigateur porte le même nom. Au-dessus, un lien de retour (par exemple « Retour aux ventes ») ramène à l’écran précédent.',
           'Les boutons d’action sont en haut à droite, sous le titre sur téléphone. Le bouton principal est plein, les autres sont blancs.',
           'Un champ obligatoire porte la mention « (obligatoire) » sur son étiquette ; un champ facultatif le dit aussi. Le bouton « Aide » ouvre la fiche de l’écran où vous êtes, avec un renvoi vers toute la documentation.',
         ],

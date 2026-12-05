@@ -4,9 +4,10 @@
  * chaque tuile affichée seulement avec son droit ET son module ouvert, comme l'écran de détail où
  * elle mène (et comme la route du serveur, qui revérifie tout) :
  *  - file du jour : `visit.register` ou `agenda.read`, module « today » ;
+ *  - montant en caisse (tiroir espèces) : `cash.own_session` ou `cash.manage`, module « sales » ;
  *  - rendez-vous du jour : `agenda.read`, module « agenda » ;
  *  - encaissé net du jour : `finance.global.read` ou `cash.own_session`, module « sales » ;
- *  - alertes de stock bas et péremption : `stock.read`, module « stock ».
+ *  - alertes de stock bas : `stock.read`, module « stock ».
  * Sans aucune tuile ouverte, rien n'est affiché ni lu. Quand les tuiles ouvertes changent (droits
  * relus avec la session), le bloc des tuiles est remonté et ses lectures recréées.
  */
@@ -19,6 +20,10 @@ import TodayFigures from './TodayFigures.vue'
 const queue = computed(() => {
   const readable = canOnScreen('visit.register') || canOnScreen('agenda.read')
   return readable && moduleOpenOnScreen('today')
+})
+const cashDrawer = computed(() => {
+  const readable = canOnScreen('cash.own_session') || canOnScreen('cash.manage')
+  return readable && moduleOpenOnScreen('sales')
 })
 const appointments = computed(() => canOnScreen('agenda.read') && moduleOpenOnScreen('agenda'))
 const cash = computed(() => {
@@ -37,6 +42,7 @@ const publicBookings = computed(
 const shownKey = computed(() =>
   [
     queue.value,
+    cashDrawer.value,
     appointments.value,
     cash.value,
     stockAlerts.value,
@@ -49,9 +55,19 @@ const shownKey = computed(() =>
 
 <template>
   <TodayFigures
-    v-if="queue || appointments || cash || stockAlerts || approvals || workshop || publicBookings"
+    v-if="
+      queue ||
+      cashDrawer ||
+      appointments ||
+      cash ||
+      stockAlerts ||
+      approvals ||
+      workshop ||
+      publicBookings
+    "
     :key="shownKey"
     :queue="queue"
+    :cash-drawer="cashDrawer"
     :appointments="appointments"
     :cash="cash"
     :stock-alerts="stockAlerts"

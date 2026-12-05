@@ -274,8 +274,8 @@ export const TOPICS_MISE_EN_SERVICE: readonly HandbookTopic[] = [
           ],
           [
             'Correction (AT13, AT14)',
-            'Gérante : « Contre-passer le paiement » avec un motif, « Émettre un avoir » partiel, puis « Rembourser ». Caisse : le bouton devient « Demander l’autorisation ».',
-            '« Correction enregistrée » ; paiement, reçu et facture restent tels qu’émis ; l’avoir et le remboursement ont leur numéro ; aucun bouton ne supprime un paiement.',
+            'Gérante : « Corriger le paiement » avec un motif, « Émettre un avoir » partiel, puis « Rembourser ». Caisse : le bouton devient « Demander l’autorisation ».',
+            '« Opération enregistrée » ; paiement, reçu et facture restent tels qu’émis ; l’avoir et le remboursement ont leur numéro ; aucun bouton ne supprime un paiement.',
           ],
           [
             'Export et restauration (AT27)',

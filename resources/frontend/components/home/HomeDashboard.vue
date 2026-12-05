@@ -5,11 +5,12 @@
  * droits du compte (finance du cabinet, activité d'accueil, activité clinique) puis blocs complets
  * des statistiques sur la même période. Lecture serveur seule, sans cumul ni statut inventé.
  */
-import { computed, ref, watch } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 
 import { clinicToday, formatDayFr } from '@/app/clinicTime'
 import { getFinancialReport } from '@/app/services/billing'
+import { canViewCashDrawer, cashDrawer, refreshCashDrawer } from '@/app/services/cashDrawerState'
 import type { ReadOutcome } from '@/app/services/reads'
 import { getActivityReport, getClinicalReport } from '@/app/services/reports'
 import { canOnScreen, moduleOpenOnScreen } from '@/app/session'
@@ -50,6 +51,7 @@ const canOpenExpenses = computed(
   () =>
     (canOnScreen('cash.manage') || canOnScreen('cash.own_session')) && moduleOpenOnScreen('sales'),
 )
+const canShowDrawer = computed(() => canViewCashDrawer())
 const canOpenToday = computed(
   () =>
     (canOnScreen('visit.register') || canOnScreen('agenda.read')) && moduleOpenOnScreen('today'),
@@ -99,10 +101,15 @@ const clinicalRead = useServerRead<ClinicalReport | null>(() =>
     : Promise.resolve(emptyOutcome<ClinicalReport>()),
 )
 
+onMounted(() => {
+  if (canShowDrawer.value) void refreshCashDrawer()
+})
+
 function reloadAll(): void {
   if (canReadFinance.value) void financialRead.reload()
   if (canReadActivity.value) void activityRead.reload()
   if (canReadClinical.value) void clinicalRead.reload()
+  if (canShowDrawer.value) void refreshCashDrawer({ force: true })
 }
 
 watch(
@@ -162,6 +169,23 @@ const clinical = computed(() =>
 const netCashBalance = computed(() => {
   if (financial.value === null) return null
   return financial.value.collections.net_total - financial.value.expenses.total
+})
+
+const drawerCardValue = computed(() => {
+  const snap = cashDrawer.value
+  if (!snap.loaded || snap.unavailable) return '—'
+  if (snap.session !== null) return formatMoney(snap.drawerAmount ?? snap.session.theoretical_cash)
+  if (snap.lastClosed !== null) return formatMoney(snap.lastClosed.counted_amount)
+  return '—'
+})
+
+const drawerCardSub = computed(() => {
+  const snap = cashDrawer.value
+  if (!snap.loaded) return 'Lecture en cours…'
+  if (snap.unavailable) return 'État de caisse indisponible'
+  if (snap.session !== null) return 'Caisse ouverte · tiroir espèces actuel'
+  if (snap.lastClosed !== null) return 'Caisse fermée · dernière clôture'
+  return 'Caisse non ouverte'
 })
 
 function signedMoney(amount: number): string {
@@ -304,6 +328,27 @@ const anyKpiUnavailable = computed(
               @click="openRoute('finance')"
             >
               <span>Encaissements et créances</span>
+              <AppIcon name="chevron-right" :size="16" />
+            </button>
+          </dd>
+        </div>
+
+        <div
+          v-if="canShowDrawer"
+          class="card card-accent flex min-w-0 flex-col gap-1 border-l-4 border-l-gold p-4"
+        >
+          <dt class="text-sm font-medium text-muted">Montant en caisse</dt>
+          <dd class="text-2xl font-bold tabular-nums" data-dashboard-kpi="caisse">
+            {{ drawerCardValue }}
+          </dd>
+          <dd class="text-xs text-muted">{{ drawerCardSub }}</dd>
+          <dd class="mt-auto pt-2">
+            <button
+              type="button"
+              class="inline-flex min-h-11 items-center gap-1 rounded-lg px-2 text-sm font-medium text-primary hover:bg-primary-soft"
+              @click="openRoute('caisse')"
+            >
+              <span>Ouvrir la caisse</span>
               <AppIcon name="chevron-right" :size="16" />
             </button>
           </dd>

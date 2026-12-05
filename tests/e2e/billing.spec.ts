@@ -274,14 +274,14 @@ test.describe('facturation et encaissement (B02 à B05) sur la vraie application
     const receipt = receiptNumbers(await main.innerText())[0] ?? ''
 
     // Contre-écriture : motif obligatoire, mot de passe confirmé, le reçu d'origine reste tel qu'émis.
-    await page.getByRole('button', { name: /Contre-passer le paiement/ }).click()
-    await page.getByLabel('Montant à contre-passer').fill('15 000')
-    await page.getByLabel('Montant à contre-passer').blur()
+    await page.getByRole('button', { name: /Corriger le paiement/ }).click()
+    await page.getByLabel('Montant à retirer de cet encaissement').fill('15 000')
+    await page.getByLabel('Montant à retirer de cet encaissement').blur()
     await page.getByLabel('Motif (obligatoire)').fill('Ajustement mode règlement (fictif)')
-    await page.getByRole('button', { name: 'Enregistrer la contre-écriture' }).click()
-    await confirmPasswordIfAsked(page, main.getByText('Correction enregistrée'))
-    await expect(main).toContainText('Correction enregistrée')
-    await expect(main).toContainText('Contre-écritures')
+    await page.getByRole('button', { name: 'Valider la correction du paiement' }).click()
+    await confirmPasswordIfAsked(page, main.getByText('Opération enregistrée'))
+    await expect(main).toContainText('Opération enregistrée')
+    await expect(main).toContainText('Paiements corrigés (contre-écritures)')
 
     // Ré-encaissement du reste par Mobile money MTN après contre-écriture.
     await page.getByRole('button', { name: /^Encaisser le reste/ }).click()
@@ -333,7 +333,8 @@ test.describe('facturation et encaissement (B02 à B05) sur la vraie application
 
   test('la réception ne voit ni les ventes ni « Créer une facture »', async ({ page }) => {
     await signIn(page, 'RECEPTION')
-    await expect(page.getByRole('link', { name: 'Ventes et caisse' })).toHaveCount(0)
+    await expect(page.getByRole('link', { name: 'Ventes', exact: true })).toHaveCount(0)
+    await expect(page.getByRole('link', { name: 'Caisse', exact: true })).toHaveCount(0)
     await page.goto('/ventes/caisse')
     await expect(page.getByText('Accès refusé').first()).toBeVisible()
   })

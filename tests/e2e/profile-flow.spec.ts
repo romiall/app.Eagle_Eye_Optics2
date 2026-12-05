@@ -165,9 +165,12 @@ test.describe('P04 : parcours entre profils sur le poste principal (AT02, AT05, 
 
       // --- 2b. La CAISSE retrouve la MÊME fiche, facture, émet et encaisse ------------------------------------------------
       await unlockProfile(page, demoAccount('CASHIER').login, SECRETS.CASHIER)
-      // Sans réseau, le menu ne garde que les écrans qui savent travailler sans le serveur (`offlineCapable`) : la
-      // caisse y ajoute « Vente » et « Dépenses », que ni l'accueil ni le professionnel n'ont.
-      expect(await menuEntries(page)).toEqual(['Accueil', 'Patients', 'Vente', 'Dépenses'])
+      // Sans réseau, le menu ne garde que les écrans dont la route d'entrée sait travailler sans le serveur (`offlineCapable`).
+      // L'action d'accueil « Nouvelle vente » (création hors ligne) reste visible dans le corps de l'accueil pour la caisse.
+      expect(await menuEntries(page)).toEqual(['Accueil', 'Patients'])
+      await expect(
+        page.getByRole('main').getByRole('link', { name: 'Nouvelle vente' }),
+      ).toBeVisible()
       await openFromSearch(page, patientName)
       expect(new URL(page.url()).pathname, 'même identifiant de fiche pour la caisse').toBe(
         patientPath,

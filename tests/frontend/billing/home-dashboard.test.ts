@@ -11,6 +11,7 @@ import {
   json,
   MANAGER,
   openApp,
+  openSession,
   resetSales,
   stubSalesApi,
   textOf,
@@ -150,6 +151,12 @@ function stubHomeEndpoints(api: ReturnType<typeof stubSalesApi>): void {
   api.on('GET', /^\/api\/v1\/stock\/alerts$/, () =>
     json(200, { data: [], meta: { current_page: 1, last_page: 1, per_page: 25, total: 0 } }),
   )
+  api.on('GET', /^\/api\/v1\/cash-sessions\/current$/, () =>
+    json(200, {
+      data: openSession({ theoretical_cash: 42000 }),
+      last_closed_session: null,
+    }),
+  )
 }
 
 describe('tableau de bord unifié sur l’accueil', () => {
@@ -187,6 +194,19 @@ describe('tableau de bord unifié sur l’accueil', () => {
     expect(text).toContain('45 000 FCFA')
     expect(text).toContain('Encaissé net')
     expect(text).toContain('36 000 FCFA')
+    expect(text).toContain('Montant en caisse')
+    expect(root.querySelector('[data-dashboard-kpi="caisse"]')?.textContent).toMatch(
+      /42\s*000\s*FCFA/,
+    )
+    const dashboardKpiTitles = [
+      ...root.querySelectorAll('[aria-labelledby="titre-tableau-bord"] dl > div > dt'),
+    ].map((dt) => dt.textContent?.trim())
+    expect(dashboardKpiTitles.slice(0, 3)).toEqual([
+      'Chiffre d’affaires net',
+      'Encaissé net',
+      'Montant en caisse',
+    ])
+    expect(text).not.toContain('Alertes péremption')
     expect(text).toContain('Dépenses')
     expect(text).toContain('5 000 FCFA')
     expect(text).toContain('Solde net (encaissé − dépenses)')

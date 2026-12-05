@@ -61,36 +61,36 @@ test.describe('dépenses et caisse enrichie sur la vraie application', () => {
   }) => {
     test.setTimeout(180_000)
 
-    // 1. La gérante voit Dépenses au menu et garantit une catégorie active.
+    // 1. La gérante voit Caisse au menu (Dépenses unifié dans Caisse) et garantit une catégorie active.
     const mgrContext = await browser.newContext()
     const mgrPage = await mgrContext.newPage()
     await signIn(mgrPage, 'MANAGER')
     await expect(
       mgrPage
         .getByRole('navigation', { name: 'Navigation principale' })
-        .getByRole('link', { name: 'Dépenses' }),
+        .getByRole('link', { name: 'Caisse', exact: true }),
     ).toBeVisible()
     await ensureCategory(mgrPage, 'E2E_EXP', 'Fournitures E2E')
     await mgrContext.close()
 
-    // 2. La réception ne voit pas l'entrée Dépenses et ne peut pas y accéder.
+    // 2. La réception ne voit pas l'entrée Caisse et ne peut pas accéder aux dépenses.
     const recContext = await browser.newContext()
     const recPage = await recContext.newPage()
     await signIn(recPage, 'RECEPTION')
-    await expect(recPage.getByRole('link', { name: 'Dépenses' })).toHaveCount(0)
+    await expect(recPage.getByRole('link', { name: 'Caisse', exact: true })).toHaveCount(0)
     await recPage.goto('/ventes/depenses')
     await expect(recPage.getByText('Accès refusé').first()).toBeVisible()
     await recContext.close()
 
-    // 3. La caissière voit Dépenses au menu, y accède directement et saisit une dépense hors tiroir sans motif ni référence.
+    // 3. La caissière voit Caisse au menu, accède aux dépenses hors tiroir et saisit une dépense sans motif ni référence.
     const cashContext = await browser.newContext()
     const page = await cashContext.newPage()
     await signIn(page, 'CASHIER')
-    const menuExpense = page
+    const menuCash = page
       .getByRole('navigation', { name: 'Navigation principale' })
-      .getByRole('link', { name: 'Dépenses' })
-    await expect(menuExpense).toBeVisible()
-    await menuExpense.click()
+      .getByRole('link', { name: 'Caisse', exact: true })
+    await expect(menuCash).toBeVisible()
+    await page.goto('/ventes/depenses')
     await expect(page).toHaveURL(/\/ventes\/depenses$/)
 
     const main = page.getByRole('main')

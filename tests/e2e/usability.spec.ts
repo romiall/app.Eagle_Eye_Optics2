@@ -39,13 +39,13 @@ async function ensureCashOpen(page: Page): Promise<void> {
 
 async function reverseAutoCash(page: Page, amountFormatted: string): Promise<void> {
   const main = page.getByRole('main')
-  await page.getByRole('button', { name: /Contre-passer le paiement/ }).click()
-  await page.getByLabel('Montant à contre-passer').fill(amountFormatted)
-  await page.getByLabel('Montant à contre-passer').blur()
+  await page.getByRole('button', { name: /Corriger le paiement/ }).click()
+  await page.getByLabel('Montant à retirer de cet encaissement').fill(amountFormatted)
+  await page.getByLabel('Montant à retirer de cet encaissement').blur()
   await page.getByLabel('Motif (obligatoire)').fill('Ajustement autre mode de règlement (fictif)')
-  await page.getByRole('button', { name: 'Enregistrer la contre-écriture' }).click()
+  await page.getByRole('button', { name: 'Valider la correction du paiement' }).click()
   const dialog = page.getByRole('dialog', { name: 'Confirmer votre mot de passe' })
-  const success = main.getByText('Correction enregistrée')
+  const success = main.getByText('Opération enregistrée')
   await expect(dialog.or(success).first()).toBeVisible()
   if (await dialog.isVisible()) {
     await dialog.getByLabel('Mot de passe').fill(demoAccount('MANAGER').password)

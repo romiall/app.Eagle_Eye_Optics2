@@ -16,12 +16,13 @@
  * L'heure de la plus ancienne réponse affichée est indiquée sous le titre. Une réponse 401 ou 419
  * fait relire la session : l'accueil dit alors « Session expirée ».
  */
-import { computed, ref, watch } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 
 import { clinicToday, formatTimeFr } from '@/app/clinicTime'
 import { listAppointments } from '@/app/services/agenda'
 import { listApprovals } from '@/app/services/approvals'
 import { getCashDayReport } from '@/app/services/billing'
+import { cashDrawer as drawerState, refreshCashDrawer } from '@/app/services/cashDrawerState'
 import { listPublicBookings } from '@/app/services/communication'
 import { type ReadState, useRead } from '@/app/services/reads'
 import { listStockAlerts } from '@/app/services/stockAlerts'
@@ -47,11 +48,13 @@ const props = withDefaults(
   defineProps<{
     /** File du jour lisible : `visit.register` ou `agenda.read`, module « today ». */
     queue: boolean
+    /** Tiroir-caisse lisible : `cash.own_session` ou `cash.manage`, module « sales ». */
+    cashDrawer?: boolean
     /** Rendez-vous lisibles : `agenda.read`, module « agenda ». */
     appointments: boolean
     /** Caisse du jour lisible : `finance.global.read` ou `cash.own_session`, module « sales ». */
     cash: boolean
-    /** Alertes de stock lisibles : `stock.read`, module « stock ». */
+    /** Alertes de stock bas lisibles : `stock.read`, module « stock ». */
     stockAlerts?: boolean
     /** Demandes d'approbation en attente : `approval.decide`, module « settings ». */
     approvals?: boolean
@@ -60,7 +63,13 @@ const props = withDefaults(
     /** Demandes publiques de RDV en attente : module « communication ». */
     publicBookings?: boolean
   }>(),
-  { stockAlerts: false, approvals: false, workshop: false, publicBookings: false },
+  {
+    cashDrawer: false,
+    stockAlerts: false,
+    approvals: false,
+    workshop: false,
+    publicBookings: false,
+  },
 )
 
 /** Jour civil du cabinet des lectures (`AAAA-MM-JJ`), relu à chaque actualisation. */
@@ -74,9 +83,6 @@ const appointmentsRead = props.appointments
 const cashRead = props.cash ? useRead<CashDayReport>(() => getCashDayReport(day.value)) : null
 const lowStockAlertsRead = props.stockAlerts
   ? useRead<StockAlertPage>(() => listStockAlerts({ status: 'OPEN', kind: 'LOW_STOCK', page: 1 }))
-  : null
-const expiryAlertsRead = props.stockAlerts
-  ? useRead<StockAlertPage>(() => listStockAlerts({ status: 'OPEN', kind: 'EXPIRY', page: 1 }))
   : null
 const approvalsRead = props.approvals
   ? useRead<ApprovalPage>(() => listApprovals('REQUESTED', 1))
@@ -108,7 +114,6 @@ if (queueRead !== null) reads.push(queueRead)
 if (appointmentsRead !== null) reads.push(appointmentsRead)
 if (cashRead !== null) reads.push(cashRead)
 if (lowStockAlertsRead !== null) reads.push(lowStockAlertsRead)
-if (expiryAlertsRead !== null) reads.push(expiryAlertsRead)
 if (approvalsRead !== null) reads.push(approvalsRead)
 if (workshopOverdueRead !== null) reads.push(workshopOverdueRead)
 if (workshopReadyRead !== null) reads.push(workshopReadyRead)
@@ -163,8 +168,43 @@ const cashHint = computed(() => {
   return report.value.scope === 'CLINIC' ? 'Tout le cabinet' : 'Vos encaissements seulement'
 })
 
+onMounted(() => {
+  if (props.cashDrawer) void refreshCashDrawer()
+})
+
+const drawerValue = computed(() => {
+  const snap = drawerState.value
+  if (!snap.loaded || snap.unavailable) return null
+  if (snap.session !== null) {
+    return formatMoney(snap.drawerAmount ?? snap.session.theoretical_cash)
+  }
+  if (snap.lastClosed !== null) {
+    return formatMoney(snap.lastClosed.counted_amount)
+  }
+  return null
+})
+const drawerUnavailableText = computed(() => {
+  const snap = drawerState.value
+  if (!snap.loaded || (snap.loading && snap.session === null && !snap.unavailable)) {
+    return UNAVAILABLE.loading
+  }
+  if (snap.unavailable) return UNAVAILABLE.offline
+  return 'Caisse non ouverte'
+})
+const drawerHint = computed(() => {
+  const snap = drawerState.value
+  if (!snap.loaded || snap.unavailable) return undefined
+  if (snap.session !== null) return 'Caisse ouverte · tiroir espèces'
+  if (snap.lastClosed !== null) return 'Caisse fermée · dernière clôture'
+  return 'Ouvrez la caisse pour les espèces'
+})
+const drawerTone = computed<StatTone>(() => {
+  const snap = drawerState.value
+  if (snap.session !== null) return 'gold'
+  return 'neutral'
+})
+
 const lowStockAlertCount = computed(() => readyData(lowStockAlertsRead)?.meta.total ?? null)
-const expiryAlertCount = computed(() => readyData(expiryAlertsRead)?.meta.total ?? null)
 const pendingApprovalsCount = computed(() => readyData(approvalsRead)?.meta.total ?? null)
 const workshopOverdueCount = computed(() => readyData(workshopOverdueRead)?.meta.total ?? null)
 const workshopReadyCount = computed(() => readyData(workshopReadyRead)?.meta.total ?? null)
@@ -184,14 +224,23 @@ const readAt = computed(() => {
     .filter((read) => read.state.value === 'ready')
     .map((read) => read.freshness.value?.serverAsOf ?? null)
     .filter((instant) => instant !== null)
-    .sort()
+  if (
+    props.cashDrawer &&
+    drawerState.value.loaded &&
+    !drawerState.value.unavailable &&
+    drawerState.value.serverAsOf !== null
+  ) {
+    answered.push(drawerState.value.serverAsOf)
+  }
+  answered.sort()
   const first = answered[0]
   return first === undefined ? null : formatTimeFr(first)
 })
 
 const readLine = computed(() => {
   if (readAt.value !== null) return `Chiffres du serveur, lus à ${readAt.value}`
-  return reads.some((read) => read.state.value === 'loading')
+  return reads.some((read) => read.state.value === 'loading') ||
+    (props.cashDrawer && drawerState.value.loading)
     ? 'Lecture des chiffres du serveur…'
     : 'Chiffres du serveur non lus'
 })
@@ -208,7 +257,9 @@ watch(sessionExpired, (expired) => {
 function refresh(): void {
   announcement.value = ''
   day.value = clinicToday().toString()
-  void Promise.all(reads.map((read) => read.reload())).then(() => {
+  const tasks: Promise<unknown>[] = reads.map((read) => read.reload())
+  if (props.cashDrawer) tasks.push(refreshCashDrawer({ force: true }))
+  void Promise.all(tasks).then(() => {
     announcement.value = readLine.value
   })
 }
@@ -229,7 +280,11 @@ function refresh(): void {
     </div>
     <p role="status" class="sr-only">{{ announcement }}</p>
 
-    <dl v-if="queueRead !== null || appointmentsRead !== null" class="stat-grid">
+    <dl
+      v-if="queueRead !== null || props.cashDrawer"
+      data-accueil-ligne="1"
+      class="stat-grid stat-grid-wide lg:grid-cols-4"
+    >
       <template v-if="queueRead !== null">
         <StatTile
           label="Patients en attente"
@@ -248,15 +303,34 @@ function refresh(): void {
           :hint="queueHint"
           icon="stethoscope"
         />
-        <StatTile
-          label="Visites terminées"
-          :value="queueFigures === null ? null : queueFigures.completed"
-          :unavailable-text="unavailableText(queueRead)"
-          :hint="queueHint"
-          icon="check-circle"
-          tone="success"
-        />
       </template>
+      <StatTile
+        v-if="props.cashDrawer"
+        label="Montant en caisse"
+        :value="drawerValue"
+        :unavailable-text="drawerUnavailableText"
+        :hint="drawerHint"
+        icon="cash"
+        :tone="drawerTone"
+        :to="{ name: 'caisse' }"
+        link-label="Aller à la caisse"
+      />
+      <StatTile
+        v-if="queueRead !== null"
+        label="Visites terminées"
+        :value="queueFigures === null ? null : queueFigures.completed"
+        :unavailable-text="unavailableText(queueRead)"
+        :hint="queueHint"
+        icon="check-circle"
+        tone="success"
+      />
+    </dl>
+
+    <dl
+      v-if="appointmentsRead !== null || cashRead !== null || lowStockAlertsRead !== null"
+      data-accueil-ligne="2"
+      class="stat-grid stat-grid-wide lg:grid-cols-3"
+    >
       <StatTile
         v-if="appointmentsRead !== null"
         label="Rendez-vous"
@@ -267,12 +341,6 @@ function refresh(): void {
         :to="{ name: 'agenda' }"
         link-label="Voir l’agenda"
       />
-    </dl>
-
-    <dl
-      v-if="cashRead !== null || (lowStockAlertsRead !== null && expiryAlertsRead !== null)"
-      class="stat-grid stat-grid-wide lg:grid-cols-3"
-    >
       <StatTile
         v-if="cashRead !== null"
         label="Encaissé net"
@@ -292,17 +360,6 @@ function refresh(): void {
         :hint="lowStockAlertCount === null ? undefined : 'Seuils centraux ouverts'"
         icon="alert"
         :tone="lowStockAlertCount !== null && lowStockAlertCount > 0 ? 'warning' : 'success'"
-        :to="{ name: 'stock-alerts' }"
-        link-label="Voir les alertes"
-      />
-      <StatTile
-        v-if="expiryAlertsRead !== null"
-        label="Alertes péremption"
-        :value="expiryAlertCount"
-        :unavailable-text="unavailableText(expiryAlertsRead)"
-        :hint="expiryAlertCount === null ? undefined : 'Lots expirés ou à surveiller'"
-        icon="clock"
-        :tone="expiryAlertCount !== null && expiryAlertCount > 0 ? 'danger' : 'success'"
         :to="{ name: 'stock-alerts' }"
         link-label="Voir les alertes"
       />

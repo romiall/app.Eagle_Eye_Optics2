@@ -181,7 +181,7 @@ export const TOPICS_NOTIONS_FINANCE: readonly HandbookTopic[] = [
         rows: [
           [
             'Un encaissement a été saisi à tort.',
-            'Une contre-écriture : « Contre-passer le paiement ».',
+            'Une contre-écriture : « Corriger le paiement ».',
             'Le paiement et son reçu restent ; le total encaissé baisse. Ce n’est pas une sortie d’argent. Motif obligatoire.',
           ],
           [
@@ -500,7 +500,7 @@ export const TOPICS_NOTIONS_FINANCE: readonly HandbookTopic[] = [
             '« Prix ou remise d’un brouillon de facture »',
             'Brouillon de facture : « Demander une autorisation »',
           ],
-          ['« Contre-écriture d’un paiement »', 'Facture émise : « Contre-passer le paiement »'],
+          ['« Contre-écriture d’un paiement »', 'Facture émise : « Corriger le paiement »'],
           ['« Avoir sur une facture émise »', 'Facture émise : « Émettre un avoir »'],
           ['« Remboursement d’un crédit »', 'Facture émise : « Rembourser »'],
           [

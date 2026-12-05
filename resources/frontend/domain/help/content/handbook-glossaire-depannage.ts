@@ -261,7 +261,7 @@ export const TOPICS_GLOSSAIRE_DEPANNAGE: readonly HandbookTopic[] = [
           {
             term: 'Contre-écriture',
             definition:
-              'La correction d’un encaissement saisi à tort : « Contre-passer le paiement ». Le paiement et son reçu restent tels quels, et le total encaissé baisse. Ce n’est pas une sortie d’argent. Un motif est obligatoire.',
+              'La correction d’un encaissement saisi à tort : « Corriger le paiement ». Le paiement et son reçu restent tels quels, et le total encaissé baisse. Ce n’est pas une sortie d’argent. Un motif est obligatoire.',
           },
           {
             term: 'Remise commerciale',
@@ -727,7 +727,7 @@ export const TOPICS_GLOSSAIRE_DEPANNAGE: readonly HandbookTopic[] = [
         items: [
           {
             q: 'Un encaissement a été saisi avec un mauvais montant.',
-            a: 'Aucun bouton ne supprime un paiement ni un reçu. La gérante corrige : sur la facture, « Corrections de la facture », puis « Contre-passer le paiement », avec un motif. Le reçu d’origine garde son numéro. Encaissez ensuite le bon montant. La caissière clique sur « Demander l’autorisation » : c’est la gérante qui exécute.',
+            a: 'Aucun bouton ne supprime un paiement ni un reçu. La gérante corrige : sur la facture, « Corriger un paiement ou rembourser », puis « Corriger le paiement », avec un motif. Le reçu d’origine garde son numéro. Encaissez ensuite le bon montant. La caissière clique sur « Demander l’autorisation » : c’est la gérante qui exécute.',
           },
           {
             q: 'Une facture émise contient une erreur. Peut-on la modifier ou l’annuler ?',

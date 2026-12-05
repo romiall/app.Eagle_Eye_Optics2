@@ -463,7 +463,7 @@ export const TOPICS_GUIDES_PROFILS: readonly HandbookTopic[] = [
         title: 'Vos gestes les plus fréquents',
         items: [
           'Décider : « Paramètres », « Autorisations », puis « Accorder » ou « Refuser » (motif obligatoire pour un refus) et « Confirmer et reprendre ». Un accord vaut pour une seule opération, une seule fois, avant son « Échéance ».',
-          'Corriger, sur la facture : « Contre-passer le paiement », « Émettre un avoir », « Rembourser » ou « Enregistrer un retour ». Sur une fiche en double : « Fusionner avec une autre fiche ».',
+          'Corriger, sur la facture : « Corriger le paiement », « Émettre un avoir », « Rembourser » ou « Enregistrer un retour ». Sur une fiche en double : « Fusionner avec une autre fiche ».',
           'Suivre les caisses : « Caisse », puis « Sessions de toutes les caisses ». « Clôturer cette session » ferme une session oubliée ; « Revoir l’écart » accepte ou conteste un écart.',
           'Tenir le personnel : « Paramètres », « Personnel », « Créer un compte », puis remettez le mot de passe initial en personne. Pour un départ, décochez « Compte actif » : un compte n’est jamais supprimé.',
         ],
