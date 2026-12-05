@@ -80,11 +80,10 @@ describe('routes et navigation des ventes', () => {
     expect(router.resolve('/ventes/factures/abc').name).toBe('introuvable')
   })
 
-  it('« Vente » et « Ventes et caisse » apparaissent pour la caisse quand le module est ouvert, jamais sinon', () => {
+  it('« Ventes » et « Caisse » apparaissent pour la caisse quand le module est ouvert, jamais sinon', () => {
     expect(visibleModules(CASHIER, ['sales'], APP_MODULES).map((entry) => entry.id)).toEqual([
-      'sale',
       'sales',
-      'expenses',
+      'cash',
     ])
     expect(visibleModules(CASHIER, ['patients'], APP_MODULES).map((entry) => entry.id)).toEqual([
       'patients',

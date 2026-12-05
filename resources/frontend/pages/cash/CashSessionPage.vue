@@ -20,11 +20,13 @@ import {
   getCurrentCashSession,
   listCashRegisters,
 } from '@/app/services/billing'
+import { refreshCashDrawer } from '@/app/services/cashDrawerState'
 import type { MutationOutcome } from '@/app/services/mutations'
 import type { ReadOutcome } from '@/app/services/reads'
 import { useMutation } from '@/app/services/useMutation'
 import { canOnScreen, revalidateSession } from '@/app/session'
 import { useUnsavedChangesGuard } from '@/app/unsavedChanges'
+import MoneyWorkspaceLayout from '@/components/cash/MoneyWorkspaceLayout.vue'
 import ConfirmDialog from '@/components/feedback/ConfirmDialog.vue'
 import ErrorSummary, { type FieldErrorItem } from '@/components/feedback/ErrorSummary.vue'
 import FreshnessNote from '@/components/feedback/FreshnessNote.vue'
@@ -193,6 +195,7 @@ async function afterOpen(result: MutationOutcome): Promise<void> {
       closed.value = null
       openingAmount.value = null
       await read.reload()
+      void refreshCashDrawer({ force: true })
       return
     case 'refused':
     case 'conflict':
@@ -336,6 +339,7 @@ async function afterClose(result: MutationOutcome): Promise<void> {
       reason.value = ''
       expectedChanged.value = null
       await read.reload()
+      void refreshCashDrawer({ force: true })
       return
     }
     case 'conflict': {
@@ -410,367 +414,376 @@ async function retryClose(): Promise<void> {
 </script>
 
 <template>
-  <section aria-labelledby="titre-caisse" class="page-stack max-w-3xl">
-    <PageHeader
-      title-id="titre-caisse"
-      title="Caisse"
-      icon="cash"
-      :back="{ to: { name: 'ventes' }, label: 'Ventes et caisse' }"
-    />
+  <MoneyWorkspaceLayout>
+    <section aria-labelledby="titre-caisse" class="page-stack max-w-3xl">
+      <PageHeader
+        title-id="titre-caisse"
+        title="Caisse"
+        subtitle="Entrées, sorties, espèces attendues dans le tiroir et clôture quotidienne."
+        icon="cash"
+      />
 
-    <SalesReadMessage
-      v-if="read.state.value !== 'ready'"
-      :state="read.state.value"
-      subject="la caisse"
-      :error="read.error.value"
-      not-found-title="Caisse indisponible"
-      @retry="read.reload()"
-    />
+      <SalesReadMessage
+        v-if="read.state.value !== 'ready'"
+        :state="read.state.value"
+        subject="la caisse"
+        :error="read.error.value"
+        not-found-title="Caisse indisponible"
+        @retry="read.reload()"
+      />
 
-    <StateMessage v-if="openNotice" state="conflict" title="Une session était déjà ouverte">
-      {{ openNotice }} La session ouverte est affichée ci-dessous.
-    </StateMessage>
-
-    <StateMessage v-if="closed" state="success" title="Session de caisse clôturée">
-      <dl class="mt-2 grid gap-x-6 gap-y-2 sm:grid-cols-2">
-        <div>
-          <dt class="text-sm text-muted">Clôturée le</dt>
-          <dd>{{ closed.closed_at === null ? '—' : formatInstantFr(closed.closed_at) }}</dd>
-        </div>
-        <div>
-          <dt class="text-sm text-muted">Espèces attendues</dt>
-          <dd class="tabular-nums">{{ formatMoney(closed.expected_amount ?? 0) }}</dd>
-        </div>
-        <div>
-          <dt class="text-sm text-muted">Montant compté</dt>
-          <dd class="tabular-nums">{{ formatMoney(closed.counted_amount ?? 0) }}</dd>
-        </div>
-        <div>
-          <dt class="text-sm text-muted">Écart</dt>
-          <dd class="tabular-nums">
-            {{ signed(closed.variance ?? 0) }} — {{ varianceDescription(closed.variance ?? 0) }}
-          </dd>
-        </div>
-        <div v-if="closed.variance_reason" class="sm:col-span-2">
-          <dt class="text-sm text-muted">Motif de l’écart</dt>
-          <dd class="break-words whitespace-pre-line">{{ closed.variance_reason }}</dd>
-        </div>
-      </dl>
-      <p class="mt-2">La session clôturée est figée : elle ne se modifie plus.</p>
-      <template #action>
-        <SessionReportButton :session-id="closed.id" label="Relevé de clôture (PDF)" />
-      </template>
-    </StateMessage>
-
-    <template v-if="ready && session === null">
-      <StateMessage state="empty" title="Aucune session de caisse ouverte">
-        Ce compte n’a pas de session de caisse ouverte : un encaissement en espèces est impossible
-        tant que la caisse n’est pas ouverte. Les autres modes (mobile money, virement, chèque) ne
-        dépendent pas de la caisse.
+      <StateMessage v-if="openNotice" state="conflict" title="Une session était déjà ouverte">
+        {{ openNotice }} La session ouverte est affichée ci-dessous.
       </StateMessage>
 
-      <StateMessage
-        v-if="registers.length === 0"
-        state="error"
-        title="Aucune caisse active dans ce cabinet"
-      >
-        La caisse principale n’a pas encore été créée : demandez à l’administrateur système de
-        finaliser l’initialisation des ventes avant toute ouverture.
+      <StateMessage v-if="closed" state="success" title="Session de caisse clôturée">
+        <dl class="mt-2 grid gap-x-6 gap-y-2 sm:grid-cols-2">
+          <div>
+            <dt class="text-sm text-muted">Clôturée le</dt>
+            <dd>{{ closed.closed_at === null ? '—' : formatInstantFr(closed.closed_at) }}</dd>
+          </div>
+          <div>
+            <dt class="text-sm text-muted">Espèces attendues</dt>
+            <dd class="tabular-nums">{{ formatMoney(closed.expected_amount ?? 0) }}</dd>
+          </div>
+          <div>
+            <dt class="text-sm text-muted">Montant compté</dt>
+            <dd class="tabular-nums">{{ formatMoney(closed.counted_amount ?? 0) }}</dd>
+          </div>
+          <div>
+            <dt class="text-sm text-muted">Écart</dt>
+            <dd class="tabular-nums">
+              {{ signed(closed.variance ?? 0) }} — {{ varianceDescription(closed.variance ?? 0) }}
+            </dd>
+          </div>
+          <div v-if="closed.variance_reason" class="sm:col-span-2">
+            <dt class="text-sm text-muted">Motif de l’écart</dt>
+            <dd class="break-words whitespace-pre-line">{{ closed.variance_reason }}</dd>
+          </div>
+        </dl>
+        <p class="mt-2">La session clôturée est figée : elle ne se modifie plus.</p>
+        <template #action>
+          <SessionReportButton :session-id="closed.id" label="Relevé de clôture (PDF)" />
+        </template>
       </StateMessage>
 
-      <form
-        v-else
-        novalidate
-        aria-labelledby="titre-ouverture"
-        class="card space-y-4 p-4 sm:p-5"
-        @submit.prevent="openSession"
-      >
-        <h2 id="titre-ouverture" class="text-lg font-semibold">Ouvrir la caisse</h2>
-        <ErrorSummary ref="openSummary" :errors="openErrors" />
-        <StateMessage v-if="openFailure" :state="openFailure.state" :title="openFailure.title">
-          {{ openMutation.failureMessage.value }}
-          <template v-if="openFailure.retry" #action>
-            <AppButton variant="secondary" :pending="opening" @click="retryOpen"
-              >Réessayer l’ouverture</AppButton
-            >
-          </template>
+      <template v-if="ready && session === null">
+        <StateMessage state="empty" title="Aucune session de caisse ouverte">
+          Ce compte n’a pas de session de caisse ouverte : un encaissement en espèces est impossible
+          tant que la caisse n’est pas ouverte. Les autres modes (mobile money, virement, chèque) ne
+          dépendent pas de la caisse.
         </StateMessage>
-        <SelectField
-          v-if="registers.length > 1"
-          v-model="registerId"
-          label="Caisse"
-          :options="registerOptions"
-          :control-id="FIELD_IDS.register"
-          :error="fieldError(openErrors, FIELD_IDS.register)"
-          required
-        />
-        <p v-else :id="FIELD_IDS.register" tabindex="-1" class="text-base">
-          Caisse : <strong>{{ registers[0]?.name }}</strong>
-        </p>
-        <MoneyField
-          ref="openingField"
-          v-model="openingAmount"
-          label="Fond de caisse"
-          field="opening_amount"
-          hint="Espèces présentes dans le tiroir à l’ouverture, en FCFA (0 si le tiroir est vide)."
-          :control-id="FIELD_IDS.opening"
-          :error="fieldError(openErrors, FIELD_IDS.opening)"
-          required
-        />
-        <div class="flex flex-wrap items-center gap-3">
-          <AppButton type="submit" :pending="opening" pending-label="Ouverture en cours…"
-            >Ouvrir la caisse</AppButton
-          >
-          <SaveStatus
-            :state="
-              openMutation.saveState.value === 'synced'
-                ? 'saved-server'
-                : openMutation.saveState.value
-            "
-            :at="openMutation.recordedAt.value"
-            :time-zone="timeZone"
-          />
-        </div>
-      </form>
-    </template>
 
-    <template v-if="session">
-      <section aria-labelledby="titre-session" class="space-y-4">
-        <div class="flex flex-wrap items-baseline justify-between gap-2">
-          <h2 id="titre-session" class="text-lg font-semibold">
-            Session ouverte : {{ registerName }}
-          </h2>
-          <p class="text-sm text-muted">
-            Ouverte le {{ formatInstantFr(session.opened_at) }} · Fond de caisse :
-            <strong class="tabular-nums text-ink">{{ formatMoney(session.opening_amount) }}</strong>
-          </p>
-        </div>
+        <StateMessage
+          v-if="registers.length === 0"
+          state="error"
+          title="Aucune caisse active dans ce cabinet"
+        >
+          La caisse principale n’a pas encore été créée : demandez à l’administrateur système de
+          finaliser l’initialisation des ventes avant toute ouverture.
+        </StateMessage>
 
-        <div class="grid gap-4 sm:grid-cols-2">
-          <div class="space-y-3 rounded-xl border border-line bg-surface p-4 shadow-card">
-            <div
-              class="flex flex-wrap items-baseline justify-between gap-2 border-b border-line pb-2"
-            >
-              <h3 class="text-base font-semibold text-ink">Entrées</h3>
-              <strong
-                class="text-xl font-bold tabular-nums text-accent"
-                data-montant="entrees-especes"
-                >+
-                {{
-                  formatMoney(summary ? summary.cashEntriesTotal : session.collected_cash)
-                }}</strong
+        <form
+          v-else
+          novalidate
+          aria-labelledby="titre-ouverture"
+          class="card space-y-4 p-4 sm:p-5"
+          @submit.prevent="openSession"
+        >
+          <h2 id="titre-ouverture" class="text-lg font-semibold">Ouvrir la caisse</h2>
+          <ErrorSummary ref="openSummary" :errors="openErrors" />
+          <StateMessage v-if="openFailure" :state="openFailure.state" :title="openFailure.title">
+            {{ openMutation.failureMessage.value }}
+            <template v-if="openFailure.retry" #action>
+              <AppButton variant="secondary" :pending="opening" @click="retryOpen"
+                >Réessayer l’ouverture</AppButton
               >
-            </div>
-            <dl class="space-y-2 text-sm">
-              <div class="flex flex-wrap justify-between gap-2">
-                <dt class="text-muted">Ventes encaissées en espèces</dt>
-                <dd class="font-medium tabular-nums">
-                  {{ formatMoney(summary ? summary.salesCashNet : session.collected_cash) }}
-                </dd>
-              </div>
-              <div class="flex flex-wrap justify-between gap-2">
-                <dt class="text-muted">Entrées d’espèces hors vente (avec motif)</dt>
-                <dd class="font-medium tabular-nums">
-                  {{ formatMoney(summary ? summary.nonSaleCashIn : 0) }}
-                </dd>
-              </div>
-            </dl>
-            <div
-              v-if="sessionReport && sessionReport.other_methods.length > 0"
-              class="space-y-1 border-t border-line pt-2 text-sm"
+            </template>
+          </StateMessage>
+          <SelectField
+            v-if="registers.length > 1"
+            v-model="registerId"
+            label="Caisse"
+            :options="registerOptions"
+            :control-id="FIELD_IDS.register"
+            :error="fieldError(openErrors, FIELD_IDS.register)"
+            required
+          />
+          <p v-else :id="FIELD_IDS.register" tabindex="-1" class="text-base">
+            Caisse : <strong>{{ registers[0]?.name }}</strong>
+          </p>
+          <MoneyField
+            ref="openingField"
+            v-model="openingAmount"
+            label="Fond de caisse"
+            field="opening_amount"
+            hint="Espèces présentes dans le tiroir à l’ouverture, en FCFA (0 si le tiroir est vide)."
+            :control-id="FIELD_IDS.opening"
+            :error="fieldError(openErrors, FIELD_IDS.opening)"
+            required
+          />
+          <div class="flex flex-wrap items-center gap-3">
+            <AppButton type="submit" :pending="opening" pending-label="Ouverture en cours…"
+              >Ouvrir la caisse</AppButton
             >
-              <p class="font-medium text-ink">Ventes encaissées hors tiroir (autres modes)</p>
-              <dl class="space-y-1">
+            <SaveStatus
+              :state="
+                openMutation.saveState.value === 'synced'
+                  ? 'saved-server'
+                  : openMutation.saveState.value
+              "
+              :at="openMutation.recordedAt.value"
+              :time-zone="timeZone"
+            />
+          </div>
+        </form>
+      </template>
+
+      <template v-if="session">
+        <section aria-labelledby="titre-session" class="space-y-4">
+          <div class="flex flex-wrap items-baseline justify-between gap-2">
+            <h2 id="titre-session" class="text-lg font-semibold">
+              Session ouverte : {{ registerName }}
+            </h2>
+            <p class="text-sm text-muted">
+              Ouverte le {{ formatInstantFr(session.opened_at) }} · Fond de caisse :
+              <strong class="tabular-nums text-ink">{{
+                formatMoney(session.opening_amount)
+              }}</strong>
+            </p>
+          </div>
+
+          <div class="grid gap-4 sm:grid-cols-2">
+            <div class="space-y-3 rounded-xl border border-line bg-surface p-4 shadow-card">
+              <div
+                class="flex flex-wrap items-baseline justify-between gap-2 border-b border-line pb-2"
+              >
+                <h3 class="text-base font-semibold text-ink">Entrées</h3>
+                <strong
+                  class="text-xl font-bold tabular-nums text-accent"
+                  data-montant="entrees-especes"
+                  >+
+                  {{
+                    formatMoney(summary ? summary.cashEntriesTotal : session.collected_cash)
+                  }}</strong
+                >
+              </div>
+              <dl class="space-y-2 text-sm">
+                <div class="flex flex-wrap justify-between gap-2">
+                  <dt class="text-muted">Ventes encaissées en espèces</dt>
+                  <dd class="font-medium tabular-nums">
+                    {{ formatMoney(summary ? summary.salesCashNet : session.collected_cash) }}
+                  </dd>
+                </div>
+                <div class="flex flex-wrap justify-between gap-2">
+                  <dt class="text-muted">Entrées d’espèces hors vente (avec motif)</dt>
+                  <dd class="font-medium tabular-nums">
+                    {{ formatMoney(summary ? summary.nonSaleCashIn : 0) }}
+                  </dd>
+                </div>
+              </dl>
+              <div
+                v-if="sessionReport && sessionReport.other_methods.length > 0"
+                class="space-y-1 border-t border-line pt-2 text-sm"
+              >
+                <p class="font-medium text-ink">Ventes encaissées hors tiroir (autres modes)</p>
+                <dl class="space-y-1">
+                  <div
+                    v-for="other in sessionReport.other_methods"
+                    :key="other.method"
+                    class="flex flex-wrap justify-between gap-2"
+                  >
+                    <dt class="text-muted">
+                      {{ paymentMethodLabel(other.method) }} ({{ other.count }})
+                    </dt>
+                    <dd class="font-medium tabular-nums">{{ formatMoney(other.amount) }}</dd>
+                  </div>
+                </dl>
+              </div>
+            </div>
+
+            <div class="space-y-3 rounded-xl border border-line bg-surface p-4 shadow-card">
+              <div
+                class="flex flex-wrap items-baseline justify-between gap-2 border-b border-line pb-2"
+              >
+                <h3 class="text-base font-semibold text-ink">Sorties</h3>
+                <strong
+                  class="text-xl font-bold tabular-nums text-danger"
+                  data-montant="sorties-especes"
+                  >−
+                  {{
+                    formatMoney(summary ? summary.cashExitsTotal : session.refunded_cash)
+                  }}</strong
+                >
+              </div>
+              <dl class="space-y-2 text-sm">
+                <div class="flex flex-wrap justify-between gap-2">
+                  <dt class="text-muted">Dépenses au tiroir</dt>
+                  <dd class="font-medium tabular-nums">
+                    {{ formatMoney(summary ? summary.expensesCash : 0) }}
+                  </dd>
+                </div>
+                <div class="flex flex-wrap justify-between gap-2">
+                  <dt class="text-muted">Sorties d’espèces hors vente</dt>
+                  <dd class="font-medium tabular-nums">
+                    {{ formatMoney(summary ? summary.withdrawalsCash : 0) }}
+                  </dd>
+                </div>
                 <div
-                  v-for="other in sessionReport.other_methods"
-                  :key="other.method"
+                  v-if="summary && summary.openingCorrectionsOut > 0"
                   class="flex flex-wrap justify-between gap-2"
                 >
-                  <dt class="text-muted">
-                    {{ paymentMethodLabel(other.method) }} ({{ other.count }})
-                  </dt>
-                  <dd class="font-medium tabular-nums">{{ formatMoney(other.amount) }}</dd>
+                  <dt class="text-muted">Correction d’ouverture (retrait)</dt>
+                  <dd class="font-medium tabular-nums">
+                    {{ formatMoney(summary.openingCorrectionsOut) }}
+                  </dd>
+                </div>
+                <div class="flex flex-wrap justify-between gap-2">
+                  <dt class="text-muted">Remboursements en espèces</dt>
+                  <dd class="font-medium tabular-nums">
+                    {{ formatMoney(summary ? summary.cashRefunded : session.refunded_cash) }}
+                  </dd>
                 </div>
               </dl>
             </div>
           </div>
 
-          <div class="space-y-3 rounded-xl border border-line bg-surface p-4 shadow-card">
-            <div
-              class="flex flex-wrap items-baseline justify-between gap-2 border-b border-line pb-2"
-            >
-              <h3 class="text-base font-semibold text-ink">Sorties</h3>
-              <strong
-                class="text-xl font-bold tabular-nums text-danger"
-                data-montant="sorties-especes"
-                >−
-                {{ formatMoney(summary ? summary.cashExitsTotal : session.refunded_cash) }}</strong
-              >
+          <div class="rounded-xl border border-line bg-surface p-4 shadow-card">
+            <div class="flex flex-wrap items-baseline justify-between gap-2">
+              <span class="text-base font-semibold">Espèces attendues dans le tiroir</span>
+              <strong class="text-2xl font-bold tabular-nums" data-montant="attendu">
+                {{ formatMoney(session.theoretical_cash) }}
+              </strong>
             </div>
-            <dl class="space-y-2 text-sm">
-              <div class="flex flex-wrap justify-between gap-2">
-                <dt class="text-muted">Dépenses au tiroir</dt>
-                <dd class="font-medium tabular-nums">
-                  {{ formatMoney(summary ? summary.expensesCash : 0) }}
-                </dd>
-              </div>
-              <div class="flex flex-wrap justify-between gap-2">
-                <dt class="text-muted">Sorties d’espèces hors vente</dt>
-                <dd class="font-medium tabular-nums">
-                  {{ formatMoney(summary ? summary.withdrawalsCash : 0) }}
-                </dd>
-              </div>
-              <div
-                v-if="summary && summary.openingCorrectionsOut > 0"
-                class="flex flex-wrap justify-between gap-2"
+            <p class="mt-1 text-sm text-muted">
+              Calcul du serveur : fond de caisse ({{ formatMoney(session.opening_amount) }}) +
+              entrées espèces − sorties espèces. Mobile Money, virements et chèques ne sont pas dans
+              le tiroir.
+            </p>
+          </div>
+
+          <div class="flex flex-wrap gap-3">
+            <LinkButton v-if="canSell" :to="{ name: 'facture-nouvelle' }" variant="primary"
+              >Enregistrer une nouvelle vente</LinkButton
+            >
+            <LinkButton :to="{ name: 'factures' }" variant="secondary"
+              >Aller aux factures</LinkButton
+            >
+            <LinkButton :to="{ name: 'caisse-du-jour' }" variant="secondary"
+              >Caisse du jour</LinkButton
+            >
+            <LinkButton v-if="isManager" :to="{ name: 'categories-depenses' }" variant="ghost"
+              >Catégories de dépenses</LinkButton
+            >
+          </div>
+          <SessionReportButton :session-id="session.id" label="Relevé provisoire (PDF)" />
+        </section>
+
+        <Expenses
+          :session-id="session.id"
+          :open="true"
+          :available="adjustedAvailable"
+          @changed="
+            () => {
+              journalVersion += 1
+              void read.reload()
+              void refreshLocalDelta()
+              void refreshCashDrawer({ force: true })
+            }
+          "
+        />
+
+        <CashSessionJournal :session-id="session.id" :refresh-key="journalVersion" />
+
+        <StateMessage
+          v-if="expectedChanged"
+          state="conflict"
+          title="Les espèces attendues ont changé depuis l’affichage"
+        >
+          Attendu affiché : {{ formatMoney(expectedChanged.before) }} ; attendu recalculé par le
+          serveur : {{ formatMoney(expectedChanged.after) }}. Un encaissement en espèces est
+          probablement survenu. Votre compté est conservé : recomptez le tiroir, corrigez si besoin,
+          puis clôturez de nouveau.
+        </StateMessage>
+
+        <form
+          novalidate
+          aria-labelledby="titre-cloture"
+          class="card space-y-4 p-4 sm:p-5"
+          @submit.prevent="requestClose"
+        >
+          <h2 id="titre-cloture" class="text-lg font-semibold">Clôturer la caisse</h2>
+          <ErrorSummary ref="closeSummary" :errors="closeErrors" />
+          <StateMessage v-if="closeFailure" :state="closeFailure.state" :title="closeFailure.title">
+            {{ closeMutation.failureMessage.value }}
+            <template v-if="closeFailure.retry" #action>
+              <AppButton variant="secondary" :pending="closing" @click="retryClose"
+                >Réessayer la clôture</AppButton
               >
-                <dt class="text-muted">Correction d’ouverture (retrait)</dt>
-                <dd class="font-medium tabular-nums">
-                  {{ formatMoney(summary.openingCorrectionsOut) }}
-                </dd>
-              </div>
-              <div class="flex flex-wrap justify-between gap-2">
-                <dt class="text-muted">Remboursements en espèces</dt>
-                <dd class="font-medium tabular-nums">
-                  {{ formatMoney(summary ? summary.cashRefunded : session.refunded_cash) }}
-                </dd>
-              </div>
-            </dl>
+            </template>
+          </StateMessage>
+          <div class="space-y-2">
+            <MoneyField
+              ref="countedField"
+              v-model="counted"
+              label="Montant compté dans le tiroir"
+              field="counted_amount"
+              :control-id="FIELD_IDS.counted"
+              :error="fieldError(closeErrors, FIELD_IDS.counted)"
+              required
+            />
+            <AppButton variant="ghost" :disabled="closing" @click="fillExpectedCounted"
+              >Compté = Attendu ({{ formatMoney(expected) }})</AppButton
+            >
           </div>
-        </div>
-
-        <div class="rounded-xl border border-line bg-surface p-4 shadow-card">
-          <div class="flex flex-wrap items-baseline justify-between gap-2">
-            <span class="text-base font-semibold">Espèces attendues dans le tiroir</span>
-            <strong class="text-2xl font-bold tabular-nums" data-montant="attendu">
-              {{ formatMoney(session.theoretical_cash) }}
-            </strong>
-          </div>
-          <p class="mt-1 text-sm text-muted">
-            Calcul du serveur : fond de caisse ({{ formatMoney(session.opening_amount) }}) + entrées
-            espèces − sorties espèces. Mobile Money, virements et chèques ne sont pas dans le
-            tiroir.
+          <p v-if="variance !== null" role="status" aria-live="polite" class="text-base">
+            Écart : <strong class="tabular-nums">{{ signed(variance) }}</strong> —
+            {{ varianceDescription(variance) }}
           </p>
-        </div>
+          <TextAreaField
+            v-model="reason"
+            label="Motif de l’écart"
+            hint="Obligatoire si le compté diffère de l’attendu."
+            :maxlength="VARIANCE_REASON_MAX_LENGTH"
+            :control-id="FIELD_IDS.reason"
+            :error="fieldError(closeErrors, FIELD_IDS.reason)"
+            :required="variance !== null && variance !== 0"
+          />
+          <AppButton type="submit" :pending="closing" pending-label="Clôture en cours…"
+            >Clôturer la caisse</AppButton
+          >
+        </form>
+      </template>
 
-        <div class="flex flex-wrap gap-3">
-          <LinkButton v-if="canSell" :to="{ name: 'facture-nouvelle' }" variant="primary"
-            >Enregistrer une nouvelle vente</LinkButton
-          >
-          <LinkButton :to="{ name: 'factures' }" variant="secondary">Aller aux factures</LinkButton>
-          <LinkButton :to="{ name: 'caisse-du-jour' }" variant="secondary"
-            >Caisse du jour</LinkButton
-          >
-          <LinkButton v-if="isManager" :to="{ name: 'categories-depenses' }" variant="ghost"
-            >Catégories de dépenses</LinkButton
-          >
-        </div>
-        <SessionReportButton :session-id="session.id" label="Relevé provisoire (PDF)" />
-      </section>
+      <CashSessionsManager v-if="isManager" />
 
-      <Expenses
-        :session-id="session.id"
-        :open="true"
-        :available="adjustedAvailable"
-        @changed="
-          () => {
-            journalVersion += 1
-            void read.reload()
-            void refreshLocalDelta()
-          }
-        "
+      <FreshnessNote
+        v-if="read.freshness.value && ready"
+        :freshness="read.freshness.value"
+        :time-zone="timeZone"
       />
 
-      <CashSessionJournal :session-id="session.id" :refresh-key="journalVersion" />
-
-      <StateMessage
-        v-if="expectedChanged"
-        state="conflict"
-        title="Les espèces attendues ont changé depuis l’affichage"
+      <ConfirmDialog
+        :open="confirmingClose"
+        title="Clôturer la session de caisse ?"
+        confirm-label="Clôturer la caisse"
+        pending-label="Clôture en cours…"
+        :pending="closing"
+        tone="danger"
+        @confirm="confirmClose"
+        @cancel="confirmingClose = false"
       >
-        Attendu affiché : {{ formatMoney(expectedChanged.before) }} ; attendu recalculé par le
-        serveur : {{ formatMoney(expectedChanged.after) }}. Un encaissement en espèces est
-        probablement survenu. Votre compté est conservé : recomptez le tiroir, corrigez si besoin,
-        puis clôturez de nouveau.
-      </StateMessage>
-
-      <form
-        novalidate
-        aria-labelledby="titre-cloture"
-        class="card space-y-4 p-4 sm:p-5"
-        @submit.prevent="requestClose"
-      >
-        <h2 id="titre-cloture" class="text-lg font-semibold">Clôturer la caisse</h2>
-        <ErrorSummary ref="closeSummary" :errors="closeErrors" />
-        <StateMessage v-if="closeFailure" :state="closeFailure.state" :title="closeFailure.title">
-          {{ closeMutation.failureMessage.value }}
-          <template v-if="closeFailure.retry" #action>
-            <AppButton variant="secondary" :pending="closing" @click="retryClose"
-              >Réessayer la clôture</AppButton
-            >
-          </template>
-        </StateMessage>
-        <div class="space-y-2">
-          <MoneyField
-            ref="countedField"
-            v-model="counted"
-            label="Montant compté dans le tiroir"
-            field="counted_amount"
-            :control-id="FIELD_IDS.counted"
-            :error="fieldError(closeErrors, FIELD_IDS.counted)"
-            required
-          />
-          <AppButton variant="ghost" :disabled="closing" @click="fillExpectedCounted"
-            >Compté = Attendu ({{ formatMoney(expected) }})</AppButton
-          >
-        </div>
-        <p v-if="variance !== null" role="status" aria-live="polite" class="text-base">
-          Écart : <strong class="tabular-nums">{{ signed(variance) }}</strong> —
-          {{ varianceDescription(variance) }}
+        <p>
+          Compté : <strong>{{ formatMoney(counted ?? 0) }}</strong> ; attendu :
+          <strong>{{ formatMoney(expected) }}</strong> ; écart :
+          <strong>{{ signed(variance ?? 0) }}</strong
+          >.
         </p>
-        <TextAreaField
-          v-model="reason"
-          label="Motif de l’écart"
-          hint="Obligatoire si le compté diffère de l’attendu."
-          :maxlength="VARIANCE_REASON_MAX_LENGTH"
-          :control-id="FIELD_IDS.reason"
-          :error="fieldError(closeErrors, FIELD_IDS.reason)"
-          :required="variance !== null && variance !== 0"
-        />
-        <AppButton type="submit" :pending="closing" pending-label="Clôture en cours…"
-          >Clôturer la caisse</AppButton
-        >
-      </form>
-    </template>
-
-    <CashSessionsManager v-if="isManager" />
-
-    <FreshnessNote
-      v-if="read.freshness.value && ready"
-      :freshness="read.freshness.value"
-      :time-zone="timeZone"
-    />
-
-    <ConfirmDialog
-      :open="confirmingClose"
-      title="Clôturer la session de caisse ?"
-      confirm-label="Clôturer la caisse"
-      pending-label="Clôture en cours…"
-      :pending="closing"
-      tone="danger"
-      @confirm="confirmClose"
-      @cancel="confirmingClose = false"
-    >
-      <p>
-        Compté : <strong>{{ formatMoney(counted ?? 0) }}</strong> ; attendu :
-        <strong>{{ formatMoney(expected) }}</strong> ; écart :
-        <strong>{{ signed(variance ?? 0) }}</strong
-        >.
-      </p>
-      <p class="mt-2">
-        La session clôturée ne pourra plus être modifiée et aucun encaissement en espèces n’y sera
-        plus admis.
-      </p>
-    </ConfirmDialog>
-  </section>
+        <p class="mt-2">
+          La session clôturée ne pourra plus être modifiée et aucun encaissement en espèces n’y sera
+          plus admis.
+        </p>
+      </ConfirmDialog>
+    </section>
+  </MoneyWorkspaceLayout>
 </template>

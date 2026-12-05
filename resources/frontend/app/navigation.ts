@@ -29,9 +29,9 @@ export function moduleOf(entry: NavigationEntry): string {
   return entry.module ?? entry.id
 }
 
-/** Module de la navigation principale, dans l'ordre du fichier 04. */
+/** Module de la navigation principale : priorités métier du cabinet en tête. */
 export interface AppModule extends NavigationEntry {
-  /** Raccourci de la barre du téléphone (Aujourd’hui, Patients, Agenda, Vente ; le reste sous « Plus »). */
+  /** Raccourci de la barre du téléphone (Aujourd’hui, Patients, Ventes, Caisse ; le reste sous « Plus »). */
   mobileShortcut: boolean
 }
 
@@ -69,44 +69,25 @@ export const APP_MODULES: readonly AppModule[] = [
     mobileShortcut: false,
   },
   {
-    id: 'agenda',
-    label: 'Agenda',
-    path: '/agenda',
-    permissions: ['agenda.read'],
-    // Agenda interne (S01, en ligne) : vues jour et semaine, prise de rendez-vous, patients à rappeler (S02).
-    deliveredBy: 'S01',
-    delivered: true,
-    mobileShortcut: true,
-  },
-  {
-    id: 'sale',
-    label: 'Vente',
-    path: '/ventes/factures/nouvelle',
-    module: 'sales',
-    permissions: ['invoice.create', 'exam_fee.collect', 'payment.collect'],
-    deliveredBy: 'B02',
-    delivered: true,
-    mobileShortcut: true,
-  },
-  {
     id: 'sales',
-    label: 'Ventes et caisse',
-    path: '/ventes',
-    permissions: ['invoice.read', 'payment.collect', 'cash.own_session', 'exam_fee.collect'],
-    // Caisse, brouillon, émission, encaissement, catalogue (B01 à B05), en ligne ; le stock (I01) reste à livrer.
+    label: 'Ventes',
+    path: '/ventes/factures',
+    permissions: ['invoice.read', 'invoice.create', 'exam_fee.collect', 'payment.collect'],
+    // Liste des ventes récentes + création directe d'une nouvelle vente (B02 à B04).
     deliveredBy: 'B02',
     delivered: true,
-    mobileShortcut: false,
+    mobileShortcut: true,
   },
   {
-    id: 'expenses',
-    label: 'Dépenses',
-    path: '/ventes/depenses',
+    id: 'cash',
+    label: 'Caisse',
+    path: '/ventes/caisse',
     module: 'sales',
     permissions: ['cash.own_session', 'cash.manage'],
-    deliveredBy: 'L1D05',
+    // Caisse unifiée : ouverture, entrées/sorties (approvisionnements, dépenses, dépôt fin de journée) et clôture.
+    deliveredBy: 'B05',
     delivered: true,
-    mobileShortcut: false,
+    mobileShortcut: true,
   },
   {
     id: 'stock',
@@ -114,6 +95,16 @@ export const APP_MODULES: readonly AppModule[] = [
     path: '/stock',
     permissions: ['stock.read'],
     deliveredBy: 'L1D01',
+    delivered: true,
+    mobileShortcut: false,
+  },
+  {
+    id: 'agenda',
+    label: 'Agenda',
+    path: '/agenda',
+    permissions: ['agenda.read'],
+    // Agenda interne (S01, en ligne) : vues jour et semaine, prise de rendez-vous, patients à rappeler (S02).
+    deliveredBy: 'S01',
     delivered: true,
     mobileShortcut: false,
   },
@@ -187,6 +178,24 @@ export const HOME_ACTIONS: readonly HomeAction[] = [
     deliveredBy: 'C01',
     delivered: true,
     module: 'consultations',
+  },
+  {
+    id: 'new-sale',
+    label: 'Nouvelle vente',
+    path: '/ventes/factures/nouvelle',
+    permissions: ['invoice.create', 'exam_fee.collect', 'payment.collect'],
+    deliveredBy: 'B02',
+    delivered: true,
+    module: 'sales',
+  },
+  {
+    id: 'cash-desk',
+    label: 'Caisse (Entrées / Sorties)',
+    path: '/ventes/caisse',
+    permissions: ['cash.own_session', 'cash.manage'],
+    deliveredBy: 'B05',
+    delivered: true,
+    module: 'sales',
   },
   {
     id: 'search',
@@ -342,27 +351,17 @@ export const WORK_SHORTCUTS: readonly WorkShortcut[] = [
   },
   {
     id: 'cash-session',
-    label: 'Caisse',
+    label: 'Caisse (Entrées / Sorties)',
     path: '/ventes/caisse',
-    permissions: ['cash.own_session'],
+    permissions: ['cash.own_session', 'cash.manage'],
     deliveredBy: 'B05',
     delivered: true,
     module: 'sales',
     group: 'cash',
   },
   {
-    id: 'expenses',
-    label: 'Dépenses',
-    path: '/ventes/depenses',
-    permissions: ['cash.own_session', 'cash.manage'],
-    deliveredBy: 'L1D05',
-    delivered: true,
-    module: 'sales',
-    group: 'cash',
-  },
-  {
     id: 'new-invoice',
-    label: 'Nouvelle facture',
+    label: 'Nouvelle vente',
     path: '/ventes/factures/nouvelle',
     permissions: ['invoice.create', 'exam_fee.collect'],
     deliveredBy: 'B02',
@@ -372,7 +371,7 @@ export const WORK_SHORTCUTS: readonly WorkShortcut[] = [
   },
   {
     id: 'invoices',
-    label: 'Factures',
+    label: 'Liste des ventes',
     path: '/ventes/factures',
     permissions: ['invoice.read'],
     deliveredBy: 'B02',

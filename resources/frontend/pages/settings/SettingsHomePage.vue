@@ -80,6 +80,41 @@ const cards = computed<Card[]>(() => {
       to: { name: 'parametres-exports' },
     })
   }
+  if (canOnScreen('catalog.manage') && moduleOpenOnScreen('sales') && router.hasRoute('taxes')) {
+    list.push({
+      id: 'taxes',
+      title: 'Règles fiscales',
+      text: 'Taux de taxe saisis et validés par la gérante pour la facturation.',
+      icon: 'percent',
+      to: { name: 'taxes' },
+    })
+  }
+  if (
+    canOnScreen('finance.global.read') &&
+    moduleOpenOnScreen('sales') &&
+    router.hasRoute('finance')
+  ) {
+    list.push({
+      id: 'finance',
+      title: 'Finance du cabinet',
+      text: 'Chiffre d’affaires, encaissements, créances et dépenses sur une période.',
+      icon: 'chart',
+      to: { name: 'finance' },
+    })
+  }
+  if (
+    canOnScreen('finance.reconcile') &&
+    moduleOpenOnScreen('sales') &&
+    router.hasRoute('rapprochement')
+  ) {
+    list.push({
+      id: 'rapprochement',
+      title: 'Rapprochements par canal',
+      text: 'Pointer Mobile Money, banque, chèque et espèces avec les relevés.',
+      icon: 'check-circle',
+      to: { name: 'rapprochement' },
+    })
+  }
   if (
     moduleOpenOnScreen('reports') &&
     (canOnScreen('statistics.activity') ||

@@ -37,17 +37,101 @@ afterEach(() => {
   resetSales()
 })
 
-describe('clarté de l’accueil « Ventes et caisse »', () => {
-  it('place « Nouvelle vente » en première position et regroupe les écrans par intention', async () => {
-    stubSalesApi({ permissions: MANAGER })
+describe('clarté de la page « Ventes » et de la carte latérale « État de la caisse »', () => {
+  it('recentre /ventes sur Ventes et Caisse avec la carte latérale « État de la caisse »', async () => {
+    const api = stubSalesApi({ permissions: MANAGER })
+    api.on('GET', /^\/api\/v1\/cash-sessions\/current$/, () =>
+      json(200, { data: openSession({ opening_amount: 10000, theoretical_cash: 35000 }) }),
+    )
     const { root, unmount } = await openApp('/ventes')
 
     const headings = [...root.querySelectorAll('h2')].map((h) => h.textContent?.trim())
-    expect(headings).toEqual(['Vendre', 'Encaisser un reste', 'Caisse', 'Catalogue et stock'])
+    expect(headings).toEqual(['Ventes', 'Caisse', 'État de la caisse'])
 
     const cards = [...root.querySelectorAll('main a')].map((a) => a.textContent?.trim() ?? '')
     expect(cards[0]).toContain('Nouvelle vente')
     expect(root.querySelector('main a')?.getAttribute('href')).toBe('/ventes/factures/nouvelle')
+    await vi.waitFor(() =>
+      expect(root.querySelector('[data-caisse-carte="solde"]')?.textContent).toMatch(/35\s*000/),
+    )
+    expect(forbiddenWordsIn(root)).toEqual([])
+
+    unmount()
+  })
+
+  it('affiche sur /ventes/factures le total, l’encaissé, le reste, les actions directes et l’état de caisse', async () => {
+    const api = stubSalesApi({ permissions: [...MANAGER, 'payment.reverse'] })
+    api.on('GET', /^\/api\/v1\/cash-sessions\/current$/, () =>
+      json(200, { data: openSession({ opening_amount: 5000, theoretical_cash: 25000 }) }),
+    )
+    api.on('GET', /^\/api\/v1\/invoices$/, () =>
+      json(200, {
+        data: [
+          {
+            id: INVOICE_ID,
+            number: 'TEST-FAC-2026-000001',
+            status: 'ISSUED',
+            patient_id: '01J9ZXK4M2Q8R7S6T5V4W30011',
+            patient: {
+              id: '01J9ZXK4M2Q8R7S6T5V4W30011',
+              record_number: 'TEST-P-000001',
+              last_name: 'PATIENT FICTIF',
+              first_names: 'Élodie Marie',
+            },
+            total_gross: 35000,
+            balance_due: 15000,
+            issued_at: '2026-10-15T08:45:00.000Z',
+            created_at: '2026-10-15T08:40:00.000Z',
+          },
+        ],
+        meta: { current_page: 1, last_page: 1, per_page: 25, total: 1 },
+      }),
+    )
+    const { root, unmount } = await openApp('/ventes/factures')
+
+    expect(root.querySelector('h1')?.textContent?.trim()).toBe('Ventes')
+    const text = textOf(root)
+    expect(text).toContain('Nouvelle vente')
+    expect(text).toMatch(/encaissé\s*:\s*20\s*000/i)
+    expect(text).toMatch(/reste à encaisser\s*:\s*15\s*000/i)
+    expect(text).toContain('Encaisser le reste')
+    expect(text).toContain('Ouvrir / Imprimer')
+    expect(text).toContain('Corriger ou rembourser')
+    await vi.waitFor(() =>
+      expect(root.querySelector('[data-caisse-carte="solde"]')?.textContent).toMatch(/25\s*000/),
+    )
+    expect(forbiddenWordsIn(root)).toEqual([])
+
+    unmount()
+  })
+
+  it('permet de cocher puis décocher « Remise 100 % » en 1 clic sur une ligne de brouillon sans mot interdit', async () => {
+    const api = stubSalesApi({ permissions: MANAGER })
+    api.on('GET', /^\/api\/v1\/patients\/([^/]+)$/, () => json(200, { data: salesPatient() }))
+    api.on('GET', /^\/api\/v1\/cash-sessions\/current$/, () =>
+      json(200, { data: openSession({ theoretical_cash: 10000 }) }),
+    )
+    api.on('GET', /^\/api\/v1\/invoices\/([^/]+)$/, () => json(200, { data: draftInvoice() }))
+    const { root, unmount } = await openApp(`/ventes/factures/${INVOICE_ID}`)
+
+    const checkbox = root.querySelector<HTMLInputElement>(
+      'input[type="checkbox"][aria-label="Remise 100 % sur la ligne 1"]',
+    )
+    expect(checkbox).not.toBeNull()
+    expect(checkbox?.checked).toBe(false)
+
+    checkbox!.checked = true
+    checkbox!.dispatchEvent(new Event('change', { bubbles: true }))
+    await vi.waitFor(() =>
+      expect(root.querySelector('[data-montant="total"]')?.textContent).toMatch(/^0\s*FCFA$/),
+    )
+    expect(checkbox?.checked).toBe(true)
+
+    checkbox!.checked = false
+    checkbox!.dispatchEvent(new Event('change', { bubbles: true }))
+    await vi.waitFor(() =>
+      expect(root.querySelector('[data-montant="total"]')?.textContent).toMatch(/80\s*000\s*FCFA/),
+    )
     expect(forbiddenWordsIn(root)).toEqual([])
 
     unmount()

@@ -13,6 +13,7 @@ import { computed, ref, shallowRef } from 'vue'
 
 import { formatInstantFr } from '@/app/clinicTime'
 import { getCreditNote, getRefund } from '@/app/services/billing'
+import { refreshCashDrawer } from '@/app/services/cashDrawerState'
 import type { RenderedDocument } from '@/app/services/documents'
 import { creditNoteDocument, refundDocument } from '@/app/services/salesDocuments'
 import { canOnScreen, moduleOpenOnScreen } from '@/app/session'
@@ -85,6 +86,7 @@ function done(message: string): void {
   action.value = null
   notice.value = message
   emit('reload')
+  void refreshCashDrawer({ force: true })
 }
 
 function receiptOf(paymentId: string): string {
@@ -122,24 +124,27 @@ async function preview(kind: 'credit-note' | 'refund', id: string, title: string
 </script>
 
 <template>
-  <section aria-labelledby="titre-corrections" class="space-y-4">
-    <h2 id="titre-corrections" class="text-lg font-semibold">Corrections de la facture</h2>
+  <section
+    id="corriger-paiement"
+    aria-labelledby="titre-corrections"
+    class="scroll-mt-24 space-y-4"
+  >
+    <h2 id="titre-corrections" class="text-lg font-semibold">Corriger un paiement ou rembourser</h2>
     <p class="max-w-prose text-sm text-muted">
-      Une facture émise et ses reçus ne sont jamais effacés : choisissez l’opération adaptée à votre
-      situation sans modifier l’historique.
+      Une facture émise et ses reçus ne sont jamais effacés : vous pouvez corriger un paiement saisi
+      avec un mauvais montant, émettre un avoir ou rembourser sans perdre l’historique.
     </p>
     <div class="rounded-xl border border-line bg-canvas p-4 text-sm text-ink">
-      <p class="font-semibold">Quelle correction choisir selon votre situation ?</p>
+      <p class="font-semibold">Que faire selon votre situation ?</p>
       <ul class="mt-2 list-disc space-y-1 pl-5 text-muted">
         <li>
-          <strong class="text-ink">Erreur de saisie sur un encaissement</strong> (doublon, montant
-          ou mode erroné) → cliquez sur <strong class="text-ink">Contre-passer le paiement</strong>.
+          <strong class="text-ink">Mauvais montant ou mode saisi sur un paiement</strong> (ex.
+          encaissé 35 000 FCFA au lieu de 20 000 FCFA, ou doublon) → cliquez sur
+          <strong class="text-ink">Corriger le paiement</strong>.
         </li>
         <li>
-          <strong class="text-ink"
-            >Annulation partielle, oubli de remise ou retour d’article</strong
-          >
-          (réduire le montant de la vente) → cliquez sur
+          <strong class="text-ink">Réduire la facture</strong> (oubli de remise, annulation
+          partielle ou retour d’article) → cliquez sur
           <strong class="text-ink">Émettre un avoir</strong>.
         </li>
         <li>
@@ -149,12 +154,12 @@ async function preview(kind: 'credit-note' | 'refund', id: string, title: string
       </ul>
     </div>
 
-    <StateMessage v-if="notice" state="success" title="Correction enregistrée">{{
+    <StateMessage v-if="notice" state="success" title="Opération enregistrée">{{
       notice
     }}</StateMessage>
 
     <div v-if="reversals.length > 0" class="space-y-2">
-      <h3 class="text-base font-semibold">Contre-écritures</h3>
+      <h3 class="text-base font-semibold">Paiements corrigés (contre-écritures)</h3>
       <ul class="space-y-2">
         <li
           v-for="reversal in reversals"
@@ -253,9 +258,9 @@ async function preview(kind: 'credit-note' | 'refund', id: string, title: string
           v-for="payment in reversiblePayments"
           :key="payment.id"
           variant="secondary"
-          :accessible-name="`Contre-passer le paiement ${payment.receipt_number ?? ''}`"
+          :accessible-name="`Corriger le paiement ${payment.receipt_number ?? ''}`"
           @click="open({ kind: 'reversal', paymentId: payment.id })"
-          >Contre-passer le paiement {{ payment.receipt_number ?? '' }}</AppButton
+          >Corriger le paiement {{ payment.receipt_number ?? '' }}</AppButton
         >
       </template>
       <AppButton

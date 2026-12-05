@@ -91,7 +91,7 @@ afterEach(() => {
 })
 
 describe('dépenses : menu et accès', () => {
-  it('l’entrée « Dépenses » apparaît dans le menu principal pour caissière et gérante', async () => {
+  it('l’entrée « Caisse » apparaît dans le menu principal et /ventes/depenses reste accessible pour caissière et gérante', async () => {
     for (const permissions of [CASHIER, MANAGER]) {
       const api = stubSalesApi({ permissions })
       api.on('GET', /^\/api\/v1\/expense-categories$/, () => json(200, { data: CATEGORIES }))
@@ -103,7 +103,7 @@ describe('dépenses : menu et accès', () => {
       const navLinks = [...root.querySelectorAll('nav[aria-label="Navigation principale"] a')].map(
         (link) => link.textContent?.trim(),
       )
-      expect(navLinks).toContain('Dépenses')
+      expect(navLinks).toContain('Caisse')
       expect(root.querySelector('h1')?.textContent).toBe('Dépenses')
       unmount()
       resetSales()

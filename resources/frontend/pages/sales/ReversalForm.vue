@@ -104,7 +104,7 @@ function after(kind: string): void {
   if (kind === 'synced') {
     emit(
       'done',
-      `Contre-écriture de ${formatMoney(amount.value ?? 0)} enregistrée sur le serveur. Le reçu ${props.payment.receipt_number ?? ''} reste tel qu’émis.`,
+      `Paiement corrigé de ${formatMoney(amount.value ?? 0)} sur le serveur. Le reçu ${props.payment.receipt_number ?? ''} reste conservé tel qu’émis.`,
     )
     return
   }
@@ -127,12 +127,12 @@ function after(kind: string): void {
     @submit.prevent="submit"
   >
     <h3 class="text-lg font-semibold">
-      Contre-passer le paiement {{ props.payment.receipt_number ?? '' }}
+      Corriger le paiement {{ props.payment.receipt_number ?? '' }}
     </h3>
     <p class="max-w-prose text-base">
-      {{ paymentMethodLabel(props.payment.method) }}, {{ formatMoney(props.payment.amount) }}. Une
-      contre-écriture corrige une erreur d’enregistrement : ce n’est pas un remboursement, le reçu
-      d’origine n’est jamais modifié ni renuméroté. Part encore contre-passable :
+      {{ paymentMethodLabel(props.payment.method) }}, {{ formatMoney(props.payment.amount) }}. Cette
+      opération retire le trop-saisi d’un encaissement sans effacer le reçu d’origine ni sortir
+      d’argent du tiroir (ce n’est pas un remboursement). Montant encore corrigeable :
       <strong class="tabular-nums">{{ formatMoney(reversible) }}</strong
       >.
     </p>
@@ -140,9 +140,9 @@ function after(kind: string): void {
     <MoneyField
       ref="amountField"
       v-model="amount"
-      label="Montant à contre-passer"
+      label="Montant à retirer de cet encaissement"
       field="amount"
-      :hint="`Au plus ${formatMoney(reversible)}.`"
+      :hint="`Exemple : si vous avez saisi 35 000 FCFA au lieu de 20 000 FCFA, saisissez 15 000 FCFA. Au plus ${formatMoney(reversible)}.`"
       :control-id="ids.amount"
       :error="errors.amount ?? null"
       :disabled="saving"
@@ -152,7 +152,7 @@ function after(kind: string): void {
       v-model="reason"
       :control-id="ids.reason"
       label="Motif (obligatoire)"
-      hint="Par exemple : encaissement saisi deux fois, mauvais montant."
+      hint="Par exemple : acompte de 20 000 FCFA saisi à 35 000 FCFA par erreur, ou saisie en double."
       :maxlength="CORRECTION_REASON_MAX_LENGTH"
       :error="errors.reason ?? null"
       :disabled="saving"
@@ -161,7 +161,7 @@ function after(kind: string): void {
     <StateMessage
       v-if="message"
       :state="approvalNeeded ? 'conflict' : 'error'"
-      title="Correction non enregistrée"
+      title="Modification non enregistrée"
     >
       {{ message }}
       <template v-if="approvalNeeded && canRequest && subject" #action>
@@ -175,7 +175,7 @@ function after(kind: string): void {
 
     <div class="flex flex-wrap gap-3">
       <AppButton type="submit" variant="danger" :pending="saving" pending-label="Enregistrement…">{{
-        requestOnly ? 'Demander l’autorisation' : 'Enregistrer la contre-écriture'
+        requestOnly ? 'Demander l’autorisation' : 'Valider la correction du paiement'
       }}</AppButton>
       <AppButton variant="ghost" :disabled="saving" @click="emit('cancel')">Annuler</AppButton>
     </div>
@@ -183,13 +183,13 @@ function after(kind: string): void {
     <ApprovalRequestDialog
       :open="asking"
       :subject="subject"
-      :summary="`Contre-écriture de ${formatMoney(amount ?? 0)} sur le paiement ${props.payment.receipt_number ?? ''} de la facture ${props.invoice.number ?? ''}.`"
+      :summary="`Corriger le paiement ${props.payment.receipt_number ?? ''} de ${formatMoney(amount ?? 0)} sur la facture ${props.invoice.number ?? ''}.`"
       @requested="onRequested"
       @cancel="asking = false"
     />
     <PasswordConfirmDialog
       :open="correction.askingPassword.value"
-      action="Une contre-écriture de paiement"
+      action="Corriger ce paiement"
       @confirmed="passwordConfirmed"
       @cancel="correction.askingPassword.value = false"
     />

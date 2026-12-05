@@ -184,6 +184,13 @@ function takeRemaining(): void {
   amount.value = amountDue.value
 }
 
+function choosePartialAmount(): void {
+  if (amount.value === amountDue.value) amount.value = null
+  requestAnimationFrame(() => {
+    document.getElementById(FIELD_IDS.amount)?.focus()
+  })
+}
+
 function serverField(key: string): keyof PaymentErrors | null {
   switch (key) {
     case 'amount':
@@ -402,7 +409,21 @@ defineExpose({ reset })
       synchronisation avec le serveur.
     </p>
 
-    <div class="space-y-2">
+    <div class="space-y-3">
+      <div class="flex flex-wrap gap-2" role="group" aria-label="Choix du montant à encaisser">
+        <AppButton
+          :variant="amount === amountDue && amountDue > 0 ? 'primary' : 'secondary'"
+          :disabled="locked || amountDue <= 0"
+          @click="takeRemaining"
+          >Encaisser le reste ({{ formatMoney(amountDue) }})</AppButton
+        >
+        <AppButton
+          :variant="amount !== null && amount < amountDue ? 'primary' : 'secondary'"
+          :disabled="locked || amountDue <= 0"
+          @click="choosePartialAmount"
+          >Encaisser une partie (acompte)</AppButton
+        >
+      </div>
       <MoneyField
         ref="amountField"
         v-model="amount"
@@ -414,9 +435,6 @@ defineExpose({ reset })
         :disabled="locked"
         required
       />
-      <AppButton variant="ghost" :disabled="locked || amountDue <= 0" @click="takeRemaining"
-        >Encaisser le reste ({{ formatMoney(amountDue) }})</AppButton
-      >
     </div>
 
     <SelectField

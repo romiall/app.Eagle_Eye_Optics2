@@ -131,14 +131,14 @@ describe('contre-écriture d’un paiement', () => {
     const { root, unmount } = await openApp(PAGE)
     await settle()
 
-    await click(buttonByName(root, /Contre-passer le paiement TEST-REC-2026-000001/))
-    await click(buttonByName(root, 'Enregistrer la contre-écriture'))
+    await click(buttonByName(root, /Corriger le paiement TEST-REC-2026-000001/))
+    await click(buttonByName(root, 'Valider la correction du paiement'))
     expect(callsTo(api, 'POST', /\/reversals$/)).toHaveLength(0)
     expect(textOf(root)).toContain('Le montant est obligatoire')
 
     await typeInto(root, `contre-ecriture-montant-${PAYMENT_ID}`, '10 000')
     await typeInto(root, `contre-ecriture-motif-${PAYMENT_ID}`, 'Saisi deux fois')
-    await click(buttonByName(root, 'Enregistrer la contre-écriture'))
+    await click(buttonByName(root, 'Valider la correction du paiement'))
     await settle()
     expect(callsTo(api, 'POST', /\/reversals$/)).toHaveLength(1)
     expect(textOf(root)).toContain('Confirmer votre mot de passe')
@@ -157,8 +157,8 @@ describe('contre-écriture d’un paiement', () => {
       amount: 10000,
       reason: 'Saisi deux fois',
     })
-    expect(textOf(root)).toContain('Correction enregistrée')
-    expect(textOf(root)).toContain('Contre-écritures')
+    expect(textOf(root)).toContain('Opération enregistrée')
+    expect(textOf(root)).toContain('Paiements corrigés (contre-écritures)')
     expect(forbiddenWordsIn(root)).toEqual([])
     unmount()
   })
@@ -168,14 +168,14 @@ describe('contre-écriture d’un paiement', () => {
     const { root, unmount } = await openApp(PAGE)
     await settle()
 
-    await click(buttonByName(root, /Contre-passer le paiement/))
+    await click(buttonByName(root, /Corriger le paiement/))
     await typeInto(root, `contre-ecriture-montant-${PAYMENT_ID}`, '10 000')
     await typeInto(root, `contre-ecriture-motif-${PAYMENT_ID}`, 'Saisi deux fois')
     await click(buttonByName(root, 'Demander l’autorisation'))
     await settle()
 
     expect(callsTo(api, 'POST', /\/reversals$/)).toHaveLength(0)
-    expect(textOf(root)).toContain('Contre-écriture')
+    expect(textOf(root)).toContain('Corriger le paiement')
     unmount()
   })
 })

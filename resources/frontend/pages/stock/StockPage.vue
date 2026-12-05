@@ -18,7 +18,7 @@ import { clinicTimeZone } from '@/app/clinicTime'
 import { getStockAvailability, listStockLocations } from '@/app/services/billing'
 import type { MutationOutcome } from '@/app/services/mutations'
 import { useMutation } from '@/app/services/useMutation'
-import { canOnScreen, revalidateSession } from '@/app/session'
+import { canOnScreen, moduleOpenOnScreen, revalidateSession } from '@/app/session'
 import { useUnsavedChangesGuard } from '@/app/unsavedChanges'
 import ErrorSummary, { type FieldErrorItem } from '@/components/feedback/ErrorSummary.vue'
 import FreshnessNote from '@/components/feedback/FreshnessNote.vue'
@@ -79,6 +79,7 @@ const result = computed(() => read.data.value)
 const canOpen = computed(() => canOnScreen('stock.adjust'))
 const canReceive = computed(() => canOnScreen('stock.receive'))
 const canInventory = computed(() => canOnScreen('stock.inventory'))
+const canCatalog = computed(() => canOnScreen('catalog.manage') && moduleOpenOnScreen('sales'))
 const withCost = computed(() => canOnScreen('catalog.purchase_cost.read'))
 
 function itemName(id: string): string {
@@ -416,6 +417,9 @@ async function onPasswordConfirmed(): Promise<void> {
       >
       <LinkButton v-if="canReceive" :to="{ name: 'suppliers' }" variant="secondary"
         >Fournisseurs</LinkButton
+      >
+      <LinkButton v-if="canCatalog" :to="{ name: 'catalogue' }" variant="secondary"
+        >Catalogue produits</LinkButton
       >
       <LinkButton v-if="canInventory" :to="{ name: 'inventories' }" variant="secondary"
         >Inventaires</LinkButton

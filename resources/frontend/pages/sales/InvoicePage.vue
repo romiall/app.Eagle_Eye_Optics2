@@ -13,6 +13,7 @@ import { clinicTimeZone } from '@/app/clinicTime'
 import { getInvoice } from '@/app/services/billing'
 import { getPatient } from '@/app/services/patients'
 import { canOnScreen, session } from '@/app/session'
+import MoneyWorkspaceLayout from '@/components/cash/MoneyWorkspaceLayout.vue'
 import FreshnessNote from '@/components/feedback/FreshnessNote.vue'
 import StateMessage from '@/components/feedback/StateMessage.vue'
 import PageHeader from '@/components/layout/PageHeader.vue'
@@ -97,7 +98,7 @@ function statusTone(status: Invoice['status']): ChipTone {
 
 const backLink = computed(() => {
   if (session.status !== 'local') {
-    return { to: { name: 'factures' }, label: 'Retour aux factures' }
+    return { to: { name: 'factures' }, label: 'Retour aux ventes' }
   }
   return invoice.value
     ? {
@@ -109,93 +110,95 @@ const backLink = computed(() => {
 </script>
 
 <template>
-  <section aria-labelledby="titre-facture" class="page-stack max-w-3xl">
-    <StateMessage v-if="flash" state="success" :title="flash" />
+  <MoneyWorkspaceLayout>
+    <section aria-labelledby="titre-facture" class="page-stack max-w-3xl">
+      <StateMessage v-if="flash" state="success" :title="flash" />
 
-    <template v-if="invoice">
-      <PageHeader
-        title-id="titre-facture"
-        :title="invoiceTitle(invoice.number)"
-        icon="file"
-        :back="backLink"
+      <template v-if="invoice">
+        <PageHeader
+          title-id="titre-facture"
+          :title="invoiceTitle(invoice.number)"
+          icon="file"
+          :back="backLink"
+        >
+          <div class="flex flex-wrap items-center gap-3">
+            <StatusChip :tone="statusTone(invoice.status)">
+              <span aria-hidden="true">{{ invoiceStatusSymbol(invoice.status) }}</span>
+              {{ invoiceStatusLabel(invoice.status) }}
+            </StatusChip>
+            <!-- Provenance (L1D07) : le devis dont cette facture est née reste consultable. -->
+            <RouterLink
+              v-if="invoice.quote_id"
+              :to="{ name: 'devis-detail', params: { id: invoice.quote_id } }"
+              class="inline-flex min-h-11 items-center text-sm font-semibold text-primary underline underline-offset-4"
+              >Établie depuis un devis : ouvrir le devis d’origine</RouterLink
+            >
+          </div>
+        </PageHeader>
+
+        <SalesReadMessage
+          v-if="read.state.value !== 'ready' && read.state.value !== 'loading'"
+          :state="read.state.value"
+          subject="la facture"
+          :error="read.error.value"
+          not-found-title="Facture introuvable"
+          @retry="reload"
+        />
+
+        <InvoiceEditor
+          v-if="invoice.status === 'DRAFT'"
+          :key="`brouillon-${invoice.id}`"
+          :patient="patient"
+          :patient-id="invoice.patient_id"
+          :visit-id="invoice.visit_id"
+          :initial="invoice"
+          :local="onDevice"
+          @issued="onIssued"
+          @abandoned="onAbandoned"
+          @stale="reload"
+        />
+        <InvoiceDetails
+          v-else-if="invoice.status === 'ISSUED'"
+          :invoice="invoice"
+          :local="onDevice"
+          @recorded="onRecorded"
+          @reload="reload"
+        />
+        <StateMessage v-else state="empty" title="Facture abandonnée">
+          Ce brouillon a été abandonné : il n’a ni numéro ni effet financier.
+        </StateMessage>
+
+        <FreshnessNote
+          v-if="read.freshness.value"
+          :freshness="read.freshness.value"
+          :time-zone="timeZone"
+        />
+      </template>
+
+      <template v-else>
+        <h1 id="titre-facture" class="text-2xl font-semibold tracking-tight">Facture</h1>
+        <StateMessage v-if="read.state.value === 'ready'" state="error" title="Facture inattendue">
+          Le serveur a répondu avec une autre facture que celle demandée : rien n’est affiché.
+        </StateMessage>
+        <SalesReadMessage
+          :state="read.state.value"
+          subject="la facture"
+          :error="read.error.value"
+          not-found-title="Facture introuvable"
+          @retry="reload"
+        />
+      </template>
+
+      <!-- Session locale : la liste des factures demande le serveur, le retour va à la fiche du patient. -->
+      <LinkButton v-if="session.status !== 'local'" :to="{ name: 'factures' }" variant="ghost"
+        >Retour aux ventes</LinkButton
       >
-        <div class="flex flex-wrap items-center gap-3">
-          <StatusChip :tone="statusTone(invoice.status)">
-            <span aria-hidden="true">{{ invoiceStatusSymbol(invoice.status) }}</span>
-            {{ invoiceStatusLabel(invoice.status) }}
-          </StatusChip>
-          <!-- Provenance (L1D07) : le devis dont cette facture est née reste consultable. -->
-          <RouterLink
-            v-if="invoice.quote_id"
-            :to="{ name: 'devis-detail', params: { id: invoice.quote_id } }"
-            class="inline-flex min-h-11 items-center text-sm font-semibold text-primary underline underline-offset-4"
-            >Établie depuis un devis : ouvrir le devis d’origine</RouterLink
-          >
-        </div>
-      </PageHeader>
-
-      <SalesReadMessage
-        v-if="read.state.value !== 'ready' && read.state.value !== 'loading'"
-        :state="read.state.value"
-        subject="la facture"
-        :error="read.error.value"
-        not-found-title="Facture introuvable"
-        @retry="reload"
-      />
-
-      <InvoiceEditor
-        v-if="invoice.status === 'DRAFT'"
-        :key="`brouillon-${invoice.id}`"
-        :patient="patient"
-        :patient-id="invoice.patient_id"
-        :visit-id="invoice.visit_id"
-        :initial="invoice"
-        :local="onDevice"
-        @issued="onIssued"
-        @abandoned="onAbandoned"
-        @stale="reload"
-      />
-      <InvoiceDetails
-        v-else-if="invoice.status === 'ISSUED'"
-        :invoice="invoice"
-        :local="onDevice"
-        @recorded="onRecorded"
-        @reload="reload"
-      />
-      <StateMessage v-else state="empty" title="Facture abandonnée">
-        Ce brouillon a été abandonné : il n’a ni numéro ni effet financier.
-      </StateMessage>
-
-      <FreshnessNote
-        v-if="read.freshness.value"
-        :freshness="read.freshness.value"
-        :time-zone="timeZone"
-      />
-    </template>
-
-    <template v-else>
-      <h1 id="titre-facture" class="text-2xl font-semibold tracking-tight">Facture</h1>
-      <StateMessage v-if="read.state.value === 'ready'" state="error" title="Facture inattendue">
-        Le serveur a répondu avec une autre facture que celle demandée : rien n’est affiché.
-      </StateMessage>
-      <SalesReadMessage
-        :state="read.state.value"
-        subject="la facture"
-        :error="read.error.value"
-        not-found-title="Facture introuvable"
-        @retry="reload"
-      />
-    </template>
-
-    <!-- Session locale : la liste des factures demande le serveur, le retour va à la fiche du patient. -->
-    <LinkButton v-if="session.status !== 'local'" :to="{ name: 'factures' }" variant="ghost"
-      >Retour aux factures</LinkButton
-    >
-    <LinkButton
-      v-else-if="invoice"
-      :to="{ name: 'patient', params: { id: invoice.patient_id } }"
-      variant="ghost"
-      >Retour à la fiche du patient</LinkButton
-    >
-  </section>
+      <LinkButton
+        v-else-if="invoice"
+        :to="{ name: 'patient', params: { id: invoice.patient_id } }"
+        variant="ghost"
+        >Retour à la fiche du patient</LinkButton
+      >
+    </section>
+  </MoneyWorkspaceLayout>
 </template>

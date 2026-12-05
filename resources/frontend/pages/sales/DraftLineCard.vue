@@ -90,6 +90,20 @@ function applyDiscountPercent(pct: number): void {
   update({ discountGross: amount })
 }
 
+/** Raccourci réversible : coche « Remise 100 % » = remise TTC égale au brut de la ligne (prix et remise restent modifiables). */
+const isFullDiscount = computed(
+  () =>
+    computed_.value.ok &&
+    computed_.value.amounts.gross > 0 &&
+    (props.line.discountGross ?? 0) === computed_.value.amounts.gross,
+)
+
+function toggleFullDiscount(event: Event): void {
+  if (!computed_.value.ok || computed_.value.amounts.gross <= 0) return
+  const checked = (event.target as HTMLInputElement).checked
+  update({ discountGross: checked ? computed_.value.amounts.gross : 0 })
+}
+
 function update(patch: Partial<DraftLineForm>): void {
   emit('update:line', { ...props.line, ...patch })
 }
@@ -118,18 +132,34 @@ defineExpose({ commit, fieldId })
     class="space-y-3 rounded-xl border border-line bg-surface shadow-card p-3"
     :aria-labelledby="`${prefix}-titre`"
   >
-    <div class="flex flex-wrap items-start justify-between gap-2">
+    <div class="flex flex-wrap items-center justify-between gap-2">
       <h3 :id="`${prefix}-titre`" class="text-base font-semibold break-words">
         Ligne {{ number }}<span v-if="props.line.reference"> · {{ props.line.reference }}</span
         ><span v-if="freeLine"> · hors catalogue</span>
       </h3>
-      <AppButton
-        variant="ghost"
-        :disabled="props.disabled"
-        :accessible-name="`Retirer la ligne ${number}`"
-        @click="emit('remove')"
-        >Retirer la ligne</AppButton
-      >
+      <div class="flex flex-wrap items-center gap-2">
+        <label
+          v-if="computed_.ok && computed_.amounts.gross > 0"
+          class="inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-lg border border-line bg-canvas px-3 text-sm font-medium text-ink transition hover:border-gold"
+        >
+          <input
+            type="checkbox"
+            :checked="isFullDiscount"
+            :disabled="props.disabled"
+            class="size-4 accent-primary"
+            :aria-label="`Remise 100 % sur la ligne ${number}`"
+            @change="toggleFullDiscount"
+          />
+          <span>Remise 100 %</span>
+        </label>
+        <AppButton
+          variant="ghost"
+          :disabled="props.disabled"
+          :accessible-name="`Retirer la ligne ${number}`"
+          @click="emit('remove')"
+          >Retirer la ligne</AppButton
+        >
+      </div>
     </div>
 
     <TextField

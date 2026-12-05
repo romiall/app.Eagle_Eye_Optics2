@@ -14,6 +14,7 @@ import { computed, ref, shallowRef, watch } from 'vue'
 import { ApiError, NetworkUnavailable } from '@/app/api'
 import { formatInstantFr } from '@/app/clinicTime'
 import { type ExpenseFilters, listExpenses } from '@/app/services/billing'
+import { refreshCashDrawer } from '@/app/services/cashDrawerState'
 import {
   loadCurrentCashSessionWithFallback,
   loadExpenseCategoriesWithFallback,
@@ -25,6 +26,7 @@ import {
 import { type MutationOutcome } from '@/app/services/mutations'
 import { useMutation } from '@/app/services/useMutation'
 import { canOnScreen, revalidateSession, session } from '@/app/session'
+import MoneyWorkspaceLayout from '@/components/cash/MoneyWorkspaceLayout.vue'
 import ErrorSummary, { type FieldErrorItem } from '@/components/feedback/ErrorSummary.vue'
 import StateMessage from '@/components/feedback/StateMessage.vue'
 import SyncBadge from '@/components/feedback/SyncBadge.vue'
@@ -277,6 +279,7 @@ async function applyOutcome(
       reference.value = ''
       fieldErrors.value = []
       await loadAll(false)
+      void refreshCashDrawer({ force: true })
       return
     case 'saved-local':
       feedback.value = {
@@ -289,6 +292,7 @@ async function applyOutcome(
       reference.value = ''
       fieldErrors.value = []
       await loadAll(false)
+      void refreshCashDrawer({ force: true })
       return
     case 'refused':
     case 'conflict':
@@ -391,299 +395,303 @@ const serverTotalShown = computed(() =>
 </script>
 
 <template>
-  <section aria-labelledby="titre-depenses" class="page-stack max-w-4xl">
-    <PageHeader
-      title-id="titre-depenses"
-      title="Dépenses"
-      icon="cash"
-      subtitle="Sorties catégorisées du cabinet : depuis le tiroir espèces ou par un autre canal, en saisie directe pour la caissière et la gérante."
-    >
-      <template #actions>
-        <LinkButton v-if="canOpenCash && !localMode" :to="{ name: 'caisse' }" variant="secondary"
-          >Caisse</LinkButton
-        >
-        <LinkButton
-          v-if="isManager && !localMode"
-          :to="{ name: 'categories-depenses' }"
-          variant="ghost"
-          >Catégories de dépenses</LinkButton
-        >
-      </template>
-    </PageHeader>
-
-    <StateMessage v-if="readProblem" state="error" title="Lecture impossible">
-      {{ readProblem }}
-    </StateMessage>
-
-    <StateMessage
-      v-if="usingDeviceFallback || historyUnavailable"
-      state="offline"
-      title="Mode hors ligne ou historique serveur injoignable"
-    >
-      Les dépenses saisies sur un poste préparé sont enregistrées localement et synchronisées dès le
-      retour de la connexion.
-    </StateMessage>
-
-    <form
-      novalidate
-      aria-labelledby="titre-nouvelle-depense"
-      class="card space-y-4 p-4 sm:p-6"
-      @submit.prevent="submit"
-    >
-      <h2 id="titre-nouvelle-depense" class="text-lg font-semibold">Nouvelle dépense</h2>
-
-      <ErrorSummary ref="errorSummary" :errors="fieldErrors" />
-
-      <StateMessage v-if="feedback" :state="feedback.state" :title="feedback.title">
-        <span v-if="feedback.detail">{{ feedback.detail }}</span>
-      </StateMessage>
-
-      <StateMessage v-if="failureView" :state="failureView.state" :title="failureView.title">
-        {{ mutation.failureMessage.value }}
-        <template v-if="failureView.retry" #action>
-          <AppButton variant="secondary" :pending="saving" @click="retryMutation"
-            >Réessayer l’envoi</AppButton
+  <MoneyWorkspaceLayout>
+    <section aria-labelledby="titre-depenses" class="page-stack max-w-4xl">
+      <PageHeader
+        title-id="titre-depenses"
+        title="Dépenses"
+        icon="cash"
+        subtitle="Sorties catégorisées du cabinet : depuis le tiroir espèces ou par un autre canal, en saisie directe pour la caissière et la gérante."
+      >
+        <template #actions>
+          <LinkButton v-if="canOpenCash && !localMode" :to="{ name: 'caisse' }" variant="secondary"
+            >Caisse</LinkButton
+          >
+          <LinkButton
+            v-if="isManager && !localMode"
+            :to="{ name: 'categories-depenses' }"
+            variant="ghost"
+            >Catégories de dépenses</LinkButton
           >
         </template>
+      </PageHeader>
+
+      <StateMessage v-if="readProblem" state="error" title="Lecture impossible">
+        {{ readProblem }}
       </StateMessage>
 
-      <div class="grid gap-4 sm:grid-cols-3">
-        <MoneyField
-          ref="amountField"
-          v-model="amount"
-          label="Montant (FCFA)"
-          field="signed_amount"
-          required
-          :control-id="FIELD_IDS.amount"
-          :error="fieldError(FIELD_IDS.amount)"
-        />
-        <SelectField
-          v-model="categoryId"
-          label="Catégorie"
-          :options="activeCategoryOptions"
-          :hint="
-            activeCategoryOptions.length === 0
-              ? 'Aucune catégorie active sur ce poste ou le serveur.'
-              : undefined
-          "
-          required
-          :control-id="FIELD_IDS.category"
-          :error="fieldError(FIELD_IDS.category)"
-        />
-        <SelectField
-          v-model="channelProxy"
-          label="Canal de règlement"
-          :options="channelOptions"
-          required
-          :control-id="FIELD_IDS.method"
-          :error="fieldError(FIELD_IDS.method)"
-        />
-      </div>
-
-      <p v-if="method === 'CASH' && hasOpenSession" class="text-sm text-muted">
-        Tiroir espèces ouvert : disponible estimé
-        <strong class="tabular-nums text-ink">{{ formatMoney(drawerAvailable ?? 0) }}</strong
-        ><template v-if="localDelta < 0">
-          (tient compte de {{ formatMoney(Math.abs(localDelta)) }} de dépenses locales en
-          attente)</template
-        >.
-      </p>
-      <div
-        v-else-if="method === 'CASH' && !hasOpenSession"
-        class="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-line bg-canvas px-3 py-2 text-sm"
+      <StateMessage
+        v-if="usingDeviceFallback || historyUnavailable"
+        state="offline"
+        title="Mode hors ligne ou historique serveur injoignable"
       >
-        <span>
-          Aucune session de caisse ouverte : choisissez Mobile Money, Virement ou Chèque, ou ouvrez
-          la caisse pour régler en espèces.
-        </span>
-        <LinkButton v-if="canOpenCash && !localMode" :to="{ name: 'caisse' }" variant="secondary"
-          >Ouvrir la caisse</LinkButton
-        >
-      </div>
-      <p v-else class="text-sm text-muted">
-        Dépense hors tiroir espèces ({{ paymentMethodLabel(method) }}) : aucune session de caisse
-        ouverte n’est exigée.
-      </p>
-
-      <div class="grid gap-4 sm:grid-cols-2">
-        <TextAreaField
-          v-model="reason"
-          label="Motif (facultatif)"
-          hint="Facultatif. Au moins 3 caractères si vous en saisissez un."
-          :maxlength="MOVEMENT_REASON_MAX"
-          :rows="2"
-          :control-id="FIELD_IDS.reason"
-          :error="fieldError(FIELD_IDS.reason)"
-        />
-        <TextField
-          v-model="reference"
-          label="Référence pièce justificative (facultatif)"
-          hint="Numéro de reçu fournisseur, facture ou bordereau."
-          :maxlength="MOVEMENT_REFERENCE_MAX"
-          :control-id="FIELD_IDS.reference"
-          :error="fieldError(FIELD_IDS.reference)"
-        />
-      </div>
-
-      <AppButton type="submit" :pending="saving" pending-label="Enregistrement…"
-        >Enregistrer la dépense</AppButton
-      >
-    </form>
-
-    <section
-      v-if="pendingLocal.length > 0"
-      aria-labelledby="titre-depenses-locales"
-      class="space-y-3"
-    >
-      <h2 id="titre-depenses-locales" class="text-lg font-semibold">
-        Dépenses enregistrées sur ce poste
-      </h2>
-      <ul class="space-y-2">
-        <li
-          v-for="expense in pendingLocal"
-          :key="expense.commandId"
-          class="space-y-1 rounded-xl border border-line bg-surface p-3 shadow-card"
-        >
-          <p class="flex flex-wrap items-baseline justify-between gap-x-3">
-            <span class="font-semibold">{{ categoryNameOf(expense.expenseCategoryId) }}</span>
-            <span class="font-semibold tabular-nums text-danger"
-              >− {{ formatMoney(Math.abs(expense.signedAmount)) }}</span
-            >
-          </p>
-          <p class="text-sm text-muted">
-            {{ paymentMethodLabel(expense.method) }} · {{ formatInstantFr(expense.occurredAt) }}
-            <template v-if="expense.reason"> · {{ expense.reason }}</template>
-            <template v-if="expense.reference"> · Réf. {{ expense.reference }}</template>
-          </p>
-          <p class="flex flex-wrap items-center gap-2 text-sm">
-            <SyncBadge :state="expense.state" />
-            <span>Saisie locale conservée dans le coffre du poste.</span>
-          </p>
-        </li>
-      </ul>
-    </section>
-
-    <section aria-labelledby="titre-historique-depenses" class="space-y-4">
-      <div class="flex flex-wrap items-baseline justify-between gap-2">
-        <h2 id="titre-historique-depenses" class="text-lg font-semibold">
-          Historique des dépenses
-        </h2>
-        <p v-if="serverPage && serverPage.data.length > 0" class="text-sm text-muted">
-          Total affiché :
-          <strong class="tabular-nums text-ink">{{ formatMoney(serverTotalShown) }}</strong>
-        </p>
-      </div>
+        Les dépenses saisies sur un poste préparé sont enregistrées localement et synchronisées dès
+        le retour de la connexion.
+      </StateMessage>
 
       <form
-        v-if="!localMode"
-        class="card grid gap-3 p-4 sm:grid-cols-2 lg:grid-cols-4"
         novalidate
-        @submit.prevent="applyFilters"
+        aria-labelledby="titre-nouvelle-depense"
+        class="card space-y-4 p-4 sm:p-6"
+        @submit.prevent="submit"
       >
-        <DateField v-model="filterFrom" label="Du" control-id="filtre-depense-du" />
-        <DateField v-model="filterTo" label="Au" control-id="filtre-depense-au" />
-        <SelectField
-          v-model="filterCategoryId"
-          label="Catégorie"
-          placeholder="Toutes"
-          :options="allCategoryOptions"
-          control-id="filtre-depense-categorie"
-        />
-        <SelectField
-          v-model="filterMethod"
-          label="Canal"
-          placeholder="Tous les canaux"
-          :options="filterMethodOptions"
-          control-id="filtre-depense-canal"
-        />
-        <div class="flex flex-wrap gap-2 sm:col-span-2 lg:col-span-4">
-          <AppButton type="submit" variant="secondary">Filtrer</AppButton>
-          <AppButton type="button" variant="ghost" @click="resetFilters">Réinitialiser</AppButton>
+        <h2 id="titre-nouvelle-depense" class="text-lg font-semibold">Nouvelle dépense</h2>
+
+        <ErrorSummary ref="errorSummary" :errors="fieldErrors" />
+
+        <StateMessage v-if="feedback" :state="feedback.state" :title="feedback.title">
+          <span v-if="feedback.detail">{{ feedback.detail }}</span>
+        </StateMessage>
+
+        <StateMessage v-if="failureView" :state="failureView.state" :title="failureView.title">
+          {{ mutation.failureMessage.value }}
+          <template v-if="failureView.retry" #action>
+            <AppButton variant="secondary" :pending="saving" @click="retryMutation"
+              >Réessayer l’envoi</AppButton
+            >
+          </template>
+        </StateMessage>
+
+        <div class="grid gap-4 sm:grid-cols-3">
+          <MoneyField
+            ref="amountField"
+            v-model="amount"
+            label="Montant (FCFA)"
+            field="signed_amount"
+            required
+            :control-id="FIELD_IDS.amount"
+            :error="fieldError(FIELD_IDS.amount)"
+          />
+          <SelectField
+            v-model="categoryId"
+            label="Catégorie"
+            :options="activeCategoryOptions"
+            :hint="
+              activeCategoryOptions.length === 0
+                ? 'Aucune catégorie active sur ce poste ou le serveur.'
+                : undefined
+            "
+            required
+            :control-id="FIELD_IDS.category"
+            :error="fieldError(FIELD_IDS.category)"
+          />
+          <SelectField
+            v-model="channelProxy"
+            label="Canal de règlement"
+            :options="channelOptions"
+            required
+            :control-id="FIELD_IDS.method"
+            :error="fieldError(FIELD_IDS.method)"
+          />
         </div>
+
+        <p v-if="method === 'CASH' && hasOpenSession" class="text-sm text-muted">
+          Tiroir espèces ouvert : disponible estimé
+          <strong class="tabular-nums text-ink">{{ formatMoney(drawerAvailable ?? 0) }}</strong
+          ><template v-if="localDelta < 0">
+            (tient compte de {{ formatMoney(Math.abs(localDelta)) }} de dépenses locales en
+            attente)</template
+          >.
+        </p>
+        <div
+          v-else-if="method === 'CASH' && !hasOpenSession"
+          class="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-line bg-canvas px-3 py-2 text-sm"
+        >
+          <span>
+            Aucune session de caisse ouverte : choisissez Mobile Money, Virement ou Chèque, ou
+            ouvrez la caisse pour régler en espèces.
+          </span>
+          <LinkButton v-if="canOpenCash && !localMode" :to="{ name: 'caisse' }" variant="secondary"
+            >Ouvrir la caisse</LinkButton
+          >
+        </div>
+        <p v-else class="text-sm text-muted">
+          Dépense hors tiroir espèces ({{ paymentMethodLabel(method) }}) : aucune session de caisse
+          ouverte n’est exigée.
+        </p>
+
+        <div class="grid gap-4 sm:grid-cols-2">
+          <TextAreaField
+            v-model="reason"
+            label="Motif (facultatif)"
+            hint="Facultatif. Au moins 3 caractères si vous en saisissez un."
+            :maxlength="MOVEMENT_REASON_MAX"
+            :rows="2"
+            :control-id="FIELD_IDS.reason"
+            :error="fieldError(FIELD_IDS.reason)"
+          />
+          <TextField
+            v-model="reference"
+            label="Référence pièce justificative (facultatif)"
+            hint="Numéro de reçu fournisseur, facture ou bordereau."
+            :maxlength="MOVEMENT_REFERENCE_MAX"
+            :control-id="FIELD_IDS.reference"
+            :error="fieldError(FIELD_IDS.reference)"
+          />
+        </div>
+
+        <AppButton type="submit" :pending="saving" pending-label="Enregistrement…"
+          >Enregistrer la dépense</AppButton
+        >
       </form>
 
-      <StateMessage v-if="loading && !serverPage" state="loading" title="Lecture des dépenses…" />
-      <StateMessage
-        v-else-if="serverPage && serverPage.data.length === 0"
-        state="empty"
-        title="Aucune dépense enregistrée"
+      <section
+        v-if="pendingLocal.length > 0"
+        aria-labelledby="titre-depenses-locales"
+        class="space-y-3"
       >
-        Aucune dépense ne correspond aux filtres sélectionnés.
-      </StateMessage>
-      <div
-        v-else-if="serverPage && serverPage.data.length > 0"
-        class="overflow-x-auto rounded-xl border border-line bg-surface shadow-card"
-      >
-        <table class="w-full min-w-[40rem] text-left text-sm">
-          <caption class="sr-only">
-            Dépenses enregistrées sur le serveur
-          </caption>
-          <thead class="bg-primary-soft">
-            <tr>
-              <th scope="col" class="px-3 py-2 font-semibold">Date</th>
-              <th scope="col" class="px-3 py-2 font-semibold">Catégorie</th>
-              <th scope="col" class="px-3 py-2 font-semibold">Canal</th>
-              <th scope="col" class="px-3 py-2 font-semibold">Motif &amp; justificatif</th>
-              <th scope="col" class="px-3 py-2 font-semibold">Auteur</th>
-              <th scope="col" class="px-3 py-2 text-right font-semibold">Montant</th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr
-              v-for="item in serverPage.data"
-              :key="item.id"
-              class="border-t border-line align-top"
-            >
-              <td class="px-3 py-2 whitespace-nowrap">{{ formatInstantFr(item.occurred_at) }}</td>
-              <td class="px-3 py-2 font-medium">
-                {{ item.expense_category?.name ?? '—' }}
-              </td>
-              <td class="px-3 py-2">
-                {{ item.method === 'CASH' ? 'Espèces (tiroir)' : paymentMethodLabel(item.method) }}
-              </td>
-              <td class="px-3 py-2 break-words">
-                <span v-if="item.reason">{{ item.reason }}</span>
-                <span v-else class="text-muted">Sans motif précisé</span>
-                <span v-if="item.reference" class="block text-muted"
-                  >Justificatif : {{ item.reference }}</span
-                >
-              </td>
-              <td class="px-3 py-2">{{ item.created_by_name ?? '—' }}</td>
-              <td
-                class="px-3 py-2 text-right font-semibold whitespace-nowrap tabular-nums text-danger"
+        <h2 id="titre-depenses-locales" class="text-lg font-semibold">
+          Dépenses enregistrées sur ce poste
+        </h2>
+        <ul class="space-y-2">
+          <li
+            v-for="expense in pendingLocal"
+            :key="expense.commandId"
+            class="space-y-1 rounded-xl border border-line bg-surface p-3 shadow-card"
+          >
+            <p class="flex flex-wrap items-baseline justify-between gap-x-3">
+              <span class="font-semibold">{{ categoryNameOf(expense.expenseCategoryId) }}</span>
+              <span class="font-semibold tabular-nums text-danger"
+                >− {{ formatMoney(Math.abs(expense.signedAmount)) }}</span
               >
-                − {{ formatMoney(Math.abs(item.signed_amount)) }}
-              </td>
-            </tr>
-          </tbody>
-        </table>
-      </div>
+            </p>
+            <p class="text-sm text-muted">
+              {{ paymentMethodLabel(expense.method) }} · {{ formatInstantFr(expense.occurredAt) }}
+              <template v-if="expense.reason"> · {{ expense.reason }}</template>
+              <template v-if="expense.reference"> · Réf. {{ expense.reference }}</template>
+            </p>
+            <p class="flex flex-wrap items-center gap-2 text-sm">
+              <SyncBadge :state="expense.state" />
+              <span>Saisie locale conservée dans le coffre du poste.</span>
+            </p>
+          </li>
+        </ul>
+      </section>
 
-      <div
-        v-if="serverPage && serverPage.meta.last_page > 1"
-        class="flex flex-wrap items-center justify-between gap-2"
-      >
-        <p class="text-sm text-muted">
-          Page {{ serverPage.meta.current_page }} sur {{ serverPage.meta.last_page }} ({{
-            serverPage.meta.total
-          }}
-          dépenses)
-        </p>
-        <div class="flex gap-2">
-          <AppButton
-            variant="secondary"
-            :disabled="serverPage.meta.current_page <= 1"
-            @click="goToPage(serverPage.meta.current_page - 1)"
-            >Précédent</AppButton
-          >
-          <AppButton
-            variant="secondary"
-            :disabled="serverPage.meta.current_page >= serverPage.meta.last_page"
-            @click="goToPage(serverPage.meta.current_page + 1)"
-            >Suivant</AppButton
-          >
+      <section aria-labelledby="titre-historique-depenses" class="space-y-4">
+        <div class="flex flex-wrap items-baseline justify-between gap-2">
+          <h2 id="titre-historique-depenses" class="text-lg font-semibold">
+            Historique des dépenses
+          </h2>
+          <p v-if="serverPage && serverPage.data.length > 0" class="text-sm text-muted">
+            Total affiché :
+            <strong class="tabular-nums text-ink">{{ formatMoney(serverTotalShown) }}</strong>
+          </p>
         </div>
-      </div>
+
+        <form
+          v-if="!localMode"
+          class="card grid gap-3 p-4 sm:grid-cols-2 lg:grid-cols-4"
+          novalidate
+          @submit.prevent="applyFilters"
+        >
+          <DateField v-model="filterFrom" label="Du" control-id="filtre-depense-du" />
+          <DateField v-model="filterTo" label="Au" control-id="filtre-depense-au" />
+          <SelectField
+            v-model="filterCategoryId"
+            label="Catégorie"
+            placeholder="Toutes"
+            :options="allCategoryOptions"
+            control-id="filtre-depense-categorie"
+          />
+          <SelectField
+            v-model="filterMethod"
+            label="Canal"
+            placeholder="Tous les canaux"
+            :options="filterMethodOptions"
+            control-id="filtre-depense-canal"
+          />
+          <div class="flex flex-wrap gap-2 sm:col-span-2 lg:col-span-4">
+            <AppButton type="submit" variant="secondary">Filtrer</AppButton>
+            <AppButton type="button" variant="ghost" @click="resetFilters">Réinitialiser</AppButton>
+          </div>
+        </form>
+
+        <StateMessage v-if="loading && !serverPage" state="loading" title="Lecture des dépenses…" />
+        <StateMessage
+          v-else-if="serverPage && serverPage.data.length === 0"
+          state="empty"
+          title="Aucune dépense enregistrée"
+        >
+          Aucune dépense ne correspond aux filtres sélectionnés.
+        </StateMessage>
+        <div
+          v-else-if="serverPage && serverPage.data.length > 0"
+          class="overflow-x-auto rounded-xl border border-line bg-surface shadow-card"
+        >
+          <table class="w-full min-w-[40rem] text-left text-sm">
+            <caption class="sr-only">
+              Dépenses enregistrées sur le serveur
+            </caption>
+            <thead class="bg-primary-soft">
+              <tr>
+                <th scope="col" class="px-3 py-2 font-semibold">Date</th>
+                <th scope="col" class="px-3 py-2 font-semibold">Catégorie</th>
+                <th scope="col" class="px-3 py-2 font-semibold">Canal</th>
+                <th scope="col" class="px-3 py-2 font-semibold">Motif &amp; justificatif</th>
+                <th scope="col" class="px-3 py-2 font-semibold">Auteur</th>
+                <th scope="col" class="px-3 py-2 text-right font-semibold">Montant</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr
+                v-for="item in serverPage.data"
+                :key="item.id"
+                class="border-t border-line align-top"
+              >
+                <td class="px-3 py-2 whitespace-nowrap">{{ formatInstantFr(item.occurred_at) }}</td>
+                <td class="px-3 py-2 font-medium">
+                  {{ item.expense_category?.name ?? '—' }}
+                </td>
+                <td class="px-3 py-2">
+                  {{
+                    item.method === 'CASH' ? 'Espèces (tiroir)' : paymentMethodLabel(item.method)
+                  }}
+                </td>
+                <td class="px-3 py-2 break-words">
+                  <span v-if="item.reason">{{ item.reason }}</span>
+                  <span v-else class="text-muted">Sans motif précisé</span>
+                  <span v-if="item.reference" class="block text-muted"
+                    >Justificatif : {{ item.reference }}</span
+                  >
+                </td>
+                <td class="px-3 py-2">{{ item.created_by_name ?? '—' }}</td>
+                <td
+                  class="px-3 py-2 text-right font-semibold whitespace-nowrap tabular-nums text-danger"
+                >
+                  − {{ formatMoney(Math.abs(item.signed_amount)) }}
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <div
+          v-if="serverPage && serverPage.meta.last_page > 1"
+          class="flex flex-wrap items-center justify-between gap-2"
+        >
+          <p class="text-sm text-muted">
+            Page {{ serverPage.meta.current_page }} sur {{ serverPage.meta.last_page }} ({{
+              serverPage.meta.total
+            }}
+            dépenses)
+          </p>
+          <div class="flex gap-2">
+            <AppButton
+              variant="secondary"
+              :disabled="serverPage.meta.current_page <= 1"
+              @click="goToPage(serverPage.meta.current_page - 1)"
+              >Précédent</AppButton
+            >
+            <AppButton
+              variant="secondary"
+              :disabled="serverPage.meta.current_page >= serverPage.meta.last_page"
+              @click="goToPage(serverPage.meta.current_page + 1)"
+              >Suivant</AppButton
+            >
+          </div>
+        </div>
+      </section>
     </section>
-  </section>
+  </MoneyWorkspaceLayout>
 </template>

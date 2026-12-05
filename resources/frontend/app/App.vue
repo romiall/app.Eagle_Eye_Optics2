@@ -35,6 +35,7 @@ import UpdatePrompt from '@/components/update/UpdatePrompt.vue'
 import { type AppModule, moduleOf, useNavigationCatalog, visibleModules } from './navigation'
 import { iconOf } from './navigationIcons'
 import { probeServer, useNetworkStatus } from './network'
+import { resetCashDrawerState } from './services/cashDrawerState'
 import { entryRoute, lockLocalProfile, vaultNeedsUnlock } from './services/localIdentity'
 import { identityDiverges, vaultView } from './services/vault'
 import {
@@ -91,23 +92,47 @@ const canQuickSearch = computed(
 
 /**
  * Indique si la route courante appartient à cette rubrique du menu (y compris toutes ses
- * sous-pages : fiche patient, factures, réceptions, paramètres du personnel…). Distingue
- * « Vente » (`/ventes/factures/nouvelle`) et « Dépenses » (`/ventes/depenses`) de
- * « Ventes et caisse » (`/ventes`).
+ * sous-pages : fiche patient, factures, caisse, catalogue dans Stock, taxes dans Paramètres…).
  */
+const CASH_PATHS = [
+  '/ventes/caisse',
+  '/ventes/caisse-du-jour',
+  '/ventes/depenses',
+  '/ventes/categories-depenses',
+  '/ventes/rapprochement',
+  '/ventes/finance',
+]
+const STOCK_CATALOG_PATHS = ['/ventes/catalogue', '/ventes/import-catalogue', '/achats']
+const SETTINGS_EXTRA_PATHS = ['/ventes/taxes']
+
+function matchesPrefix(path: string, prefixes: readonly string[]): boolean {
+  return prefixes.some((prefix) => path === prefix || path.startsWith(`${prefix}/`))
+}
+
 function isModuleActive(module: AppModule): boolean {
   const currentPath = route.path
-  if (module.id === 'sale') {
-    return currentPath === '/ventes/factures/nouvelle'
+  if (module.id === 'cash') {
+    return matchesPrefix(currentPath, CASH_PATHS)
   }
-  if (module.id === 'expenses') {
-    return currentPath === '/ventes/depenses' || currentPath.startsWith('/ventes/depenses/')
+  if (module.id === 'stock') {
+    return (
+      currentPath === '/stock' ||
+      currentPath.startsWith('/stock/') ||
+      matchesPrefix(currentPath, STOCK_CATALOG_PATHS)
+    )
+  }
+  if (module.id === 'settings') {
+    return (
+      currentPath === '/parametres' ||
+      currentPath.startsWith('/parametres/') ||
+      matchesPrefix(currentPath, SETTINGS_EXTRA_PATHS)
+    )
   }
   if (module.id === 'sales') {
     if (
-      currentPath === '/ventes/factures/nouvelle' ||
-      currentPath === '/ventes/depenses' ||
-      currentPath.startsWith('/ventes/depenses/')
+      matchesPrefix(currentPath, CASH_PATHS) ||
+      matchesPrefix(currentPath, STOCK_CATALOG_PATHS) ||
+      matchesPrefix(currentPath, SETTINGS_EXTRA_PATHS)
     ) {
       return false
     }
@@ -248,6 +273,7 @@ async function logout(): Promise<void> {
     // D15 : le verrouillage local passe en premier, sans réseau. En session locale, il n'y a pas de session serveur à
     // fermer : le poste se verrouille et s'arrête là. Sinon la déconnexion du serveur suit, et elle seule confirme.
     const serverSession = session.status !== 'local'
+    resetCashDrawerState()
     if (vaultOpen.value) await lockLocalProfile('LOGOUT')
     if (serverSession) await signOut()
     await router.push(entryRoute('/'))

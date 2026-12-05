@@ -50,16 +50,15 @@ function fake(id: string, permissions: string[], delivered: boolean, mobile = fa
 }
 
 describe('navigation de la coquille (fichier 04)', () => {
-  it('liste les modules dans l’ordre du fichier 04', () => {
+  it('liste les modules dans l’ordre opérationnel du cabinet', () => {
     expect(APP_MODULES.map((module) => module.label)).toEqual([
       'Aujourd’hui',
       'Patients',
       'Consultations',
-      'Agenda',
-      'Vente',
-      'Ventes et caisse',
-      'Dépenses',
+      'Ventes',
+      'Caisse',
       'Stock',
+      'Agenda',
       'Atelier',
       'Communication',
       'Rapports',
@@ -69,19 +68,21 @@ describe('navigation de la coquille (fichier 04)', () => {
     ])
   })
 
-  it('propose sur téléphone les raccourcis Aujourd’hui, Patients, Agenda et Vente, le reste sous « Plus »', () => {
+  it('propose sur téléphone les raccourcis Aujourd’hui, Patients, Ventes et Caisse, le reste sous « Plus »', () => {
     expect(APP_MODULES.filter((module) => module.mobileShortcut).map((m) => m.label)).toEqual([
       'Aujourd’hui',
       'Patients',
-      'Agenda',
-      'Vente',
+      'Ventes',
+      'Caisse',
     ])
   })
 
-  it('liste les actions d’accueil du dossier patient dans l’ordre du fichier 04', () => {
+  it('liste les actions d’accueil avec les quatre raccourcis prioritaires en tête', () => {
     expect(HOME_ACTIONS.map((action) => action.label)).toEqual([
       'Nouveau patient',
       'Nouvelle consultation',
+      'Nouvelle vente',
+      'Caisse (Entrées / Sorties)',
       'Rechercher',
       'Rendez-vous',
       'Consultations du jour',
@@ -90,39 +91,25 @@ describe('navigation de la coquille (fichier 04)', () => {
     ])
   })
 
-  it('ne présente aucun écran futur comme livré : patients, file du jour, examens, agenda, ventes, statistiques et paramètres seulement', () => {
-    // Chaque tâche qui livre un écran passe son entrée à true en même temps que sa route et ses
-    // tests (et met ce test à jour) : ici P01 (Nouveau patient), P02 (module Patients, Rechercher),
-    // P03 (module Aujourd'hui, action « Consultations du jour » qui mène à la file du jour), S01 (agenda
-    // et « Rendez-vous ») et R02 (« Statistiques »). Stock, atelier, communication, rapports financiers
-    // et postes hors-ligne restent non livrés.
+  it('ne présente aucun écran futur comme livré : modules livrés seulement', () => {
     const entries: readonly NavigationEntry[] = [...APP_MODULES, ...HOME_ACTIONS]
     expect(
       entries.filter((entry) => entry.delivered).map((entry) => `${entry.id}:${entry.deliveredBy}`),
     ).toEqual([
       'today:P03',
       'patients:P02',
-      // Liste des examens du cabinet (C01 à C04, en ligne).
       'consultations:C01',
-      // Agenda interne (S01, en ligne).
-      'agenda:S01',
-      // Raccourci direct « Vente » vers la création d'une vente (B02).
-      'sale:B02',
-      // Ventes et caisse (B02 à B05, en ligne) : caisse, factures, encaissements, catalogue.
       'sales:B02',
-      // Entrée Dépenses visible pour gérante et caissière dans le menu principal (L1D05).
-      'expenses:L1D05',
-      // Stock, achats fournisseurs et inventaires (R01, L1D01, L1D02).
+      'cash:B05',
       'stock:L1D01',
-      // Atelier optique et bon laboratoire anonymisé (L1D04, en ligne).
+      'agenda:S01',
       'workshop:L1D04',
-      // Communication, réservations publiques, CRM Kommo, assistant borné, consentements et campagnes (L2D06).
       'communication:L2D06',
-      // Paramètres : comptes du personnel et identité du cabinet (écrans F09 des routes F05).
       'settings:F09',
       'new-patient:P01',
-      // Démarrer un examen sans passer par la file du jour (boîte de l'écran des examens, C01).
       'new-consultation:C01',
+      'new-sale:B02',
+      'cash-desk:B05',
       'search:P02',
       'appointment:S01',
       'consultations-today:P03',
@@ -135,11 +122,10 @@ describe('navigation de la coquille (fichier 04)', () => {
       'Aujourd’hui',
       'Patients',
       'Consultations',
-      'Agenda',
-      'Vente',
-      'Ventes et caisse',
-      'Dépenses',
+      'Ventes',
+      'Caisse',
       'Stock',
+      'Agenda',
       'Atelier',
       'Communication',
       'Paramètres',
@@ -147,6 +133,8 @@ describe('navigation de la coquille (fichier 04)', () => {
     expect(visibleHomeActions(everything, ALL_MODULES).map((action) => action.label)).toEqual([
       'Nouveau patient',
       'Nouvelle consultation',
+      'Nouvelle vente',
+      'Caisse (Entrées / Sorties)',
       'Rechercher',
       'Rendez-vous',
       'Consultations du jour',
@@ -155,7 +143,7 @@ describe('navigation de la coquille (fichier 04)', () => {
     ])
     // Livrés mais pas ouverts par l'exploitant : rien n'apparaît.
     expect(visibleModules(everything, [])).toEqual([])
-    expect(visibleHomeActions(everything, ['sales', 'stock'])).toEqual([])
+    expect(visibleHomeActions(everything, ['stock'])).toEqual([])
   })
 
   it('les écrans patient suivent les droits : lecture seule sans « Nouveau patient »', () => {
@@ -250,7 +238,7 @@ describe('navigation de la coquille (fichier 04)', () => {
     const delivered = APP_MODULES.map((module) => ({ ...module, delivered: true }))
 
     const labels = visibleModules(cashier, ALL_MODULES, delivered).map((module) => module.label)
-    expect(labels).toContain('Ventes et caisse')
+    expect(labels).toContain('Ventes')
     expect(labels).not.toContain('Consultations')
     expect(labels).not.toContain('Paramètres')
 
@@ -259,9 +247,8 @@ describe('navigation de la coquille (fichier 04)', () => {
       ALL_MODULES,
       HOME_ACTIONS.map((action) => ({ ...action, delivered: true })),
     ).map((action) => action.label)
-    // La caisse lit la file du jour (agenda.read, identité administrative seulement) mais n'ouvre ni
-    // nouveau patient, ni rendez-vous, ni statistiques, ni paramètres.
-    expect(actions).toEqual(['Rechercher', 'Consultations du jour'])
+    // La caisse voit la vente, la recherche patient et la file du jour (jamais clinique ni administration).
+    expect(actions).toEqual(['Nouvelle vente', 'Rechercher', 'Consultations du jour'])
   })
 })
 
@@ -310,50 +297,63 @@ describe('mise en service progressive : un module livré reste caché tant qu’
   it('les codes de la navigation sont ceux du serveur (liste de Modules.php)', () => {
     const php = readFileSync(join(ROOT, 'app', 'Support', 'Modules.php'), 'utf8')
     const block = php.slice(php.indexOf('public const CODES'), php.indexOf('];'))
-    const server = [...block.matchAll(/'([a-z]+)'/g)].map((match) => match[1])
-    expect(server).toEqual(
-      APP_MODULES.filter((module) => module.module === undefined).map((module) => module.id),
-    )
+    const server = [...block.matchAll(/'([a-z]+)'/g)].map((match) => match[1]).sort()
+    const client = APP_MODULES.filter((module) => module.module === undefined)
+      .map((module) => module.id)
+      .sort()
+    expect(server).toEqual(client)
   })
 
-  it('Dépenses apparaît dans le menu pour la caissière et la gérante, jamais pour réception/clinicien', () => {
-    expect(visibleModules(['cash.own_session'], ALL_MODULES).map((m) => m.id)).toContain('expenses')
-    expect(visibleModules(['cash.manage'], ALL_MODULES).map((m) => m.id)).toContain('expenses')
+  it('« Caisse » apparaît dans le menu principal pour la caissière et la gérante, jamais pour réception/clinicien', () => {
+    const cash = APP_MODULES.find((entry) => entry.id === 'cash')
+    expect(cash?.label).toBe('Caisse')
+    expect(cash?.path).toBe('/ventes/caisse')
+    expect(cash?.mobileShortcut).toBe(true)
+
+    expect(visibleModules(['cash.own_session'], ALL_MODULES).map((m) => m.id)).toContain('cash')
+    expect(visibleModules(['cash.manage'], ALL_MODULES).map((m) => m.id)).toContain('cash')
+    expect(visibleModules(['cash.own_session'], ['patients']).map((m) => m.id)).not.toContain(
+      'cash',
+    )
     expect(
       visibleModules(['patient.read', 'visit.register'], ALL_MODULES).map((m) => m.id),
-    ).not.toContain('expenses')
+    ).not.toContain('cash')
     expect(
       visibleModules(['clinical.read', 'clinical.write'], ALL_MODULES).map((m) => m.id),
-    ).not.toContain('expenses')
+    ).not.toContain('cash')
   })
 
-  it('« Vente » apparaît en tête du groupe argent pour les droits de vente, jamais sans droit ou module fermé', () => {
-    const sale = APP_MODULES.find((entry) => entry.id === 'sale')
-    expect(sale?.label).toBe('Vente')
-    expect(sale?.path).toBe('/ventes/factures/nouvelle')
-    expect(sale?.mobileShortcut).toBe(true)
+  it('« Ventes » et « Caisse » apparaissent dans cet ordre pour le module sales, jamais sans droit ou module fermé', () => {
+    const sales = APP_MODULES.find((entry) => entry.id === 'sales')
+    expect(sales?.label).toBe('Ventes')
+    expect(sales?.path).toBe('/ventes/factures')
+    expect(sales?.mobileShortcut).toBe(true)
 
-    for (const permission of ['invoice.create', 'exam_fee.collect', 'payment.collect']) {
+    for (const permission of [
+      'invoice.read',
+      'invoice.create',
+      'exam_fee.collect',
+      'payment.collect',
+    ]) {
       const visible = visibleModules([permission], ['sales'])
       expect(
         visible.map((m) => m.id),
         permission,
-      ).toContain('sale')
-      // Module « sales » fermé : jamais visible.
-      expect(visibleModules([permission], ['patients']).map((m) => m.id)).not.toContain('sale')
+      ).toContain('sales')
+      expect(visibleModules([permission], ['patients']).map((m) => m.id)).not.toContain('sales')
     }
     const moneyOrder = visibleModules(
       ['invoice.create', 'invoice.read', 'cash.own_session'],
       ['sales'],
     ).map((m) => m.id)
-    expect(moneyOrder).toEqual(['sale', 'sales', 'expenses'])
+    expect(moneyOrder).toEqual(['sales', 'cash'])
     expect(
       visibleModules(['patient.read', 'visit.register', 'agenda.write'], ALL_MODULES).map(
         (m) => m.id,
       ),
-    ).not.toContain('sale')
+    ).not.toContain('sales')
     expect(
       visibleModules(['clinical.read', 'clinical.write'], ALL_MODULES).map((m) => m.id),
-    ).not.toContain('sale')
+    ).not.toContain('sales')
   })
 })

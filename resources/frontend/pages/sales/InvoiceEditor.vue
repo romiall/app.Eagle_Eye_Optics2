@@ -30,6 +30,7 @@ import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vu
 import { clinicTimeZone } from '@/app/clinicTime'
 import { useNetworkStatus } from '@/app/network'
 import { displayedLinesSha256, getInvoice, listCashSessions } from '@/app/services/billing'
+import { refreshCashDrawer } from '@/app/services/cashDrawerState'
 import { loadCurrentCashSessionWithFallback } from '@/app/services/localCash'
 import type { MutationOutcome } from '@/app/services/mutations'
 import { useMutation } from '@/app/services/useMutation'
@@ -607,6 +608,7 @@ const ISSUE_METHOD_OPTIONS = PAYMENT_METHODS.map((value) => ({
   value,
   label: paymentMethodLabel(value),
 }))
+const issuePaymentMode = ref<'full' | 'partial' | 'later'>('full')
 const issueAmount = ref<number | null>(null)
 const issueMethodValue = ref<string | null>('CASH')
 const issueReference = ref('')
@@ -638,14 +640,42 @@ const issueCashBlocked = computed(
     openCashSessionState.value === 'missing',
 )
 
-function setIssueAmount(value: number): void {
-  issueAmount.value = value
+function selectIssuePaymentMode(mode: 'full' | 'partial' | 'later'): void {
+  const total = totals.value.total ?? 0
+  issuePaymentMode.value = mode
   delete issuePaymentErrors.value.amount
-  if (value === 0) {
+  if (mode === 'full') {
+    issueAmount.value = total
+  } else if (mode === 'later') {
+    issueAmount.value = 0
     delete issuePaymentErrors.value.cashSession
     delete issuePaymentErrors.value.reference
+  } else {
+    if (issueAmount.value === null || issueAmount.value === 0 || issueAmount.value === total) {
+      issueAmount.value = null
+    }
+    requestAnimationFrame(() => {
+      document.getElementById('emission-montant-encaisse')?.focus()
+    })
   }
 }
+
+watch(issueAmount, (value) => {
+  const total = totals.value.total ?? 0
+  if (value === null) return
+  if (value === 0) issuePaymentMode.value = 'later'
+  else if (value === total && total > 0) issuePaymentMode.value = 'full'
+  else issuePaymentMode.value = 'partial'
+})
+
+const issueRecapTone = computed(() => {
+  const total = totals.value.total ?? 0
+  const amount = issueAmount.value
+  if (amount === null) return 'border-warning bg-warning-soft'
+  if (amount === 0) return 'border-line bg-surface'
+  if (amount < total) return 'border-gold bg-gold-soft/50'
+  return 'border-accent/40 bg-primary-soft'
+})
 
 watch(issueMethodValue, () => {
   delete issuePaymentErrors.value.method
@@ -694,6 +724,7 @@ async function requestIssue(): Promise<void> {
     await summaryBox.value?.focus()
     return
   }
+  issuePaymentMode.value = 'full'
   issueAmount.value = totals.value.total ?? 0
   issueMethodValue.value = 'CASH'
   issueReference.value = ''
@@ -763,6 +794,7 @@ async function afterIssue(result: MutationOutcome): Promise<void> {
       } else {
         setSalesFlash(`Facture émise : numéro ${invoice.number}.`)
       }
+      void refreshCashDrawer({ force: true })
       emit('issued', invoice, false)
       return
     }
@@ -816,6 +848,7 @@ async function afterIssue(result: MutationOutcome): Promise<void> {
               : `Facture émise sur ce poste : numéro ${invoice.number}, encaissé ${formatMoney(chosenAmount)} ${offlineMethodPhrase}, reste à encaisser ${formatMoney(invoice.total_gross - chosenAmount)}, en attente de synchronisation.`
             : `Facture émise sur ce poste : numéro ${invoice.number}, en attente de synchronisation.`,
       )
+      void refreshCashDrawer({ force: true })
       emit('issued', invoice, true)
       return
     }
@@ -1305,6 +1338,54 @@ const saveStatus = computed(() => {
         <p class="text-sm font-semibold text-ink">
           3. Combien encaisser maintenant et par quel mode ?
         </p>
+        <div
+          class="grid gap-2 sm:grid-cols-3"
+          role="group"
+          aria-label="Choix de l’encaissement immédiat"
+        >
+          <button
+            type="button"
+            :disabled="issuing"
+            :aria-pressed="issuePaymentMode === 'full'"
+            class="min-h-11 rounded-lg border px-3 py-2 text-left text-sm font-semibold transition"
+            :class="
+              issuePaymentMode === 'full'
+                ? 'border-primary bg-primary text-on-primary shadow-sm'
+                : 'border-line bg-surface text-ink hover:border-gold'
+            "
+            @click="selectIssuePaymentMode('full')"
+          >
+            Tout encaisser ({{ formatMoney(totals.total ?? 0) }})
+          </button>
+          <button
+            type="button"
+            :disabled="issuing"
+            :aria-pressed="issuePaymentMode === 'partial'"
+            class="min-h-11 rounded-lg border px-3 py-2 text-left text-sm font-semibold transition"
+            :class="
+              issuePaymentMode === 'partial'
+                ? 'border-primary bg-primary text-on-primary shadow-sm'
+                : 'border-line bg-surface text-ink hover:border-gold'
+            "
+            @click="selectIssuePaymentMode('partial')"
+          >
+            Encaisser une partie (acompte)
+          </button>
+          <button
+            type="button"
+            :disabled="issuing"
+            :aria-pressed="issuePaymentMode === 'later'"
+            class="min-h-11 rounded-lg border px-3 py-2 text-left text-sm font-semibold transition"
+            :class="
+              issuePaymentMode === 'later'
+                ? 'border-primary bg-primary text-on-primary shadow-sm'
+                : 'border-line bg-surface text-ink hover:border-gold'
+            "
+            @click="selectIssuePaymentMode('later')"
+          >
+            Encaisser plus tard (0 FCFA)
+          </button>
+        </div>
         <MoneyField
           ref="issueAmountField"
           v-model="issueAmount"
@@ -1314,23 +1395,40 @@ const saveStatus = computed(() => {
           :error="issuePaymentErrors.amount ?? null"
           :disabled="issuing"
         />
-        <div class="flex flex-wrap gap-2">
-          <AppButton
-            variant="secondary"
-            :disabled="issuing"
-            @click="setIssueAmount(totals.total ?? 0)"
-            >Tout encaisser ({{ formatMoney(totals.total ?? 0) }})</AppButton
-          >
-          <AppButton variant="secondary" :disabled="issuing" @click="setIssueAmount(0)"
-            >Encaisser plus tard (0 FCFA)</AppButton
-          >
+        <div
+          class="rounded-lg border px-3 py-2.5 text-sm text-ink"
+          :class="issueRecapTone"
+          aria-live="polite"
+        >
+          <p v-if="issueAmount === null" class="font-semibold">
+            Saisissez le montant de l’acompte encaissé maintenant (ou choisissez « Tout encaisser »
+            / « Encaisser plus tard »).
+          </p>
+          <p v-else-if="issueAmount === 0" class="font-semibold">
+            Aucun encaissement immédiat (0 FCFA) · Reste à encaisser :
+            <strong class="tabular-nums" data-montant="reste-apres-emission">{{
+              formatMoney(remainingAfterIssue)
+            }}</strong>
+          </p>
+          <p v-else-if="remainingAfterIssue > 0" class="font-semibold">
+            Acompte encaissé maintenant :
+            <strong class="tabular-nums">{{ formatMoney(issueAmount) }}</strong>
+            <template v-if="issueMethod"> ({{ paymentMethodLabel(issueMethod) }})</template> · Reste
+            à encaisser :
+            <strong class="tabular-nums" data-montant="reste-apres-emission">{{
+              formatMoney(remainingAfterIssue)
+            }}</strong>
+          </p>
+          <p v-else class="font-semibold">
+            Encaissement complet maintenant :
+            <strong class="tabular-nums">{{ formatMoney(issueAmount) }}</strong>
+            <template v-if="issueMethod"> ({{ paymentMethodLabel(issueMethod) }})</template> · Reste
+            à encaisser :
+            <strong class="tabular-nums" data-montant="reste-apres-emission">{{
+              formatMoney(remainingAfterIssue)
+            }}</strong>
+          </p>
         </div>
-        <p class="text-sm font-medium text-ink" aria-live="polite">
-          Reste à encaisser après cette vente :
-          <strong class="tabular-nums" data-montant="reste-apres-emission">{{
-            formatMoney(remainingAfterIssue)
-          }}</strong>
-        </p>
 
         <template v-if="(issueAmount ?? 0) > 0">
           <SelectField

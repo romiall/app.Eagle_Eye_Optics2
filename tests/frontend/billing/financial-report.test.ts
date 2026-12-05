@@ -393,7 +393,7 @@ describe('finance du cabinet : écran', () => {
     unmount()
   })
 
-  it('la caissière n’y accède pas ; module fermé : introuvable ; la gérante y arrive depuis « Ventes et caisse »', async () => {
+  it('la caissière n’y accède pas ; module fermé : introuvable ; la gérante y arrive depuis « Paramètres »', async () => {
     stubSalesApi({ permissions: CASHIER })
     const refused = await openApp(PAGE)
     expect(refused.router.currentRoute.value.name).toBe('acces-refuse')
@@ -412,9 +412,9 @@ describe('finance du cabinet : écran', () => {
 
     const home = stubSalesApi({ permissions: [...MANAGER, 'finance.global.read'] })
     home.on('GET', READ, () => json(200, { data: report() }))
-    const sales = await openApp('/ventes')
-    expect(textOf(sales.root)).toContain('Finance du cabinet')
-    sales.unmount()
+    const settings = await openApp('/parametres')
+    expect(textOf(settings.root)).toContain('Finance du cabinet')
+    settings.unmount()
     resetSales()
 
     stubSalesApi({ permissions: CASHIER })

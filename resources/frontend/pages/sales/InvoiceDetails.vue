@@ -16,6 +16,7 @@ import { RouterLink } from 'vue-router'
 
 import { formatInstantFr } from '@/app/clinicTime'
 import { getCurrentCashSession, getReceipt } from '@/app/services/billing'
+import { refreshCashDrawer } from '@/app/services/cashDrawerState'
 import { printRendered, type RenderedDocument } from '@/app/services/documents'
 import {
   collectionBlockedByReview,
@@ -185,6 +186,7 @@ function onRecorded(receipt: {
   }
   emit('reload')
   void cash.reload()
+  void refreshCashDrawer({ force: true })
 }
 
 async function onRecordedLocal(): Promise<void> {
@@ -192,6 +194,7 @@ async function onRecordedLocal(): Promise<void> {
   const last = pendingLocal.value[pendingLocal.value.length - 1] ?? null
   localNotice.value = { receiptNumber: last?.receiptNumber ?? null }
   showPaymentForm.value = false
+  void refreshCashDrawer({ force: true })
 }
 
 function newPayment(): void {
@@ -379,6 +382,49 @@ async function printLatestReceiptDirect(): Promise<void> {
       </p>
     </div>
 
+    <div id="encaisser" class="scroll-mt-24 space-y-4">
+      <section v-if="lastReceiptId" aria-live="polite" class="space-y-3">
+        <StateMessage state="success" title="Encaissement enregistré sur le serveur">
+          Reçu {{ lastReceiptNumber ?? '' }} créé. Reste à encaisser maintenant :
+          {{ formatMoney(amountDue) }}.
+        </StateMessage>
+        <ReceiptPanel :key="lastReceiptId" :receipt-id="lastReceiptId" highlight />
+      </section>
+
+      <section v-if="localNotice" aria-live="polite" class="space-y-3">
+        <StateMessage state="offline" title="Encaissement noté sur ce poste">
+          Encaissement enregistré sur ce poste, en attente de synchronisation avec le serveur. Reçu
+          {{ localNotice.receiptNumber ?? '' }} pris dans la plage de ce poste : son numéro ne
+          changera pas. Reste à encaisser maintenant : {{ formatMoney(amountDue) }}.
+        </StateMessage>
+      </section>
+
+      <StateMessage v-if="reviewBlocked" state="conflict" title="Encaissement du poste à revoir">
+        Un encaissement enregistré sur ce poste est en conflit : aucun nouvel encaissement sans la
+        décision de la gérante.
+      </StateMessage>
+
+      <StateMessage v-else-if="held" state="conflict" title="Facture détenue par un poste préparé">
+        Un poste préparé détient cette facture : l’encaissement se fait sur ce poste, pas depuis cet
+        écran.
+      </StateMessage>
+
+      <template v-else-if="canCollect && amountDue > 0">
+        <PaymentForm
+          v-if="showPaymentForm"
+          :key="paymentGeneration"
+          :invoice="effectiveInvoice"
+          :cash-session-id="cashSessionId"
+          :cash-session-read="cashSessionRead"
+          @recorded="onRecorded"
+          @recorded-local="onRecordedLocal"
+          @stale="emit('reload')"
+          @recheck-cash="recheckCash"
+        />
+        <AppButton v-else variant="primary" @click="newPayment">Nouvel encaissement</AppButton>
+      </template>
+    </div>
+
     <section aria-labelledby="titre-lignes-figees" class="space-y-3">
       <h2 id="titre-lignes-figees" class="text-lg font-semibold">Lignes (figées à l’émission)</h2>
       <ul class="space-y-3">
@@ -496,47 +542,6 @@ async function printLatestReceiptDirect(): Promise<void> {
         total encaissé.
       </p>
     </section>
-
-    <section v-if="lastReceiptId" aria-live="polite" class="space-y-3">
-      <StateMessage state="success" title="Encaissement enregistré sur le serveur">
-        Reçu {{ lastReceiptNumber ?? '' }} créé. Reste à encaisser maintenant :
-        {{ formatMoney(amountDue) }}.
-      </StateMessage>
-      <ReceiptPanel :key="lastReceiptId" :receipt-id="lastReceiptId" highlight />
-    </section>
-
-    <section v-if="localNotice" aria-live="polite" class="space-y-3">
-      <StateMessage state="offline" title="Encaissement noté sur ce poste">
-        Encaissement enregistré sur ce poste, en attente de synchronisation avec le serveur. Reçu
-        {{ localNotice.receiptNumber ?? '' }} pris dans la plage de ce poste : son numéro ne
-        changera pas. Reste à encaisser maintenant : {{ formatMoney(amountDue) }}.
-      </StateMessage>
-    </section>
-
-    <StateMessage v-if="reviewBlocked" state="conflict" title="Encaissement du poste à revoir">
-      Un encaissement enregistré sur ce poste est en conflit : aucun nouvel encaissement sans la
-      décision de la gérante.
-    </StateMessage>
-
-    <StateMessage v-else-if="held" state="conflict" title="Facture détenue par un poste préparé">
-      Un poste préparé détient cette facture : l’encaissement se fait sur ce poste, pas depuis cet
-      écran.
-    </StateMessage>
-
-    <template v-else-if="canCollect && amountDue > 0">
-      <PaymentForm
-        v-if="showPaymentForm"
-        :key="paymentGeneration"
-        :invoice="effectiveInvoice"
-        :cash-session-id="cashSessionId"
-        :cash-session-read="cashSessionRead"
-        @recorded="onRecorded"
-        @recorded-local="onRecordedLocal"
-        @stale="emit('reload')"
-        @recheck-cash="recheckCash"
-      />
-      <AppButton v-else variant="primary" @click="newPayment">Nouvel encaissement</AppButton>
-    </template>
 
     <StateMessage v-if="props.local" state="offline" title="Facture de ce poste">
       Cette facture est enregistrée sur ce poste, en attente de synchronisation : la remise au

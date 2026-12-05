@@ -78,7 +78,7 @@ describe('raccourcis de travail de l’accueil', () => {
 
     const cashier = visibleWorkShortcuts(rolePermissions('CASHIER'), ALL).map((s) => s.id)
     expect(cashier).toContain('cash-session')
-    expect(cashier).toContain('expenses')
+    expect(cashier).toContain('new-invoice')
     expect(cashier).toContain('invoices')
     expect(cashier).not.toContain('exams-today')
     expect(cashier).not.toContain('start-exam')
