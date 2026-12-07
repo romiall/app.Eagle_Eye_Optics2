@@ -107,6 +107,7 @@ final class CashSessionTest extends TestCase
                 ->assertJsonPath('last_closed_session.id', $second)
                 ->assertJsonPath('last_closed_session.cash_register_id', $this->registerId)
                 ->assertJsonPath('last_closed_session.counted_amount', 35000)
+                ->assertJsonPath('last_closed_session.opened_at', $later)
                 ->assertJsonPath('last_closed_session.closed_at', $later);
             $this->assertMatchesContract($response, 'schemas/resources/billing.json#/$defs/CurrentCashSessionResponse');
         }

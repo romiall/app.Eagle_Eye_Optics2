@@ -134,7 +134,7 @@ describe('routine quotidienne de caisse (matin ≥ 07h00, veille non clôturée,
     )
     first.unmount()
 
-    // 17h30 Douala après clôture du jour même -> ne redemande pas d’ouvrir pour aujourd’hui.
+    // 17h30 Douala après clôture d’une session ouverte le jour même -> ne redemande pas d’ouvrir pour aujourd’hui.
     resetSales()
     vi.setSystemTime(new Date('2026-10-15T16:30:00.000Z'))
     const apiSameDay = stubSalesApi({ permissions: CASHIER })
@@ -143,6 +143,7 @@ describe('routine quotidienne de caisse (matin ≥ 07h00, veille non clôturée,
         data: null,
         last_closed_session: {
           ...LAST_CLOSED_YESTERDAY,
+          opened_at: '2026-10-15T07:05:00.000Z',
           closed_at: '2026-10-15T16:10:00.000Z',
         },
       }),
@@ -153,6 +154,28 @@ describe('routine quotidienne de caisse (matin ≥ 07h00, veille non clôturée,
       false,
     )
     second.unmount()
+
+    // 08h30 Douala juste après clôture tardive ce matin d’une ancienne session ouverte un jour précédent -> demande bien d’ouvrir la journée d’aujourd’hui.
+    resetSales()
+    vi.setSystemTime(new Date('2026-10-15T07:30:00.000Z'))
+    const apiLateClose = stubSalesApi({ permissions: CASHIER })
+    apiLateClose.on('GET', /^\/api\/v1\/cash-sessions\/current$/, () =>
+      json(200, {
+        data: null,
+        last_closed_session: {
+          ...LAST_CLOSED_YESTERDAY,
+          counted_amount: 0,
+          opened_at: '2026-10-01T08:00:00.000Z',
+          closed_at: '2026-10-15T07:25:00.000Z',
+        },
+      }),
+    )
+    const third = await openApp('/ventes/factures')
+    const lateDialog = third.root.querySelector<HTMLDialogElement>('[data-caisse-routine="modale"]')
+    await vi.waitFor(() => expect(lateDialog?.hasAttribute('open')).toBe(true))
+    expect(textOf(lateDialog!)).toContain('Ouvrir la caisse du jour')
+    expect(textOf(lateDialog!)).toMatch(/0\s*FCFA/)
+    third.unmount()
   })
 
   it('signale une session de la veille restée ouverte et guide vers la clôture sans bloquer la page Caisse', async () => {

@@ -51,7 +51,7 @@ final class CashPresenter
      * Résumé minimal de la dernière clôture du cabinet (`LastClosedCashSession`) : utilisé pour pré-remplir
      * et confirmer le fond de caisse le matin ainsi que pour afficher le dernier montant en tiroir.
      *
-     * @return array{id: string, cash_register_id: string, counted_amount: int, closed_at: string}
+     * @return array{id: string, cash_register_id: string, counted_amount: int, opened_at: string, closed_at: string}
      */
     public static function lastClosedSummary(stdClass $session): array
     {
@@ -59,6 +59,7 @@ final class CashPresenter
             'id' => (string) $session->id,
             'cash_register_id' => (string) $session->cash_register_id,
             'counted_amount' => (int) $session->counted_amount,
+            'opened_at' => self::instant((string) $session->opened_at),
             'closed_at' => self::instant((string) $session->closed_at),
         ];
     }

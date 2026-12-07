@@ -196,6 +196,7 @@ export async function refreshCashDrawer(options: { force?: boolean } = {}): Prom
             id: first.id,
             cash_register_id: first.cash_register_id,
             counted_amount: first.counted_amount,
+            opened_at: first.opened_at,
             closed_at: first.closed_at,
           }
         }

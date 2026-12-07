@@ -3819,7 +3819,7 @@
       }
     },
     "LastClosedCashSession": {
-      "description": "Résumé de la dernière clôture de caisse du cabinet : montant compté à la clôture précédente et date, pour la confirmation matinale du fond de caisse.",
+      "description": "Résumé de la dernière clôture de caisse du cabinet : montant compté à la clôture précédente, date d'ouverture et date de clôture, pour la confirmation matinale du fond de caisse.",
       "type": "object",
       "additionalProperties": false,
       "required": [
@@ -3837,6 +3837,9 @@
         },
         "counted_amount": {
           "$ref": "../../schemas/common.json#/$defs/MoneyXaf"
+        },
+        "opened_at": {
+          "$ref": "../../schemas/common.json#/$defs/Instant"
         },
         "closed_at": {
           "$ref": "../../schemas/common.json#/$defs/Instant"

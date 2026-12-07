@@ -85,9 +85,12 @@ const gateMode = computed<'stale-open' | 'morning-open' | null>(() => {
   }
 
   const lastClosed = cashDrawer.value.lastClosed
+  const lastClosedSessionDay =
+    lastClosed === null ? null : civilDayOfInstant(lastClosed.opened_at ?? lastClosed.closed_at)
   if (
     lastClosed !== null &&
-    civilDayOfInstant(lastClosed.closed_at) < today &&
+    lastClosedSessionDay !== null &&
+    lastClosedSessionDay < today &&
     clock.value.minutesSinceMidnight >= MORNING_START_MINUTES &&
     cashDrawer.value.morningGateDismissedDay !== today
   ) {

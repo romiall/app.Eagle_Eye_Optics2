@@ -8773,12 +8773,13 @@ export interface CashSessionResponse {
 data: CashSession
 }
 /**
- * Résumé de la dernière clôture de caisse du cabinet : montant compté à la clôture précédente et date, pour la confirmation matinale du fond de caisse.
+ * Résumé de la dernière clôture de caisse du cabinet : montant compté à la clôture précédente, date d'ouverture et date de clôture, pour la confirmation matinale du fond de caisse.
  */
 export interface LastClosedCashSession {
 id: Ulid
 cash_register_id: Ulid
 counted_amount: MoneyXaf
+opened_at?: Instant
 closed_at: Instant
 }
 /**
