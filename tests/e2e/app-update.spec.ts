@@ -22,7 +22,12 @@ import {
   readDeviceDatabase,
 } from './support/device-db'
 import { startLaravelServer } from './support/laravel-server'
-import { UPDATE_BACKEND_PORT, UPDATE_PROXY_PORT } from './support/ports'
+import {
+  AUTO_UPDATE_BACKEND_PORT,
+  AUTO_UPDATE_PROXY_PORT,
+  UPDATE_BACKEND_PORT,
+  UPDATE_PROXY_PORT,
+} from './support/ports'
 import { newProfileDirectory, openProfile, removeProfileDirectory } from './support/profile'
 import { startUpdateProxy } from './support/update-proxy'
 
@@ -361,6 +366,52 @@ test.describe('mise à jour de l’application (O06, AT45)', () => {
         },
       })
       expect(released.status(), await released.text()).toBe(200)
+    } finally {
+      await context.close().catch(() => undefined)
+      await proxy.stop().catch(() => undefined)
+      await backend.stop().catch(() => undefined)
+      removeProfileDirectory(profile)
+    }
+  })
+
+  test('sur un poste libre sans saisie en cours, une nouvelle version s’installe automatiquement sans clic', async () => {
+    test.setTimeout(300_000)
+    const profile = newProfileDirectory()
+    const autoOrigin = `http://127.0.0.1:${AUTO_UPDATE_PROXY_PORT}`
+    const backend = await startLaravelServer(AUTO_UPDATE_BACKEND_PORT, {
+      SANCTUM_STATEFUL_DOMAINS: `127.0.0.1:${AUTO_UPDATE_PROXY_PORT}`,
+      APP_URL: autoOrigin,
+    })
+    const proxy = await startUpdateProxy({
+      port: AUTO_UPDATE_PROXY_PORT,
+      backend: backend.url,
+      buildDirectory: BUILD_DIRECTORY,
+    })
+    const context = await openProfile(profile, proxy.origin)
+
+    try {
+      const page = await context.newPage()
+      await signIn(page, 'MANAGER')
+      expect(await activeServiceWorkerScope(page)).toMatch(/\/$/)
+      // Rechargement initial pour que le service worker de l'ancienne version contrôle la page.
+      await page.reload()
+      await expect
+        .poll(() => page.evaluate(() => navigator.serviceWorker.controller !== null))
+        .toBe(true)
+
+      const footer = page.getByRole('contentinfo')
+      await expect(footer).toContainText(`build ${proxy.older.id}`)
+
+      // Nouvelle version déployée : la personne continue simplement à naviguer dans l'application,
+      // sans cliquer ni sur « Vérifier les mises à jour » ni sur « Installer la nouvelle version ».
+      proxy.serve('NEW')
+      await navigateInApp(page, '/patients')
+
+      await expect(footer).toContainText(`build ${proxy.current.id}`, { timeout: 90_000 })
+      await expect(footer).not.toContainText(`build ${proxy.older.id}`)
+      await expect(page.getByRole('region', { name: BANNER_TITLE })).toHaveCount(0)
+      await expect(page).toHaveURL(/\/patients$/)
+      await expect(page.getByRole('button', { name: 'Se déconnecter' })).toBeVisible()
     } finally {
       await context.close().catch(() => undefined)
       await proxy.stop().catch(() => undefined)

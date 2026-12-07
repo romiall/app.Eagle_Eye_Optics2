@@ -1,8 +1,27 @@
-import { onBeforeUnmount, onMounted, toValue, type MaybeRefOrGetter } from 'vue'
+import {
+  computed,
+  onBeforeUnmount,
+  onMounted,
+  shallowRef,
+  toValue,
+  type MaybeRefOrGetter,
+} from 'vue'
 import { onBeforeRouteLeave, onBeforeRouteUpdate } from 'vue-router'
 
 export const UNSAVED_CHANGES_MESSAGE =
   'Des saisies ne sont pas encore enregistrées. Quitter cet écran sans les enregistrer ?'
+
+const activeDirtyGuards = shallowRef<readonly (() => boolean)[]>([])
+
+/** Vrai tant qu'au moins un écran monté déclare une saisie non enregistrée. */
+export const hasUnsavedChanges = computed<boolean>(() =>
+  activeDirtyGuards.value.some((isDirty) => isDirty()),
+)
+
+/** Réinitialise le registre global des gardes montées (tests uniquement). */
+export function resetUnsavedChangesForTests(): void {
+  activeDirtyGuards.value = []
+}
 
 /**
  * « Quitter une page avec données non sauvegardées demande confirmation » (fichier 04) : à utiliser
@@ -17,17 +36,24 @@ export function useUnsavedChangesGuard(
   dirty: MaybeRefOrGetter<boolean>,
   confirmLeave: (message: string) => boolean = (message) => window.confirm(message),
 ): void {
-  const guard = (): boolean => !toValue(dirty) || confirmLeave(UNSAVED_CHANGES_MESSAGE)
+  const isDirty = (): boolean => Boolean(toValue(dirty))
+  const guard = (): boolean => !isDirty() || confirmLeave(UNSAVED_CHANGES_MESSAGE)
   onBeforeRouteLeave(guard)
   onBeforeRouteUpdate(guard)
 
   function onBeforeUnload(event: BeforeUnloadEvent): void {
-    if (!toValue(dirty)) return
+    if (!isDirty()) return
     event.preventDefault()
     // Navigateurs anciens (Chrome/Edge < 119) : returnValue doit aussi être posé (texte non affiché).
     event.returnValue = true
   }
 
-  onMounted(() => window.addEventListener('beforeunload', onBeforeUnload))
-  onBeforeUnmount(() => window.removeEventListener('beforeunload', onBeforeUnload))
+  onMounted(() => {
+    activeDirtyGuards.value = [...activeDirtyGuards.value, isDirty]
+    window.addEventListener('beforeunload', onBeforeUnload)
+  })
+  onBeforeUnmount(() => {
+    activeDirtyGuards.value = activeDirtyGuards.value.filter((candidate) => candidate !== isDirty)
+    window.removeEventListener('beforeunload', onBeforeUnload)
+  })
 }

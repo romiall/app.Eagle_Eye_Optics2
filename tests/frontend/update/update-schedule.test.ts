@@ -29,6 +29,7 @@ function context(overrides: Partial<UpdateCheckContext> = {}): UpdateCheckContex
 describe('recherche d’une nouvelle version', () => {
   it('cherche au retour sur l’application quand rien n’a encore été cherché', () => {
     expect(shouldCheckForUpdate(context())).toBe(true)
+    expect(shouldCheckForUpdate(context({ trigger: 'navigation' }))).toBe(true)
     expect(shouldCheckForUpdate(context({ trigger: 'online' }))).toBe(true)
     expect(shouldCheckForUpdate(context({ trigger: 'periodic' }))).toBe(true)
   })
@@ -36,12 +37,16 @@ describe('recherche d’une nouvelle version', () => {
   it('respecte le plancher entre deux recherches automatiques', () => {
     const recent = NOW - (UPDATE_CHECK_MIN_GAP_MS - 1)
     expect(shouldCheckForUpdate(context({ lastCheckAt: recent }))).toBe(false)
+    expect(shouldCheckForUpdate(context({ trigger: 'navigation', lastCheckAt: recent }))).toBe(
+      false,
+    )
     expect(shouldCheckForUpdate(context({ lastCheckAt: NOW - UPDATE_CHECK_MIN_GAP_MS }))).toBe(true)
     expect(shouldCheckForUpdate(context({ trigger: 'periodic', lastCheckAt: recent }))).toBe(false)
   })
 
   it('une recherche automatique attend que la page soit affichée', () => {
     expect(shouldCheckForUpdate(context({ visible: false }))).toBe(false)
+    expect(shouldCheckForUpdate(context({ trigger: 'navigation', visible: false }))).toBe(false)
     expect(shouldCheckForUpdate(context({ trigger: 'periodic', visible: false }))).toBe(false)
   })
 
@@ -52,14 +57,14 @@ describe('recherche d’une nouvelle version', () => {
   })
 
   it('jamais hors ligne, jamais pendant une autre recherche', () => {
-    for (const trigger of ['return', 'online', 'periodic', 'manual'] as const) {
+    for (const trigger of ['return', 'navigation', 'online', 'periodic', 'manual'] as const) {
       expect(shouldCheckForUpdate(context({ trigger, online: false })), trigger).toBe(false)
       expect(shouldCheckForUpdate(context({ trigger, searching: true })), trigger).toBe(false)
     }
   })
 
-  it('le minuteur périodique est d’un quart d’heure, le plancher d’une minute', () => {
-    expect(UPDATE_CHECK_PERIOD_MS).toBe(15 * 60 * 1000)
+  it('le minuteur périodique est de cinq minutes, le plancher d’une minute', () => {
+    expect(UPDATE_CHECK_PERIOD_MS).toBe(5 * 60 * 1000)
     expect(UPDATE_CHECK_MIN_GAP_MS).toBe(60 * 1000)
   })
 })

@@ -3,7 +3,11 @@ import { defineComponent, h, ref } from 'vue'
 import { createMemoryHistory, createRouter, RouterView } from 'vue-router'
 import { describe, expect, it, vi } from 'vitest'
 
-import { UNSAVED_CHANGES_MESSAGE, useUnsavedChangesGuard } from '@/app/unsavedChanges'
+import {
+  hasUnsavedChanges,
+  UNSAVED_CHANGES_MESSAGE,
+  useUnsavedChangesGuard,
+} from '@/app/unsavedChanges'
 
 const dirty = ref(false)
 const confirmLeave = vi.fn<(message: string) => boolean>(() => false)
@@ -94,5 +98,23 @@ describe('saisies non enregistrées (fichier 04)', () => {
     expect(confirmLeave).toHaveBeenCalledWith(UNSAVED_CHANGES_MESSAGE)
     expect(router.currentRoute.value.path).toBe('/dossier/1')
     wrapper.unmount()
+  })
+
+  it('expose réactivement hasUnsavedChanges tant qu’un écran monté a une saisie en cours', async () => {
+    dirty.value = false
+    expect(hasUnsavedChanges.value).toBe(false)
+    const { wrapper } = await setup()
+    expect(hasUnsavedChanges.value).toBe(false)
+
+    dirty.value = true
+    expect(hasUnsavedChanges.value).toBe(true)
+
+    dirty.value = false
+    expect(hasUnsavedChanges.value).toBe(false)
+
+    dirty.value = true
+    expect(hasUnsavedChanges.value).toBe(true)
+    wrapper.unmount()
+    expect(hasUnsavedChanges.value).toBe(false)
   })
 })

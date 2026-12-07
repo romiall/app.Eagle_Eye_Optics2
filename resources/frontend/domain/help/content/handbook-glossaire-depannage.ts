@@ -801,7 +801,7 @@ export const TOPICS_GLOSSAIRE_DEPANNAGE: readonly HandbookTopic[] = [
         items: [
           {
             q: 'Un bandeau « Une nouvelle version de l’application est prête » s’affiche en haut de l’écran. Que faire ?',
-            a: 'Votre écran affiche encore l’ancienne version : les corrections récentes n’y apparaissent pas. Terminez ou enregistrez ce que vous faisiez, puis cliquez sur « Installer la nouvelle version ». La page se recharge en quelques secondes. Rien n’est supprimé, et vous restez connecté. Si le poste était déverrouillé, il se verrouille : saisissez de nouveau votre secret local. Le bandeau reste affiché tant que vous n’avez pas installé.',
+            a: 'Sur un poste en ligne sans saisie en cours ni pièce en attente, la mise à jour s’installe automatiquement en quelques secondes. Si le bandeau reste affiché, c’est qu’une saisie est en cours (la mise à jour s’appliquera dès que vous aurez enregistré) ou que des pièces attendent encore leur envoi au serveur : cliquez alors sur « Installer la nouvelle version » quand vous êtes prêt. Rien n’est supprimé et vous restez connecté. Si le poste était déverrouillé, il se verrouille : saisissez de nouveau votre secret local.',
           },
           {
             q: 'Le bouton « Installer la nouvelle version » est grisé.',

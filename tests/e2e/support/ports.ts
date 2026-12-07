@@ -32,6 +32,10 @@ export const UPDATE_BACKEND_PORT = MAIN_PORT + 8
 /** Proxy à deux versions de l'application du test de mise à jour (O06) : c'est lui que le navigateur interroge. */
 export const UPDATE_PROXY_PORT = MAIN_PORT + 9
 
+/** Serveur PHP et proxy dédiés au test de mise à jour automatique sans clic (évite tout réemploi immédiat de port). */
+export const AUTO_UPDATE_BACKEND_PORT = MAIN_PORT + 10
+export const AUTO_UPDATE_PROXY_PORT = MAIN_PORT + 11
+
 /**
  * Nom d'hôte du cabinet pour le test d'origine HTTPS. Il se termine par « .test » (TLD réservé,
  * jamais résolu sur Internet) et playwright.config.ts le fait pointer vers 127.0.0.1 dans Chromium.

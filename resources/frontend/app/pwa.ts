@@ -10,7 +10,7 @@ export function registerServiceWorker(): Workbox | null {
     return null
   }
 
-  const workbox = new Workbox('/sw.js', { scope: '/' })
+  const workbox = new Workbox('/sw.js', { scope: '/', updateViaCache: 'none' })
   void workbox.register()
   return workbox
 }

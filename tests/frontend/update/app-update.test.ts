@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   appUpdateState,
   applyUpdate,
+  AUTO_APPLY_SETTLE_MS,
   checkForUpdate,
   INSTALL_STALL_MS,
   RELOAD_REFUSED_MS,
@@ -18,10 +19,14 @@ import type { UpdateReadiness } from '@/offline/update/updateGate'
 import { fakeEnvironment, FakeWorkbox, type FakeEnvironment } from './support'
 
 /**
- * Service de mise à jour de l'application (O06) : une nouvelle version est cherchée au retour sur l'application, annoncée
- * quand elle attend, et JAMAIS installée sans accord ni malgré un blocage ; le rechargement n'a lieu que si c'est cette
- * page qui a demandé l'installation. Le contrôle du poste est remplacé par des décisions fictives (ses règles sont
- * éprouvées par tests/frontend/offline/update.test.ts) ; le vrai service worker, par tests/e2e/app-update.spec.ts.
+ * Service de mise à jour de l'application (O06) :
+ *  - une nouvelle version est cherchée au retour sur l'application, lors de la navigation, au retour du réseau, au
+ *    minuteur et sur demande ;
+ *  - si le poste est LIBRE (`FREE`) et qu'aucune saisie n'est en cours, elle s'installe et recharge automatiquement ;
+ *  - si une saisie est en cours, elle attend son enregistrement puis s'applique après le court délai de stabilisation ;
+ *  - si des pièces attendent (`CONFIRM`) ou qu'un point bloque (`BLOCKED`), elle n'est JAMAIS installée d'office.
+ * Le contrôle du poste est remplacé par des décisions fictives (règles éprouvées par tests/frontend/offline/update.test.ts) ;
+ * le vrai service worker, par tests/e2e/app-update.spec.ts.
  */
 const vault = vi.hoisted(() => ({ updateReadinessForThisDevice: vi.fn() }))
 vi.mock('@/app/services/vault', () => vault)
@@ -70,7 +75,7 @@ describe('annonce d’une nouvelle version', () => {
     expect(workbox.update).not.toHaveBeenCalled()
   })
 
-  it('une version qui attend est annoncée avec le contrôle du poste', async () => {
+  it('une version qui attend avec pièces en attente est annoncée sans installation automatique', async () => {
     start()
     expect(appUpdateState.value.supported).toBe(true)
     expect(appUpdateState.value.available).toBe(false)
@@ -78,6 +83,8 @@ describe('annonce d’une nouvelle version', () => {
     expect(appUpdateState.value.available).toBe(true)
     expect(appUpdateState.value.readiness).toEqual(CONFIRM)
     expect(appUpdateState.value.checking).toBe(false)
+    expect(appUpdateState.value.applying).toBe(false)
+    expect(workbox.messageSkipWaiting).not.toHaveBeenCalled()
   })
 
   it('le téléchargement de la nouvelle version est signalé avant son annonce', async () => {
@@ -85,7 +92,7 @@ describe('annonce d’une nouvelle version', () => {
     workbox.emit('installing')
     expect(appUpdateState.value.downloading).toBe(true)
     expect(appUpdateState.value.available).toBe(false)
-    await announce()
+    await announce(CONFIRM)
     expect(appUpdateState.value.downloading).toBe(false)
     expect(appUpdateState.value.available).toBe(true)
 
@@ -109,7 +116,7 @@ describe('annonce d’une nouvelle version', () => {
 
   it('les détails se déplient et se replient, la bannière reste', async () => {
     start()
-    await announce()
+    await announce(CONFIRM)
     expect(appUpdateState.value.expanded).toBe(false)
     toggleUpdateDetails()
     expect(appUpdateState.value.expanded).toBe(true)
@@ -120,7 +127,7 @@ describe('annonce d’une nouvelle version', () => {
 })
 
 describe('recherche d’une nouvelle version au retour sur l’application', () => {
-  it('au retour, au réseau revenu et au minuteur, le navigateur cherche une nouvelle version', async () => {
+  it('au retour, à la navigation, au réseau revenu et au minuteur, le navigateur cherche une nouvelle version', async () => {
     start()
     environment.fireReturn('return')
     await flushPromises()
@@ -128,14 +135,18 @@ describe('recherche d’une nouvelle version au retour sur l’application', () 
     expect(appUpdateState.value.lastCheckedAt).toBe(environment.clock.now)
 
     environment.clock.now += UPDATE_CHECK_MIN_GAP_MS
+    await checkForUpdate('navigation')
+    expect(workbox.update).toHaveBeenCalledTimes(2)
+
+    environment.clock.now += UPDATE_CHECK_MIN_GAP_MS
     environment.fireReturn('online')
     await flushPromises()
-    expect(workbox.update).toHaveBeenCalledTimes(2)
+    expect(workbox.update).toHaveBeenCalledTimes(3)
 
     environment.clock.now += UPDATE_CHECK_MIN_GAP_MS
     environment.firePeriodic()
     await flushPromises()
-    expect(workbox.update).toHaveBeenCalledTimes(3)
+    expect(workbox.update).toHaveBeenCalledTimes(4)
   })
 
   it('deux retours rapprochés ne cherchent qu’une fois ; la demande de la personne passe toujours', async () => {
@@ -156,6 +167,7 @@ describe('recherche d’une nouvelle version au retour sur l’application', () 
     environment.page.visible = false
     environment.fireReturn()
     environment.firePeriodic()
+    await checkForUpdate('navigation')
     await flushPromises()
     environment.page.visible = true
     environment.page.online = false
@@ -201,17 +213,20 @@ describe('recherche d’une nouvelle version au retour sur l’application', () 
     expect(appUpdateState.value.searching).toBe(false)
   })
 
-  it('une version déjà annoncée voit son contrôle du poste refait à chaque recherche', async () => {
+  it('une version déjà annoncée voit son contrôle du poste refait à chaque recherche et s’applique si le blocage est levé', async () => {
     start()
     await announce(BLOCKED)
+    expect(workbox.messageSkipWaiting).not.toHaveBeenCalled()
     vault.updateReadinessForThisDevice.mockClear()
     vault.updateReadinessForThisDevice.mockResolvedValue(FREE)
     await checkForUpdate('manual')
     expect(vault.updateReadinessForThisDevice).toHaveBeenCalledTimes(1)
     expect(appUpdateState.value.readiness).toEqual(FREE)
+    expect(appUpdateState.value.applying).toBe(true)
+    expect(workbox.messageSkipWaiting).toHaveBeenCalledTimes(1)
   })
 
-  it('débrancher retire les écouteurs et le minuteur', () => {
+  it('débrancher retire les écouteurs, la surveillance de saisie et le minuteur', () => {
     const stop = start()
     expect(workbox.listenerCount('waiting')).toBe(1)
     expect(workbox.listenerCount('controlling')).toBe(1)
@@ -220,13 +235,67 @@ describe('recherche d’une nouvelle version au retour sur l’application', () 
     expect(workbox.listenerCount('controlling')).toBe(0)
     expect(environment.removedReturn).toBe(1)
     expect(environment.stoppedPeriodic).toBe(1)
+    expect(environment.removedUnsaved).toBe(1)
   })
 })
 
-describe('installation : sur demande, jamais forcée', () => {
+describe('installation automatique sûre et garde-fous hors ligne', () => {
   it('rien n’est installé sans version en attente', async () => {
     start()
     expect(await applyUpdate(true)).toBe('UNAVAILABLE')
+    expect(workbox.messageSkipWaiting).not.toHaveBeenCalled()
+  })
+
+  it('poste libre et aucune saisie en cours : installe et recharge automatiquement sans clic', async () => {
+    start()
+    await announce(FREE)
+    expect(appUpdateState.value.applying).toBe(true)
+    expect(appUpdateState.value.deferredByUnsavedChanges).toBe(false)
+    expect(workbox.messageSkipWaiting).toHaveBeenCalledTimes(1)
+    expect(environment.reload).not.toHaveBeenCalled()
+
+    workbox.emit('controlling')
+    expect(environment.reload).toHaveBeenCalledTimes(1)
+  })
+
+  it('saisie non enregistrée en cours : diffère l’installation puis l’applique automatiquement après enregistrement', async () => {
+    start()
+    environment.setUnsavedChanges(true)
+    await announce(FREE)
+    expect(appUpdateState.value.available).toBe(true)
+    expect(appUpdateState.value.applying).toBe(false)
+    expect(appUpdateState.value.deferredByUnsavedChanges).toBe(true)
+    expect(workbox.messageSkipWaiting).not.toHaveBeenCalled()
+
+    // La saisie est enregistrée : un court délai laisse aboutir toute redirection post-enregistrement.
+    environment.setUnsavedChanges(false)
+    expect(AUTO_APPLY_SETTLE_MS).toBe(1_000)
+    expect(workbox.messageSkipWaiting).not.toHaveBeenCalled()
+
+    environment.fireAutoApply()
+    await flushPromises()
+    expect(appUpdateState.value.applying).toBe(true)
+    expect(appUpdateState.value.deferredByUnsavedChanges).toBe(false)
+    expect(workbox.messageSkipWaiting).toHaveBeenCalledTimes(1)
+
+    workbox.emit('controlling')
+    expect(environment.reload).toHaveBeenCalledTimes(1)
+  })
+
+  it('si une pièce hors ligne a été créée pendant la saisie, l’installation différée renonce et laisse le bandeau de confirmation', async () => {
+    start()
+    environment.setUnsavedChanges(true)
+    await announce(FREE)
+    expect(workbox.messageSkipWaiting).not.toHaveBeenCalled()
+
+    // Pendant l'enregistrement hors ligne, une pièce en attente apparaît : la revérification bloque l'auto-apply.
+    vault.updateReadinessForThisDevice.mockResolvedValue(CONFIRM)
+    environment.setUnsavedChanges(false)
+    environment.fireAutoApply()
+    await flushPromises()
+    expect(appUpdateState.value.readiness).toEqual(CONFIRM)
+    expect(appUpdateState.value.applying).toBe(false)
+    expect(appUpdateState.value.deferredByUnsavedChanges).toBe(false)
     expect(workbox.messageSkipWaiting).not.toHaveBeenCalled()
   })
 
@@ -249,19 +318,9 @@ describe('installation : sur demande, jamais forcée', () => {
     expect(appUpdateState.value.applying).toBe(true)
   })
 
-  it('sans pièce en attente, l’installation demandée recharge la page quand la nouvelle version prend la main', async () => {
+  it('un rechargement refusé (beforeunload) bascule sur le bandeau manuel sans boucler', async () => {
     start()
     await announce(FREE)
-    expect(await applyUpdate(false)).toBe('APPLIED')
-    expect(environment.reload).not.toHaveBeenCalled()
-    workbox.emit('controlling')
-    expect(environment.reload).toHaveBeenCalledTimes(1)
-  })
-
-  it('un rechargement refusé (saisie non enregistrée) laisse cette page à recharger, sans rien perdre', async () => {
-    start()
-    await announce(FREE)
-    await applyUpdate(false)
     workbox.emit('controlling')
     expect(environment.reload).toHaveBeenCalledTimes(1)
     // La page est encore là après le délai : le navigateur a demandé confirmation et la personne a refusé.
@@ -271,28 +330,46 @@ describe('installation : sur demande, jamais forcée', () => {
     expect(appUpdateState.value.available).toBe(false)
     expect(appUpdateState.value.reloadNeeded).toBe(true)
     expect(appUpdateState.value.installStalled).toBe(false)
+    expect(appUpdateState.value.deferredByUnsavedChanges).toBe(false)
   })
 
-  it('une installation qui ne prend pas la main est dite non aboutie, sans rien perdre', async () => {
+  it('une installation qui ne prend pas la main est dite non aboutie et ne boucle pas', async () => {
     start()
     await announce(FREE)
-    await applyUpdate(false)
     expect(INSTALL_STALL_MS).toBe(20_000)
     environment.fireStall()
     expect(appUpdateState.value.applying).toBe(false)
     expect(appUpdateState.value.installStalled).toBe(true)
     expect(appUpdateState.value.available).toBe(true)
     expect(environment.reload).not.toHaveBeenCalled()
+
+    // Même si une vérification repasse ensuite, l'auto-apply ne boucle pas tant que l'installation a échoué.
+    await checkForUpdate('manual')
+    expect(workbox.messageSkipWaiting).toHaveBeenCalledTimes(1)
   })
 
-  it('une version installée depuis une autre fenêtre ne recharge pas cette page d’office : elle prévient', async () => {
+  it('une version installée depuis une autre fenêtre recharge automatiquement cette page si aucune saisie n’est en cours', async () => {
     start()
-    await announce(FREE)
+    workbox.emit('controlling')
+    expect(environment.reload).toHaveBeenCalledTimes(1)
+  })
+
+  it('une version installée depuis une autre fenêtre diffère le rechargement pendant une saisie en cours', async () => {
+    start()
+    environment.setUnsavedChanges(true)
     workbox.emit('controlling')
     expect(environment.reload).not.toHaveBeenCalled()
     expect(appUpdateState.value.reloadNeeded).toBe(true)
+    expect(appUpdateState.value.deferredByUnsavedChanges).toBe(true)
     expect(appUpdateState.value.available).toBe(false)
-    reloadApplication()
+
+    // Dès la fin de la saisie, le rechargement automatique se déclenche après le délai de stabilisation.
+    environment.setUnsavedChanges(false)
+    environment.fireAutoApply()
     expect(environment.reload).toHaveBeenCalledTimes(1)
+
+    // Le rechargement manuel reste toujours disponible.
+    reloadApplication()
+    expect(environment.reload).toHaveBeenCalledTimes(2)
   })
 })

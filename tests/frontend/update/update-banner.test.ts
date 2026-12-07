@@ -92,7 +92,7 @@ describe('bandeau « nouvelle version »', () => {
 
   it('est collé en haut de l’écran, nommé, et ne peut pas être masqué', async () => {
     mountPrompt()
-    await announce(FREE)
+    await announce(CONFIRM)
     const section = wrapper?.find('section')
     expect(section?.exists()).toBe(true)
     expect(section?.attributes('role')).toBe('region')
@@ -105,19 +105,31 @@ describe('bandeau « nouvelle version »', () => {
     expect(document.documentElement.classList.contains('has-update-banner')).toBe(true)
   })
 
-  it('dit sans détour que l’ancienne version est encore affichée', async () => {
+  it('dit sans détour que l’ancienne version est encore affichée lorsque le bandeau attend une action', async () => {
     mountPrompt()
-    await announce(FREE)
+    await announce(CONFIRM)
     const text = wrapper?.text() ?? ''
     expect(text).toContain('Vous utilisez encore l’ancienne version')
     expect(text).toContain(
       'les corrections récentes ne s’affichent pas tant que vous ne l’installez pas',
+    )
+  })
+
+  it('pendant une saisie non enregistrée sur un poste libre, prévient que la mise à jour s’installera automatiquement après enregistrement', async () => {
+    mountPrompt()
+    environment.setUnsavedChanges(true)
+    await announce(FREE)
+    expect(workbox.messageSkipWaiting).not.toHaveBeenCalled()
+    const text = wrapper?.text() ?? ''
+    expect(text).toContain(
+      'Elle s’installera automatiquement dès que votre saisie en cours sera enregistrée.',
     )
     expect(text).toContain('Aucune pièce n’attend sur ce poste')
   })
 
   it('les détails expliquent ce que l’installation fait, ne fait pas, et ce qu’il faut faire avant', async () => {
     mountPrompt()
+    environment.setUnsavedChanges(true)
     await announce(FREE)
     const toggle = button('Voir les détails')
     expect(toggle?.attributes('aria-expanded')).toBe('false')
@@ -137,11 +149,9 @@ describe('bandeau « nouvelle version »', () => {
     expect(wrapper?.find('section').exists()).toBe(true)
   })
 
-  it('sans blocage ni pièce en attente, un clic installe et la page se recharge à la prise de contrôle', async () => {
+  it('poste libre et aucune saisie en cours : installe automatiquement et recharge à la prise de contrôle', async () => {
     mountPrompt()
     await announce(FREE)
-    await button('Installer la nouvelle version')?.trigger('click')
-    await flushPromises()
     expect(workbox.messageSkipWaiting).toHaveBeenCalledTimes(1)
     expect(wrapper?.text()).toContain('La page va se recharger dans un instant.')
     workbox.emit('controlling')
@@ -190,8 +200,6 @@ describe('bandeau « nouvelle version »', () => {
   it('une installation qui n’aboutit pas invite à recharger la page', async () => {
     mountPrompt()
     await announce(FREE)
-    await button('Installer la nouvelle version')?.trigger('click')
-    await flushPromises()
     environment.fireStall()
     await flushPromises()
     expect(wrapper?.text()).toContain(
@@ -201,12 +209,13 @@ describe('bandeau « nouvelle version »', () => {
     expect(environment.reload).toHaveBeenCalledTimes(1)
   })
 
-  it('quand une autre fenêtre a installé la version, cette page est priée de se recharger', async () => {
+  it('quand une autre fenêtre a installé la version pendant une saisie, cette page explique le rechargement automatique et offre le bouton', async () => {
     mountPrompt()
-    await announce(FREE)
+    environment.setUnsavedChanges(true)
     workbox.emit('controlling')
     await flushPromises()
     expect(wrapper?.find('h2').text()).toContain('Cette page doit être rechargée')
+    expect(wrapper?.text()).toContain('se rechargera automatiquement')
     expect(wrapper?.text()).toContain('rien n’est supprimé')
     expect(button('Installer la nouvelle version')).toBeUndefined()
     await button('Recharger la page')?.trigger('click')
@@ -215,7 +224,7 @@ describe('bandeau « nouvelle version »', () => {
 
   it('le bandeau se retire de lui-même quand il n’y a plus rien à installer', async () => {
     mountPrompt()
-    await announce(FREE)
+    await announce(CONFIRM)
     expect(document.documentElement.classList.contains('has-update-banner')).toBe(true)
     wrapper?.unmount()
     wrapper = null
@@ -255,10 +264,20 @@ describe('pied de page « Version de l’application »', () => {
     await flushPromises()
     expect(wrapper?.find('[role="status"]').text()).toContain('La recherche a échoué')
 
-    vault.updateReadinessForThisDevice.mockResolvedValue(FREE)
+    vault.updateReadinessForThisDevice.mockResolvedValue(CONFIRM)
     workbox.emit('waiting')
     await flushPromises()
     expect(wrapper?.find('[role="status"]').text()).toContain('installez-la depuis le bandeau')
+  })
+
+  it('annonce l’installation automatique en cours sur un poste libre sans saisie', async () => {
+    mountFooter()
+    vault.updateReadinessForThisDevice.mockResolvedValue(FREE)
+    workbox.emit('waiting')
+    await flushPromises()
+    expect(wrapper?.find('[role="status"]').text()).toContain(
+      'Installation de la nouvelle version en cours',
+    )
   })
 
   it('sans service worker (serveur de développement), pas de bouton de recherche', () => {

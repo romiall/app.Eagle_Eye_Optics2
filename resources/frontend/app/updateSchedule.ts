@@ -10,14 +10,14 @@
  * changement de fenêtre.
  */
 
-/** Recherche périodique tant que la page est affichée (propositions, à confirmer avec le cabinet). */
-export const UPDATE_CHECK_PERIOD_MS = 15 * 60 * 1000
+/** Recherche périodique tant que la page est affichée (toutes les 5 minutes pour capter vite une livraison). */
+export const UPDATE_CHECK_PERIOD_MS = 5 * 60 * 1000
 
 /** Deux recherches automatiques ne se suivent jamais de plus près (la demande de la personne passe toujours). */
 export const UPDATE_CHECK_MIN_GAP_MS = 60 * 1000
 
-/** Ce qui déclenche une recherche : retour sur l'application, réseau revenu, minuteur, bouton. */
-export type UpdateCheckTrigger = 'return' | 'online' | 'periodic' | 'manual'
+/** Ce qui déclenche une recherche : retour sur l'application, navigation interne, réseau revenu, minuteur, bouton. */
+export type UpdateCheckTrigger = 'return' | 'navigation' | 'online' | 'periodic' | 'manual'
 
 export interface UpdateCheckContext {
   trigger: UpdateCheckTrigger

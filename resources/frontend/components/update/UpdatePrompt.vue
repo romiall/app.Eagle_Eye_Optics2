@@ -82,7 +82,12 @@ function cancelConfirmation(): void {
         <h2 id="titre-mise-a-jour" class="flex items-center gap-2 font-semibold">
           <AppIcon name="alert" class="text-gold-ink" />Cette page doit être rechargée
         </h2>
-        <p class="text-sm">
+        <p v-if="state.deferredByUnsavedChanges" class="text-sm">
+          L’application a été mise à jour dans une autre fenêtre. Cette page se rechargera
+          automatiquement dès que votre saisie en cours sera enregistrée : rien n’est supprimé, les
+          pièces enregistrées sur ce poste sont conservées.
+        </p>
+        <p v-else class="text-sm">
           L’application a été mise à jour dans une autre fenêtre. Rechargez cette page pour utiliser
           la nouvelle version : rien n’est supprimé, les pièces enregistrées sur ce poste sont
           conservées.
@@ -134,7 +139,10 @@ function cancelConfirmation(): void {
           </div>
         </div>
 
-        <p class="text-sm">
+        <p v-if="state.deferredByUnsavedChanges" class="text-sm">
+          Elle s’installera automatiquement dès que votre saisie en cours sera enregistrée.
+        </p>
+        <p v-else class="text-sm">
           Vous utilisez encore l’ancienne version : les corrections récentes ne s’affichent pas tant
           que vous ne l’installez pas.
         </p>
@@ -164,8 +172,9 @@ function cancelConfirmation(): void {
           <dl class="grid gap-x-4 gap-y-1 sm:grid-cols-[max-content_1fr]">
             <dt class="font-semibold">Ce que fait l’installation</dt>
             <dd>
-              Elle recharge cette page avec la nouvelle version, en quelques secondes. Rien n’est
-              installé sans votre accord.
+              Elle recharge cette page avec la nouvelle version, en quelques secondes. Sur un poste
+              en ligne sans saisie en cours ni pièce en attente, elle s’applique automatiquement ;
+              sinon elle attend votre accord.
             </dd>
             <dt class="font-semibold">Ce qu’elle ne fait pas</dt>
             <dd>

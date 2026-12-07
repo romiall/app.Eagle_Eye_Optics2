@@ -19,8 +19,12 @@ const versionText = computed(() => describeBuild(APP_BUILD, clinicTimeZone()))
 /** Résultat de la dernière recherche, dans les mots de la personne (annoncé sans déplacer le focus). */
 const status = computed<string | null>(() => {
   const current = state.value
+  if (current.applying) return 'Installation de la nouvelle version en cours…'
   if (current.reloadNeeded)
     return 'Cette page doit être rechargée pour utiliser la nouvelle version.'
+  if (current.available && current.deferredByUnsavedChanges) {
+    return 'Une nouvelle version est prête : elle s’installera automatiquement dès que votre saisie sera enregistrée.'
+  }
   if (current.available) {
     return 'Une nouvelle version est prête : installez-la depuis le bandeau en haut de la page.'
   }
