@@ -53,6 +53,42 @@ export interface TroubleAnswer {
   readonly answer: string
 }
 
+export interface VideoChapter {
+  readonly timeLabel: string
+  readonly seconds: number
+  readonly title: string
+}
+
+export interface TrainingVideoSpec {
+  readonly src: string
+  readonly poster: string
+  readonly durationLabel: string
+  readonly title: string
+  readonly subtitle: string
+  readonly chapters: readonly VideoChapter[]
+}
+
+export const TRAINING_VIDEO: TrainingVideoSpec = {
+  src: '/guide/formation_eagles_eye_optics.mp4',
+  poster: '/guide/poster_formation.webp',
+  durationLabel: '22 min 46 s',
+  title: 'Vidéo de formation complète : prendre en main l’application',
+  subtitle:
+    'Regardez la démonstration commentée directement ici (Full HD 1080p) ou sautez tout de suite au chapitre dont vous avez besoin.',
+  chapters: [
+    { timeLabel: '00:00', seconds: 0, title: 'Intro & journée en 4 étapes' },
+    { timeLabel: '01:40', seconds: 100, title: '1. Connexion & Accueil' },
+    { timeLabel: '03:50', seconds: 230, title: '2. Caisse (matin → soir)' },
+    { timeLabel: '08:01', seconds: 481, title: '3. Patients' },
+    { timeLabel: '09:58', seconds: 598, title: '4. Agenda & Rendez-vous' },
+    { timeLabel: '11:19', seconds: 679, title: '5. Aujourd’hui & Consultations' },
+    { timeLabel: '12:41', seconds: 761, title: '6. Ventes, Factures & Reçus' },
+    { timeLabel: '16:42', seconds: 1002, title: '7. Stock & Inventaire' },
+    { timeLabel: '20:51', seconds: 1251, title: '8. Statistiques & Finance' },
+    { timeLabel: '21:51', seconds: 1311, title: 'Les 5 bons réflexes' },
+  ],
+}
+
 export const WORKFLOW_OVERVIEW: readonly WorkflowCard[] = [
   {
     step: '1. Le matin',

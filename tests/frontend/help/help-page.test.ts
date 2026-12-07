@@ -425,11 +425,29 @@ describe('en-tête et accueil', () => {
     )
   })
 
-  it('guide illustré affiché par défaut sur /aide : 4 étapes, chapitres filtrables, aucun mot interdit', async () => {
+  it('guide illustré affiché par défaut sur /aide : vidéo HD intégrée, 4 étapes, chapitres filtrables, aucun mot interdit', async () => {
     await signInAs(MANAGER, MANAGER_MODULES)
     const { wrapper } = await open()
 
     expect(title(wrapper).text()).toBe(TUTORIAL_HOME_TITLE)
+    const video = wrapper.get('video')
+    expect(video.attributes('controls')).toBeDefined()
+    expect(video.attributes('preload')).toBe('metadata')
+    expect(video.attributes('poster')).toBe('/guide/poster_formation.webp')
+    expect(video.get('source').attributes('src')).toBe('/guide/formation_eagles_eye_optics.mp4')
+
+    const playMock = vi.fn().mockResolvedValue(undefined)
+    Object.defineProperty(video.element, 'play', { value: playMock, configurable: true })
+    const videoCaisseBtn = must(
+      wrapper
+        .findAll('button')
+        .find((button) => button.text().includes('03:50') && button.text().includes('Caisse')),
+      'bouton chapitre vidéo Caisse',
+    )
+    await videoCaisseBtn.trigger('click')
+    expect((video.element as HTMLVideoElement).currentTime).toBe(230)
+    expect(playMock).toHaveBeenCalled()
+
     expect(wrapper.text()).toContain('Votre journée au cabinet en 4 étapes simples')
     expect(wrapper.text()).toContain(
       'Gérer la caisse : de l’ouverture du matin à la clôture du soir',

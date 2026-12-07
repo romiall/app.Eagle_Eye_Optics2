@@ -12,6 +12,7 @@ import LinkButton from '@/components/ui/LinkButton.vue'
 
 import {
   DAY_ROUTINE_ROWS,
+  TRAINING_VIDEO,
   TROUBLESHOOTING_QA,
   VISUAL_TUTORIAL_SECTIONS,
   WORKFLOW_OVERVIEW,
@@ -30,6 +31,23 @@ const uid = useId()
 const activeChapter = ref<string>('all')
 const zoomed = ref<TutorialScreenshot | null>(null)
 const lightbox = ref<HTMLDialogElement | null>(null)
+const videoEl = ref<HTMLVideoElement | null>(null)
+const activeVideoChapter = ref<number>(0)
+
+function jumpToVideoChapter(seconds: number): void {
+  activeVideoChapter.value = seconds
+  const el = videoEl.value
+  if (el === null) return
+  try {
+    el.currentTime = seconds
+    const result = el.play()
+    if (result && typeof result.catch === 'function') {
+      void result.catch(() => undefined)
+    }
+  } catch {
+    // Lecture ignorée si bloquée par le navigateur : la position reste calée sur le chapitre choisi.
+  }
+}
 
 const displayedSections = computed(() =>
   activeChapter.value === 'all'
@@ -83,11 +101,80 @@ function closeZoom(): void {
         Guide pratique pas à pas (avec captures d’écran)
       </h2>
       <p class="max-w-prose text-base text-muted">
-        Suivez ce guide simple pour maîtriser l’essentiel au quotidien : caisse, ventes (patients et
-        clients ponctuels), dossiers patients, rendez-vous, consultations, stock, inventaire et
-        statistiques. Cliquez sur une capture d’écran pour l’agrandir.
+        Regardez la vidéo de formation directement ci-dessous, ou suivez le guide illustré étape par
+        étape : caisse, ventes (patients et clients ponctuels), dossiers patients, rendez-vous,
+        consultations, stock, inventaire et statistiques. Cliquez sur une capture d’écran pour
+        l’agrandir.
       </p>
     </header>
+
+    <!-- Lecteur vidéo HD intégré en tête de la première page de la documentation -->
+    <section
+      :aria-labelledby="`${uid}-video`"
+      class="card min-w-0 space-y-4 border-gold/60 p-4 sm:p-6 print:hidden"
+    >
+      <div class="flex flex-wrap items-start justify-between gap-3">
+        <div class="min-w-0 space-y-1">
+          <p class="text-xs font-semibold tracking-wide text-gold-ink uppercase">
+            Formation vidéo intégrée · {{ TRAINING_VIDEO.durationLabel }} · Full HD 1080p
+          </p>
+          <h3 :id="`${uid}-video`" class="text-lg font-semibold break-words text-ink sm:text-xl">
+            {{ TRAINING_VIDEO.title }}
+          </h3>
+          <p class="max-w-prose text-sm text-muted">
+            {{ TRAINING_VIDEO.subtitle }}
+          </p>
+        </div>
+        <a
+          :href="TRAINING_VIDEO.src"
+          target="_blank"
+          rel="noopener"
+          class="inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-lg border border-line bg-surface px-3 py-1.5 text-sm font-medium text-ink transition-colors hover:bg-primary-soft"
+        >
+          <AppIcon name="arrow-right" :size="16" />Ouvrir la vidéo seule
+        </a>
+      </div>
+
+      <div class="overflow-hidden rounded-xl border border-line bg-ink shadow-card">
+        <video
+          ref="videoEl"
+          controls
+          playsinline
+          preload="metadata"
+          :poster="TRAINING_VIDEO.poster"
+          class="aspect-video w-full max-w-full bg-ink"
+          aria-label="Vidéo de formation complète Eagle’s Eye Optics Medical"
+        >
+          <source :src="TRAINING_VIDEO.src" type="video/mp4" />
+          Votre navigateur ne prend pas en charge la lecture vidéo intégrée.
+          <a :href="TRAINING_VIDEO.src">Ouvrir la vidéo de formation (MP4)</a>.
+        </video>
+      </div>
+
+      <div class="space-y-2">
+        <p class="text-xs font-semibold tracking-wide text-muted uppercase">
+          Aller directement à un chapitre de la vidéo
+        </p>
+        <div class="flex flex-wrap gap-2">
+          <button
+            v-for="chapter in TRAINING_VIDEO.chapters"
+            :key="chapter.seconds"
+            type="button"
+            :aria-pressed="activeVideoChapter === chapter.seconds ? 'true' : 'false'"
+            :class="[
+              'inline-flex min-h-10 items-center gap-1.5 rounded-lg border px-2.5 py-1 text-left text-xs font-medium transition-colors sm:text-sm',
+              activeVideoChapter === chapter.seconds
+                ? 'border-gold bg-gold-soft text-ink'
+                : 'border-line bg-canvas text-ink hover:bg-primary-soft',
+            ]"
+            @click="jumpToVideoChapter(chapter.seconds)"
+          >
+            <span class="font-mono text-xs text-gold-ink">{{ chapter.timeLabel }}</span>
+            <span>{{ chapter.title }}</span>
+          </button>
+        </div>
+      </div>
+    </section>
 
     <!-- Vue d'ensemble très simple du flux de la journée -->
     <section
