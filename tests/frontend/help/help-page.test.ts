@@ -327,6 +327,19 @@ function partDetails(wrapper: VueWrapper, name: string): HTMLDetailsElement {
   return must(found?.element as HTMLDetailsElement | undefined, `partie « ${name} »`)
 }
 
+const TUTORIAL_HOME_TITLE = 'Guide pratique pas à pas (avec captures d’écran)'
+
+async function switchToIndex(wrapper: VueWrapper): Promise<void> {
+  const tab = must(
+    wrapper
+      .findAll('button[role="tab"]')
+      .find((candidate) => squash(candidate.text()) === 'Index complet et fiches par écran'),
+    'onglet « Index complet et fiches par écran »',
+  )
+  await tab.trigger('click')
+  await flushPromises()
+}
+
 // --- Chargement --------------------------------------------------------------------------------------
 
 describe('chargement du contenu', () => {
@@ -353,7 +366,7 @@ describe('chargement du contenu', () => {
     release?.()
     await flushPromises()
     expect(wrapper.text()).not.toContain('Chargement de la documentation…')
-    expect(title(wrapper).text()).toBe('Accueil de la documentation')
+    expect(title(wrapper).text()).toBe(TUTORIAL_HOME_TITLE)
     expect(nav(wrapper).findAll('details').length).toBeGreaterThan(0)
   })
 
@@ -376,7 +389,7 @@ describe('chargement du contenu', () => {
     await flushPromises()
 
     expect(wrapper.find('[role="alert"]').exists()).toBe(false)
-    expect(title(wrapper).text()).toBe('Accueil de la documentation')
+    expect(title(wrapper).text()).toBe(TUTORIAL_HOME_TITLE)
     expect(loader.handbook).toHaveBeenCalledTimes(2)
   })
 
@@ -412,9 +425,49 @@ describe('en-tête et accueil', () => {
     )
   })
 
-  it('accueil : mot d’accueil, « Par où commencer », une carte par partie visible', async () => {
+  it('guide illustré affiché par défaut sur /aide : 4 étapes, chapitres filtrables, aucun mot interdit', async () => {
+    await signInAs(MANAGER, MANAGER_MODULES)
+    const { wrapper } = await open()
+
+    expect(title(wrapper).text()).toBe(TUTORIAL_HOME_TITLE)
+    expect(wrapper.text()).toContain('Votre journée au cabinet en 4 étapes simples')
+    expect(wrapper.text()).toContain(
+      'Gérer la caisse : de l’ouverture du matin à la clôture du soir',
+    )
+    expect(wrapper.text()).toContain('9. Fiche mémo : « Ma journée type »')
+    expect(wrapper.text()).toContain('10. En cas de souci : que faire ?')
+    expect(wrapper.findAll('figure img').length).toBeGreaterThanOrEqual(20)
+
+    const caisseBtn = must(
+      wrapper
+        .findAll('nav[aria-label="Choisir un chapitre du guide visuel"] button')
+        .find((button) => button.text().includes('Caisse')),
+      'bouton chapitre Caisse',
+    )
+    await caisseBtn.trigger('click')
+    await flushPromises()
+    expect(wrapper.findAll('article')).toHaveLength(1)
+    expect(wrapper.find('article').text()).toContain('Ouvrir la caisse')
+
+    const lower = wrapper.text().toLowerCase()
+    for (const forbidden of [
+      'payé',
+      'payée',
+      'soldé',
+      'soldée',
+      'acquitté',
+      'acquittée',
+      'gratuit',
+      'offert',
+    ]) {
+      expect(lower, `mot interdit « ${forbidden} »`).not.toMatch(new RegExp(`\\b${forbidden}\\b`))
+    }
+  })
+
+  it('accueil (onglet index complet) : mot d’accueil, « Par où commencer », une carte par partie visible', async () => {
     await signInAs(RECEPTION, RECEPTION_MODULES)
     const { wrapper } = await open()
+    await switchToIndex(wrapper)
 
     expect(title(wrapper).text()).toBe('Accueil de la documentation')
     expect(wrapper.text()).toContain('Elle ne montre que ce que votre compte peut ouvrir.')
@@ -448,6 +501,7 @@ describe('en-tête et accueil', () => {
   it('cartes de départ : cibles lues par ce compte, guide du profil en premier', async () => {
     await signInAs(RECEPTION, RECEPTION_MODULES, ['CASHIER'])
     const { wrapper } = await open()
+    await switchToIndex(wrapper)
 
     const card = (heading: string) => {
       const found = content(wrapper)
@@ -472,6 +526,7 @@ describe('en-tête et accueil', () => {
   it('la gérante voit « Je prépare l’installation » et la partie « Mise en service »', async () => {
     await signInAs(MANAGER, MANAGER_MODULES)
     const { wrapper } = await open()
+    await switchToIndex(wrapper)
 
     const cards = wrapper.findAll('h4').map((heading) => heading.text())
     expect(cards).toContain('Je prépare l’installation')
@@ -482,6 +537,7 @@ describe('en-tête et accueil', () => {
   it('« Référence des écrans » : les fiches visibles, groupées par module', async () => {
     await signInAs(RECEPTION, RECEPTION_MODULES)
     const { wrapper } = await open()
+    await switchToIndex(wrapper)
 
     const reference = must(
       content(wrapper)
@@ -636,7 +692,7 @@ describe('rubrique (#/identifiant)', () => {
     await signInAs(RECEPTION, RECEPTION_MODULES)
     const { wrapper } = await open('/aide#/Mauvaise_Ancre')
 
-    expect(title(wrapper).text()).toBe('Accueil de la documentation')
+    expect(title(wrapper).text()).toBe(TUTORIAL_HOME_TITLE)
   })
 })
 
@@ -836,7 +892,7 @@ describe('recherche (?q=)', () => {
     await form.trigger('submit')
     await flushPromises()
     expect(router.currentRoute.value.fullPath).toBe('/aide')
-    expect(title(wrapper).text()).toBe('Accueil de la documentation')
+    expect(title(wrapper).text()).toBe(TUTORIAL_HOME_TITLE)
   })
 
   it('un résultat ouvre la rubrique et efface la recherche de l’adresse', async () => {
@@ -1229,7 +1285,7 @@ describe('focus du titre à chaque changement de lieu', () => {
 
     await router.push('/aide')
     await expectTitleFocused(wrapper)
-    expect(title(wrapper).text()).toBe('Accueil de la documentation')
+    expect(title(wrapper).text()).toBe(TUTORIAL_HOME_TITLE)
   })
 
   it('le titre est un titre de niveau 2 focalisable par programme seulement (tabindex -1)', async () => {
@@ -1465,7 +1521,7 @@ describe('avec le vrai contenu de l’aide', () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
     const error = vi.spyOn(console, 'error').mockImplementation(() => undefined)
     const { wrapper, router } = await open('/aide')
-    expect(title(wrapper).text()).toBe('Accueil de la documentation')
+    expect(title(wrapper).text()).toBe(TUTORIAL_HOME_TITLE)
 
     for (const entry of handbook.HANDBOOK_TOPICS) {
       await router.push({ name: 'aide', hash: `#/${entry.id}` })

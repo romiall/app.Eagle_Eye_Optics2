@@ -74,6 +74,7 @@ import {
 import HelpHome from './HelpHome.vue'
 import HelpNavigation from './HelpNavigation.vue'
 import HelpTopic from './HelpTopic.vue'
+import VisualTutorial from './VisualTutorial.vue'
 
 const route = useRoute()
 const router = useRouter()
@@ -208,6 +209,8 @@ type View =
     }
   | { readonly kind: 'screen'; readonly page: PageHelp }
   | { readonly kind: 'missing'; readonly what: 'topic' | 'screen' }
+
+const homeMode = ref<'tutorial' | 'index'>('tutorial')
 
 const view = computed<View>(() => {
   if (loadState.value === 'loading') return { kind: 'loading' }
@@ -432,12 +435,50 @@ onBeforeUnmount(() => {
           </template>
         </StateMessage>
 
-        <HelpHome
-          v-else-if="view.kind === 'home'"
-          :cards="cards"
-          :parts="shownParts"
-          :groups="groups"
-        />
+        <template v-else-if="view.kind === 'home'">
+          <div
+            role="tablist"
+            aria-label="Mode d’affichage de la documentation"
+            class="flex flex-wrap gap-2 rounded-xl border border-line bg-surface p-1.5 print:hidden"
+          >
+            <button
+              type="button"
+              role="tab"
+              :aria-selected="homeMode === 'tutorial' ? 'true' : 'false'"
+              :class="[
+                'inline-flex min-h-11 flex-1 items-center justify-center gap-2 rounded-lg px-4 py-2 text-sm font-semibold transition-colors',
+                homeMode === 'tutorial'
+                  ? 'bg-primary text-primary-contrast'
+                  : 'text-ink hover:bg-primary-soft',
+              ]"
+              @click="homeMode = 'tutorial'"
+            >
+              <AppIcon name="eye" :size="18" />Guide illustré pas à pas (captures)
+            </button>
+            <button
+              type="button"
+              role="tab"
+              :aria-selected="homeMode === 'index' ? 'true' : 'false'"
+              :class="[
+                'inline-flex min-h-11 flex-1 items-center justify-center gap-2 rounded-lg px-4 py-2 text-sm font-semibold transition-colors',
+                homeMode === 'index'
+                  ? 'bg-primary text-primary-contrast'
+                  : 'text-ink hover:bg-primary-soft',
+              ]"
+              @click="homeMode = 'index'"
+            >
+              <AppIcon name="list" :size="18" />Index complet et fiches par écran
+            </button>
+          </div>
+
+          <VisualTutorial
+            v-if="homeMode === 'tutorial'"
+            :can-open-screen="canOpenScreen"
+            @open-reference="homeMode = 'index'"
+          />
+
+          <HelpHome v-else :cards="cards" :parts="shownParts" :groups="groups" />
+        </template>
 
         <section
           v-else-if="view.kind === 'results'"
