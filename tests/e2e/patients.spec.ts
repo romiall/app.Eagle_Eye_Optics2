@@ -74,13 +74,19 @@ test.describe('patients (P01, P02) sur la vraie application', () => {
     await expect(dialog.getByRole('button', { name: /fusion/i })).toHaveCount(0)
     await dialog.getByRole('button', { name: 'Créer quand même' }).click()
     await expect(page).toHaveURL(/\/patients\/[0-9A-HJKMNP-TV-Z]{26}$/)
-    expect(page.url()).not.toBe(firstUrl)
+    const secondUrl = page.url()
+    expect(secondUrl).not.toBe(firstUrl)
+    const firstPath = new URL(firstUrl).pathname
+    const secondPath = new URL(secondUrl).pathname
 
-    // Liste directe à l'ouverture, nombre de lignes réglable, puis recherche insensible aux accents, à la casse et à l'ordre des mots.
+    // Liste directe à l'ouverture (du plus récent au plus ancien), nombre de lignes réglable, puis recherche insensible aux accents, à la casse et à l'ordre des mots.
     await page.goto('/patients')
     const results = page.getByRole('main')
     await expect(results.getByRole('heading', { name: 'Liste des patients' })).toBeVisible()
     await expect(results.getByText('Nguema Parcours').first()).toBeVisible()
+    const orderedLinks = results.locator('ul.card > li > a')
+    await expect(orderedLinks.nth(0)).toHaveAttribute('href', secondPath)
+    await expect(orderedLinks.nth(1)).toHaveAttribute('href', firstPath)
     const perPageSelect = page.locator('#patients-per-page')
     await expect(perPageSelect).toBeVisible()
     await perPageSelect.selectOption('15')

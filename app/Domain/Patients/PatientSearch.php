@@ -23,8 +23,9 @@ use stdClass;
  * - Sinon, nom et prénoms : chaque mot de la requête (accents, casse et ponctuation ignorés, ordre indifférent)
  *   doit se retrouver dans la clé de recherche de la fiche.
  *
- * Toujours limitée au cabinet ; les fiches fusionnées dans une autre ne sont pas proposées. Tri stable (clé de
- * recherche, numéro, identifiant) ; 25 résultats par page par défaut (réglable de 5 à 100) ; requête de 100 caractères au plus.
+ * Toujours limitée au cabinet ; les fiches fusionnées dans une autre ne sont pas proposées. Tri stable du plus
+ * récent au plus ancien (date de création décroissante, identifiant décroissant) ; 25 résultats par page par
+ * défaut (réglable de 5 à 100) ; requête de 100 caractères au plus.
  */
 final class PatientSearch
 {
@@ -61,7 +62,7 @@ final class PatientSearch
             $this->applyFilter($builder, $text);
         }
 
-        return $builder->orderBy('name_search')->orderBy('record_number')->orderBy('id')
+        return $builder->orderByDesc('created_at')->orderByDesc('id')
             ->paginate($perPageCount, ['*'], 'page', $pageNumber);
     }
 

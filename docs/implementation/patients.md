@@ -71,7 +71,8 @@ déduire d'indicatif : un numéro saisi avec `+237` ou `00237` retrouve un numé
 7 chiffres au moins, et inversement ; fin du numéro de dossier) ;
 sinon nom et prénoms (accents, casse et ponctuation ignorés, ordre des mots indifférent, tous les mots
 doivent se retrouver). Les jokers de `LIKE` sont échappés. Toujours limitée au cabinet ; les fiches
-fusionnées ne sont pas proposées ; tri stable (`name_search`, numéro, identifiant). La liste ne porte que
+fusionnées ne sont pas proposées ; tri stable du plus récent au plus ancien (`created_at` décroissant,
+identifiant décroissant). La liste ne porte que
 l'identité de base. **Non mesuré** : la recherche par nom est un balayage du cabinet (`LIKE '%mot%'`) ; la
 cible du fichier 05 (moins d'une seconde sur 20 000 patients) reste à mesurer sur le serveur de recette.
 

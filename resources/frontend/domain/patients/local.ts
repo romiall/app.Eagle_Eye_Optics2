@@ -284,17 +284,28 @@ export function matchesLocalSearch(patient: Patient, query: string): boolean {
   return wanted !== '' && plain(patient.record_number).includes(wanted)
 }
 
-/** Page de résultats locaux, triés par nom puis prénoms ; `total` ne compte que les fiches de ce poste. */
+function compareNewestFirst(left: Patient, right: Patient): number {
+  const leftTime = Date.parse(left.created_at)
+  const rightTime = Date.parse(right.created_at)
+  if (Number.isFinite(leftTime) && Number.isFinite(rightTime) && rightTime !== leftTime) {
+    return rightTime - leftTime
+  }
+  if (right.created_at !== left.created_at) {
+    return right.created_at < left.created_at ? -1 : 1
+  }
+  return right.id < left.id ? -1 : right.id > left.id ? 1 : 0
+}
+
+/**
+ * Page de résultats locaux, triés du plus récent au plus ancien (date de création décroissante puis identifiant
+ * décroissant, comme le serveur) ; `total` ne compte que les fiches de ce poste.
+ */
 export function localPatientPage(
   patients: readonly Patient[],
   page: number,
   perPage = 25,
 ): PatientPage {
-  const sorted = [...patients].sort(
-    (left, right) =>
-      left.last_name.localeCompare(right.last_name, 'fr') ||
-      (left.first_names ?? '').localeCompare(right.first_names ?? '', 'fr'),
-  )
+  const sorted = [...patients].sort(compareNewestFirst)
   const size = Math.max(5, Math.min(100, perPage))
   const start = (page - 1) * size
   return {

@@ -213,26 +213,69 @@ describe('recherche locale', () => {
 describe('page de résultats locaux', () => {
   function many(count: number) {
     const entries = Array.from({ length: count }, (_, index) =>
-      create(`01J9ZXK4M2Q8R7S6T5V4W3P${String(index).padStart(3, '0')}`, {
-        last_name: `Nom${String(count - index).padStart(2, '0')}`,
-        first_names: null,
-        record_number: `EE-2026-${String(index).padStart(4, '0')}`,
-      }),
+      create(
+        `01J9ZXK4M2Q8R7S6T5V4W3P${String(index).padStart(3, '0')}`,
+        {
+          last_name: `Nom${String(count - index).padStart(2, '0')}`,
+          first_names: null,
+          record_number: `EE-2026-${String(index).padStart(4, '0')}`,
+        },
+        'local',
+        `2026-10-28T10:${String(index).padStart(2, '0')}:00.000Z`,
+      ),
     )
     return [...foldLocalPatients(entries).values()].map((entry) => entry.patient)
   }
 
-  it('25 par page, triées par nom, avec les totaux de ce poste', () => {
+  it('25 par page, triées du plus récent au plus ancien, avec les totaux de ce poste', () => {
     const patients = many(30)
 
     const first = localPatientPage(patients, 1)
     expect(first.data).toHaveLength(25)
     expect(first.data[0]?.last_name).toBe('Nom01')
+    expect(first.data[1]?.last_name).toBe('Nom02')
     expect(first.meta).toEqual({ current_page: 1, last_page: 2, per_page: 25, total: 30 })
 
     const second = localPatientPage(patients, 2)
     expect(second.data).toHaveLength(5)
     expect(second.data.at(-1)?.last_name).toBe('Nom30')
+  })
+
+  it('trie par date de création décroissante indépendamment du nom, puis par identifiant décroissant', () => {
+    const entries = [
+      create(
+        '01J9ZXK4M2Q8R7S6T5V4W3P001',
+        { last_name: 'Aaron' },
+        'local',
+        '2026-10-20T08:00:00.000Z',
+      ),
+      create(
+        '01J9ZXK4M2Q8R7S6T5V4W3P002',
+        { last_name: 'Zola' },
+        'local',
+        '2026-10-22T14:30:00.000Z',
+      ),
+      create(
+        '01J9ZXK4M2Q8R7S6T5V4W3P003',
+        { last_name: 'Martin' },
+        'local',
+        '2026-10-21T11:15:00.000Z',
+      ),
+      create(
+        '01J9ZXK4M2Q8R7S6T5V4W3P009',
+        { last_name: 'Benoit' },
+        'local',
+        '2026-10-22T14:30:00.000Z',
+      ),
+    ]
+    const patients = [...foldLocalPatients(entries).values()].map((entry) => entry.patient)
+
+    expect(localPatientPage(patients, 1).data.map((row) => row.last_name)).toEqual([
+      'Benoit',
+      'Zola',
+      'Martin',
+      'Aaron',
+    ])
   })
 
   it('aucune fiche : une page vide, jamais un total négatif ni zéro page', () => {

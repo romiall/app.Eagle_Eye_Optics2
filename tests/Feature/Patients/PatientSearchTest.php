@@ -124,7 +124,7 @@ final class PatientSearchTest extends TestCase
         $this->assertSame(['Alpha'], $this->names('+237 600 00 00 01'));
         $this->assertSame(['Beta'], $this->names('699 00 00'));
         // « 00 » initial = « + » : « 0000 » cherche « 00 » (les chiffres communs aux deux numéros).
-        $this->assertSame(['Alpha', 'Beta'], $this->names('0000'));
+        $this->assertSame(['Beta', 'Alpha'], $this->names('0000'));
     }
 
     public function test_la_recherche_par_numero_de_dossier_complet_prefixe_ou_fin(): void
@@ -133,7 +133,7 @@ final class PatientSearchTest extends TestCase
         $this->seedPatient('Beta', null, '600000002');
 
         $this->assertSame(['Alpha'], $this->names('EE-2026-0001'));
-        $this->assertSame(['Alpha', 'Beta'], $this->names('ee-2026'));
+        $this->assertSame(['Beta', 'Alpha'], $this->names('ee-2026'));
         $this->assertSame(['Beta'], $this->names('0002'));
     }
 
@@ -162,8 +162,38 @@ final class PatientSearchTest extends TestCase
             $response->assertOk();
             $this->assertMatchesContract($response, 'schemas/resources/patients.json#/$defs/PatientPage');
             $names = array_map(static fn (array $row): string => $row['last_name'], $response->json('data'));
-            $this->assertSame(['Alpha', 'Beta'], $names);
+            $this->assertSame(['Beta', 'Alpha'], $names);
         }
+    }
+
+    public function test_la_liste_et_la_recherche_sont_triees_du_plus_recent_au_plus_ancien(): void
+    {
+        $this->seedPatient('Aaron', 'Premier', '600000001', [
+            'id' => '01J9ZXK4M2Q8R7S6T5V4W3P001',
+            'created_at' => '2026-10-20 08:00:00.000000',
+        ]);
+        $this->seedPatient('Zola', 'Troisieme', '600000002', [
+            'id' => '01J9ZXK4M2Q8R7S6T5V4W3P002',
+            'created_at' => '2026-10-22 14:30:00.000000',
+        ]);
+        $this->seedPatient('Martin', 'Deuxieme', '600000003', [
+            'id' => '01J9ZXK4M2Q8R7S6T5V4W3P003',
+            'created_at' => '2026-10-21 11:15:00.000000',
+        ]);
+        // Même instant de création que Zola : l'identifiant décroissant tranche de façon déterministe.
+        $this->seedPatient('Benoit', 'Ex-aequo', '600000004', [
+            'id' => '01J9ZXK4M2Q8R7S6T5V4W3P009',
+            'created_at' => '2026-10-22 14:30:00.000000',
+        ]);
+
+        $response = $this->actingAsFresh($this->reception)->getJson('/api/v1/patients');
+        $response->assertOk();
+        $this->assertMatchesContract($response, 'schemas/resources/patients.json#/$defs/PatientPage');
+        $this->assertSame(
+            ['Benoit', 'Zola', 'Martin', 'Aaron'],
+            array_column($response->json('data'), 'last_name'),
+        );
+        $this->assertSame(['Benoit', 'Zola', 'Martin', 'Aaron'], $this->names('60000000'));
     }
 
     public function test_le_nombre_de_lignes_par_page_est_reglable(): void
@@ -208,7 +238,7 @@ final class PatientSearchTest extends TestCase
         $kept = $this->seedPatient('Alphabet', null, '600000003');
         $this->seedPatient('Alphonse', null, '600000004', ['merged_into_patient_id' => $kept]);
 
-        $this->assertSame(['Alpha', 'Alphabet'], $this->names('alph'));
+        $this->assertSame(['Alphabet', 'Alpha'], $this->names('alph'));
     }
 
     public function test_tous_les_roles_de_lecture_cherchent_et_la_reponse_ne_porte_aucune_donnee_clinique(): void
@@ -297,8 +327,8 @@ final class PatientSearchTest extends TestCase
         $this->assertSame(0, count($outOfRange->json('data')));
         $firstNames = array_merge(array_column($first->json('data'), 'first_names'), array_column($second->json('data'), 'first_names'));
         $sorted = $firstNames;
-        sort($sorted);
-        $this->assertSame($sorted, $firstNames, 'Ordre déterministe, sans doublon entre deux pages.');
+        rsort($sorted);
+        $this->assertSame($sorted, $firstNames, 'Ordre déterministe du plus récent au plus ancien, sans doublon entre deux pages.');
         $this->assertCount(30, array_unique($firstNames));
     }
 
