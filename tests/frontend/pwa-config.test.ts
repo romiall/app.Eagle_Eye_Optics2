@@ -41,6 +41,8 @@ describe('configuration PWA : jamais d’API en cache ni de repli SPA sur /api',
     '/build/inconnu',
     '/icons/icon-192.png',
     '/robots.txt',
+    '/formation',
+    '/guide/formation_eagles_eye_optics.mp4',
   ])('refuse le repli SPA pour la ressource %s', (url) => {
     expect(isDeniedForShellFallback(url)).toBe(true)
   })

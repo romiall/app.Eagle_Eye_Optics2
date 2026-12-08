@@ -17,6 +17,8 @@ export const NAVIGATE_FALLBACK_DENYLIST: readonly RegExp[] = [
   /^\/privacy-policy(?:\/|$)/,
   /^\/conditions-utilisation(?:\/|$)/,
   /^\/terms-of-service(?:\/|$)/,
+  /^\/formation(?:\/|$)/,
+  /^\/guide(?:\/|$)/,
   /^\/build\//,
   /^\/storage(?:\/|$)/,
   /^\/sw\.js$/,

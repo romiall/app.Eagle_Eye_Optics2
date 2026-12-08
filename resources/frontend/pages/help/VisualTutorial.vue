@@ -125,14 +125,24 @@ function closeZoom(): void {
             {{ TRAINING_VIDEO.subtitle }}
           </p>
         </div>
-        <a
-          :href="TRAINING_VIDEO.src"
-          target="_blank"
-          rel="noopener"
-          class="inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-lg border border-line bg-surface px-3 py-1.5 text-sm font-medium text-ink transition-colors hover:bg-primary-soft"
-        >
-          <AppIcon name="arrow-right" :size="16" />Ouvrir la vidéo seule
-        </a>
+        <div class="flex flex-wrap gap-2">
+          <a
+            href="/formation"
+            target="_blank"
+            rel="noopener"
+            class="inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-lg border border-gold bg-gold-soft/70 px-3 py-1.5 text-sm font-medium text-ink transition-colors hover:bg-gold-soft"
+          >
+            <AppIcon name="arrow-right" :size="16" />Page publique (partage WhatsApp)
+          </a>
+          <a
+            :href="TRAINING_VIDEO.src"
+            target="_blank"
+            rel="noopener"
+            class="inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-lg border border-line bg-surface px-3 py-1.5 text-sm font-medium text-ink transition-colors hover:bg-primary-soft"
+          >
+            <AppIcon name="arrow-right" :size="16" />Ouvrir la vidéo seule
+          </a>
+        </div>
       </div>
 
       <div class="overflow-hidden rounded-xl border border-line bg-ink shadow-card">

@@ -18,6 +18,7 @@ Route::get('/confidentialite', [SpaController::class, 'privacyPolicy'])->name('l
 Route::get('/privacy-policy', [SpaController::class, 'privacyPolicy'])->name('legal.privacy.en');
 Route::get('/conditions-utilisation', [SpaController::class, 'termsOfService'])->name('legal.terms.fr');
 Route::get('/terms-of-service', [SpaController::class, 'termsOfService'])->name('legal.terms.en');
+Route::get('/formation', [SpaController::class, 'trainingVideo'])->name('public.training-video');
 
 /*
 | Repli SPA pour les URL de navigation du routeur Vue. Exclusions, qui repondent 404 :

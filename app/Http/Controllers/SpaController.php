@@ -48,6 +48,17 @@ class SpaController extends Controller
     }
 
     /**
+     * Page publique de la vidéo de formation rendue côté serveur (sans session, sans JS requis
+     * pour les aperçus WhatsApp / Open Graph).
+     */
+    public function trainingVideo(): Response
+    {
+        return response()
+            ->view('formation')
+            ->header('Cache-Control', 'public, max-age=3600');
+    }
+
+    /**
      * Le service worker est généré par Vite dans public/build ; il est servi à /sw.js pour couvrir
      * toute l'origine. Revalidation obligatoire pour que les mises à jour soient détectées.
      */
