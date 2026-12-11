@@ -582,7 +582,7 @@ async function onPasswordConfirmed(): Promise<void> {
       <button
         v-if="canQuickSupply && activeLocations.length > 0"
         type="button"
-        class="flex min-h-14 items-center gap-3 rounded-xl border-2 border-primary bg-primary px-4 py-3 text-left text-on-primary shadow-card transition hover:opacity-95"
+        class="flex min-h-14 items-center gap-3 rounded-xl border-2 border-primary bg-primary px-4 py-3 text-left text-primary-contrast shadow-card transition hover:bg-primary-strong"
         @click="openQuickAction('supply', null)"
       >
         <AppIcon name="plus" :size="20" class="shrink-0" />
@@ -742,7 +742,7 @@ async function onPasswordConfirmed(): Promise<void> {
               :class="[
                 'inline-flex min-h-10 items-center rounded-full border px-3.5 text-sm font-medium transition-colors',
                 stockScope === 'ALL'
-                  ? 'border-primary bg-primary text-white'
+                  ? 'border-primary bg-primary text-primary-contrast'
                   : 'border-line bg-canvas text-ink hover:bg-surface',
               ]"
               @click="stockScope = 'ALL'"
@@ -755,7 +755,7 @@ async function onPasswordConfirmed(): Promise<void> {
               :class="[
                 'inline-flex min-h-10 items-center rounded-full border px-3.5 text-sm font-medium transition-colors',
                 stockScope === 'TRACKED'
-                  ? 'border-primary bg-primary text-white'
+                  ? 'border-primary bg-primary text-primary-contrast'
                   : 'border-line bg-canvas text-ink hover:bg-surface',
               ]"
               @click="stockScope = 'TRACKED'"

@@ -556,7 +556,7 @@ async function passwordConfirmed(): Promise<void> {
           :class="[
             'inline-flex min-h-11 items-center rounded-full border px-4 text-sm font-medium transition-colors',
             mode === 'target'
-              ? 'border-primary bg-primary text-on-primary'
+              ? 'border-primary bg-primary text-primary-contrast'
               : 'border-line bg-canvas text-ink hover:bg-surface',
           ]"
           @click="setMode('target')"
@@ -569,7 +569,7 @@ async function passwordConfirmed(): Promise<void> {
           :class="[
             'inline-flex min-h-11 items-center rounded-full border px-4 text-sm font-medium transition-colors',
             mode === 'relative'
-              ? 'border-primary bg-primary text-on-primary'
+              ? 'border-primary bg-primary text-primary-contrast'
               : 'border-line bg-canvas text-ink hover:bg-surface',
           ]"
           @click="setMode('relative')"

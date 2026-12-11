@@ -1,5 +1,5 @@
-import { readFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { readdirSync, readFileSync } from 'node:fs'
+import { join, relative } from 'node:path'
 
 import { describe, expect, it } from 'vitest'
 
@@ -149,5 +149,40 @@ describe('palette de la marque', () => {
     const css = readFileSync(TOKENS_FILE, 'utf8')
     expect(css).toMatch(/--font-sans:\s*system-ui/)
     expect(css).not.toMatch(/@font-face|url\(/i)
+  })
+
+  it('n’emploie jamais de jeton fantôme text-on-* ni de fond bg-primary sans texte contrasté', () => {
+    const frontendDir = join(import.meta.dirname, '..', '..', '..', 'resources', 'frontend')
+    const walk = (dir: string): string[] => {
+      const files: string[] = []
+      for (const entry of readdirSync(dir, { withFileTypes: true })) {
+        const full = join(dir, entry.name)
+        if (entry.isDirectory()) files.push(...walk(full))
+        else if (entry.name.endsWith('.vue') || entry.name.endsWith('.ts')) files.push(full)
+      }
+      return files
+    }
+    const violations: string[] = []
+    for (const file of walk(frontendDir)) {
+      const lines = readFileSync(file, 'utf8').split(/\r?\n/u)
+      for (let i = 0; i < lines.length; i += 1) {
+        const line = lines[i] ?? ''
+        if (/\btext-on-[a-z-]+\b/.test(line)) {
+          violations.push(`${relative(frontendDir, file)}:${i + 1} (jeton inconnu text-on-*)`)
+        }
+        // Tout bouton/carte/étiquette sur fond sombre bg-primary (hors points/barres de progression)
+        // doit porter text-primary-contrast ou text-white dans le même bloc de classes.
+        if (
+          /(?<![:/-])\bbg-primary(?![/-])\b/.test(line) &&
+          !/dot:|progressPercent|rounded-full\s+transition/.test(line)
+        ) {
+          const block = lines.slice(Math.max(0, i - 1), Math.min(lines.length, i + 2)).join(' ')
+          if (!/\b(?:text-primary-contrast|text-white)\b/.test(block)) {
+            violations.push(`${relative(frontendDir, file)}:${i + 1} (bg-primary sans texte clair)`)
+          }
+        }
+      }
+    }
+    expect(violations).toEqual([])
   })
 })
