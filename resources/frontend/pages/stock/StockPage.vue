@@ -52,7 +52,11 @@ import {
   validateOpeningStock,
 } from '@/domain/inventory/opening'
 import { openingTemplateCsv, readOpeningCsv } from '@/domain/inventory/openingImport'
-import { stockUnits } from '@/domain/inventory/quickStock'
+import {
+  isStockableCatalogItem,
+  matchesProductSearch,
+  stockUnits,
+} from '@/domain/inventory/quickStock'
 import { currentInstant } from '@/domain/patients/visits'
 import { newUlid } from '@/domain/values/ulid'
 import { loadAllCatalogItems, loadAllStockAvailability } from '@/pages/purchasing/useCatalogItems'
@@ -78,6 +82,8 @@ interface StockRowView {
   centralAvailable: string
   lots: StockAvailability['lots']
   inactive: boolean
+  isService: boolean
+  trackedInStock: boolean
 }
 
 const timeZone = clinicTimeZone()
@@ -111,9 +117,20 @@ if (canInventory.value) void activeInventoryRead.reload()
 const positions = computed(() => availabilityRead.data.value ?? [])
 const allItems = computed(() => catalogRead.data.value ?? [])
 const items = computed(() => new Map(allItems.value.map((item) => [item.id, item])))
-const stockedItems = computed(() =>
+/** Tous les produits actifs gérables en stock (hors prestations pures), même non encore suivis. */
+const manageableItems = computed(() =>
   allItems.value
-    .filter((item) => item.stock_mode === 'STOCKED' && item.active)
+    .filter((item) => isStockableCatalogItem(item))
+    .sort((left, right) => left.name.localeCompare(right.name, 'fr')),
+)
+/** Articles actifs déjà marqués `STOCKED` (pour le stock initial groupé et les compteurs). */
+const stockedItems = computed(() =>
+  manageableItems.value.filter((item) => item.stock_mode === 'STOCKED'),
+)
+/** Prestations actives (`SERVICE`), trouvables lors d'une recherche explicite. */
+const serviceItems = computed(() =>
+  allItems.value
+    .filter((item) => item.active && item.category_code === 'SERVICE')
     .sort((left, right) => left.name.localeCompare(right.name, 'fr')),
 )
 const activeLocations = computed(() => locationRead.data.value ?? [])
@@ -148,9 +165,10 @@ const allRows = computed<StockRowView[]>(() => {
   const rows: StockRowView[] = []
   const seenPositions = new Set<string>()
 
-  // 1. Tous les produits actifs gérés en stock (même ceux encore à 0 sans position).
-  for (const item of stockedItems.value) {
+  // 1. Tous les produits actifs du catalogue hors prestations (suivis en stock, sans stock ou sur mesure).
+  for (const item of manageableItems.value) {
     const itemPositions = byItem.get(item.id) ?? []
+    const trackedInStock = item.stock_mode === 'STOCKED'
     if (itemPositions.length === 0) {
       rows.push({
         key: `empty-${item.id}`,
@@ -167,6 +185,8 @@ const allRows = computed<StockRowView[]>(() => {
         centralAvailable: '0.000',
         lots: [],
         inactive: false,
+        isService: false,
+        trackedInStock,
       })
       continue
     }
@@ -187,11 +207,35 @@ const allRows = computed<StockRowView[]>(() => {
         centralAvailable: pos.central_available,
         lots: pos.lots,
         inactive: false,
+        isService: false,
+        trackedInStock,
       })
     }
   }
 
-  // 2. Positions d'articles désactivés ou hors catalogue actif (masquées par défaut).
+  // 2. Prestations actives : visibles lorsqu'on les cherche explicitement dans la barre de recherche.
+  for (const item of serviceItems.value) {
+    rows.push({
+      key: `service-${item.id}`,
+      itemId: item.id,
+      item,
+      itemName: item.name,
+      itemReference: item.reference,
+      locationId: null,
+      locationName: 'Prestation (sans stock)',
+      position: null,
+      onHand: '0.000',
+      reserved: '0.000',
+      offlineAllocated: '0.000',
+      centralAvailable: '0.000',
+      lots: [],
+      inactive: false,
+      isService: true,
+      trackedInStock: false,
+    })
+  }
+
+  // 3. Positions d'articles désactivés ou hors catalogue actif (masquées par défaut).
   for (const pos of positions.value) {
     if (seenPositions.has(pos.stock_position_id)) continue
     const item = items.value.get(pos.item_id) ?? null
@@ -210,6 +254,8 @@ const allRows = computed<StockRowView[]>(() => {
       centralAvailable: pos.central_available,
       lots: pos.lots,
       inactive: true,
+      isService: false,
+      trackedInStock: true,
     })
   }
 
@@ -218,13 +264,20 @@ const allRows = computed<StockRowView[]>(() => {
 
 const inactiveCount = computed(() => allRows.value.filter((row) => row.inactive).length)
 const availabilityQuery = ref('')
+const stockScope = ref<'ALL' | 'TRACKED'>('ALL')
 const lowOrZeroOnly = ref(false)
 const showInactive = ref(false)
 
 function availabilityBadge(row: StockRowView): {
-  tone: 'danger' | 'warning' | 'success'
+  tone: 'danger' | 'warning' | 'success' | 'info' | 'neutral'
   label: string
 } {
+  if (row.isService) return { tone: 'neutral', label: 'Prestation' }
+  if (!row.trackedInStock && row.position === null) {
+    return row.item?.stock_mode === 'MADE_TO_ORDER'
+      ? { tone: 'info', label: 'Sur mesure' }
+      : { tone: 'neutral', label: 'Non suivi en stock' }
+  }
   const available = stockUnits(row.centralAvailable)
   if (available <= 0n) return { tone: 'danger', label: 'Rupture' }
   const threshold = row.item?.low_stock_threshold ?? null
@@ -235,22 +288,28 @@ function availabilityBadge(row: StockRowView): {
 }
 
 const filteredRows = computed(() => {
-  const needle = availabilityQuery.value.trim().toLowerCase()
+  const query = availabilityQuery.value.trim()
   return allRows.value.filter((row) => {
     if (row.inactive && !showInactive.value) return false
-    if (lowOrZeroOnly.value && availabilityBadge(row).tone === 'success') return false
-    if (needle === '') return true
-    const haystack = `${row.itemName} ${row.itemReference} ${row.locationName}`.toLowerCase()
-    return haystack.includes(needle)
+    if (row.isService && query === '') return false
+    if (stockScope.value === 'TRACKED' && !row.trackedInStock && !row.inactive) return false
+    if (lowOrZeroOnly.value) {
+      if (!row.trackedInStock && row.position === null) return false
+      const badge = availabilityBadge(row)
+      if (badge.tone !== 'danger' && badge.tone !== 'warning') return false
+    }
+    if (query === '') return true
+    return matchesProductSearch(`${row.itemName} ${row.itemReference} ${row.locationName}`, query)
   })
 })
 
 const hasAvailabilityFilter = computed(
-  () => availabilityQuery.value.trim() !== '' || lowOrZeroOnly.value,
+  () => availabilityQuery.value.trim() !== '' || lowOrZeroOnly.value || stockScope.value !== 'ALL',
 )
 
 function resetAvailabilityFilter(): void {
   availabilityQuery.value = ''
+  stockScope.value = 'ALL'
   lowOrZeroOnly.value = false
 }
 
@@ -270,7 +329,7 @@ async function openQuickAction(mode: 'supply' | 'update', itemId: string | null)
 async function onQuickActionDone(message: string): Promise<void> {
   quickAction.value = null
   notice.value = message
-  await availabilityRead.reload()
+  await Promise.all([availabilityRead.reload(), catalogRead.reload()])
 }
 
 // --- Stock initial groupé / import CSV (replié dès qu'il y a déjà du stock) ------------------------
@@ -523,7 +582,7 @@ async function onPasswordConfirmed(): Promise<void> {
       <button
         v-if="canQuickSupply && activeLocations.length > 0"
         type="button"
-        class="flex min-h-14 items-center gap-3 rounded-xl border-2 border-primary bg-primary px-4 py-3 text-left text-primary-contrast shadow-card transition hover:opacity-95"
+        class="flex min-h-14 items-center gap-3 rounded-xl border-2 border-primary bg-primary px-4 py-3 text-left text-on-primary shadow-card transition hover:opacity-95"
         @click="openQuickAction('supply', null)"
       >
         <AppIcon name="plus" :size="20" class="shrink-0" />
@@ -614,27 +673,30 @@ async function onPasswordConfirmed(): Promise<void> {
         v-if="quickAction !== null && activeLocations.length > 0"
         :mode="quickAction.mode"
         :initial-item-id="quickAction.itemId"
-        :items="stockedItems"
+        :items="manageableItems"
         :positions="positions"
         :locations="activeLocations"
         :suppliers="activeSuppliers"
         :can-receive="canReceive"
         :can-adjust="canOpen"
+        :can-manage-catalog="canCatalog"
         :with-cost="withCost"
         @done="onQuickActionDone"
         @cancel="quickAction = null"
       />
     </div>
 
-    <!-- Liste des produits en stock -->
+    <!-- Liste des produits -->
     <section aria-labelledby="titre-disponibilites" class="space-y-3">
       <div class="flex flex-wrap items-baseline justify-between gap-2">
-        <h2 id="titre-disponibilites" class="text-lg font-semibold">Produits en stock</h2>
-        <p v-if="stockedItems.length > 0" class="text-sm text-muted">
-          {{ stockedItems.length }} produit{{ stockedItems.length > 1 ? 's' : '' }} actif{{
-            stockedItems.length > 1 ? 's' : ''
+        <h2 id="titre-disponibilites" class="text-lg font-semibold">Produits et stocks</h2>
+        <p v-if="manageableItems.length > 0" class="text-sm text-muted">
+          {{ manageableItems.length }} produit{{ manageableItems.length > 1 ? 's' : '' }} actif{{
+            manageableItems.length > 1 ? 's' : ''
           }}
-          suivi{{ stockedItems.length > 1 ? 's' : '' }} en stock
+          <template v-if="stockedItems.length < manageableItems.length">
+            · {{ stockedItems.length }} suivi{{ stockedItems.length > 1 ? 's' : '' }} en stock
+          </template>
         </p>
       </div>
 
@@ -667,6 +729,39 @@ async function onPasswordConfirmed(): Promise<void> {
               label="Stock bas ou rupture uniquement"
               control-id="stock-filtre-bas"
             />
+          </div>
+          <div
+            v-if="stockedItems.length < manageableItems.length"
+            class="flex flex-wrap gap-2"
+            role="group"
+            aria-label="Filtrer par suivi de stock"
+          >
+            <button
+              type="button"
+              :aria-pressed="stockScope === 'ALL'"
+              :class="[
+                'inline-flex min-h-10 items-center rounded-full border px-3.5 text-sm font-medium transition-colors',
+                stockScope === 'ALL'
+                  ? 'border-primary bg-primary text-white'
+                  : 'border-line bg-canvas text-ink hover:bg-surface',
+              ]"
+              @click="stockScope = 'ALL'"
+            >
+              Tous les produits ({{ manageableItems.length }})
+            </button>
+            <button
+              type="button"
+              :aria-pressed="stockScope === 'TRACKED'"
+              :class="[
+                'inline-flex min-h-10 items-center rounded-full border px-3.5 text-sm font-medium transition-colors',
+                stockScope === 'TRACKED'
+                  ? 'border-primary bg-primary text-white'
+                  : 'border-line bg-canvas text-ink hover:bg-surface',
+              ]"
+              @click="stockScope = 'TRACKED'"
+            >
+              Suivis en stock ({{ stockedItems.length }})
+            </button>
           </div>
           <CheckboxField
             v-if="inactiveCount > 0"
@@ -709,15 +804,22 @@ async function onPasswordConfirmed(): Promise<void> {
                   {{ row.locationName }}
                 </p>
               </div>
-              <div class="text-right">
+              <div v-if="!row.isService" class="text-right">
                 <p class="text-xs font-medium tracking-wide text-muted uppercase">Disponible</p>
                 <p class="text-2xl font-bold tabular-nums text-ink">
-                  {{ quantityLabel(row.centralAvailable) }}
+                  {{
+                    !row.trackedInStock && row.position === null
+                      ? '—'
+                      : quantityLabel(row.centralAvailable)
+                  }}
                 </p>
               </div>
             </div>
 
-            <div class="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-muted">
+            <div
+              v-if="!row.isService && (row.trackedInStock || row.position !== null)"
+              class="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-muted"
+            >
               <span>
                 En stock (physique) :
                 <strong class="tabular-nums text-ink">{{ quantityLabel(row.onHand) }}</strong>
@@ -733,6 +835,10 @@ async function onPasswordConfirmed(): Promise<void> {
                 }}</strong>
               </span>
             </div>
+            <p v-else-if="!row.isService" class="text-sm text-muted">
+              Pas encore suivi en stock — utilisez « + Approvisionner » ou « Mettre à jour le stock
+              » pour commencer à suivre sa quantité.
+            </p>
 
             <ul v-if="row.lots.length > 0" class="space-y-0.5 text-sm text-muted">
               <li v-for="lot in row.lots" :key="lot.lot_id" class="break-words">
@@ -749,14 +855,26 @@ async function onPasswordConfirmed(): Promise<void> {
 
             <div class="flex flex-wrap items-center gap-2 border-t border-line pt-3">
               <AppButton
-                v-if="!row.inactive && canQuickSupply && activeLocations.length > 0"
+                v-if="
+                  !row.inactive &&
+                  !row.isService &&
+                  canQuickSupply &&
+                  activeLocations.length > 0 &&
+                  (row.trackedInStock || canCatalog)
+                "
                 variant="primary"
                 :accessible-name="`Approvisionner ${row.itemName}`"
                 @click="openQuickAction('supply', row.itemId)"
                 >+ Approvisionner</AppButton
               >
               <AppButton
-                v-if="!row.inactive && canOpen && activeLocations.length > 0"
+                v-if="
+                  !row.inactive &&
+                  !row.isService &&
+                  canOpen &&
+                  activeLocations.length > 0 &&
+                  (row.trackedInStock || canCatalog)
+                "
                 variant="secondary"
                 :accessible-name="`Mettre à jour le stock de ${row.itemName}`"
                 @click="openQuickAction('update', row.itemId)"
@@ -769,6 +887,7 @@ async function onPasswordConfirmed(): Promise<void> {
                 >Fiche produit</LinkButton
               >
               <RouterLink
+                v-if="!row.isService"
                 :to="{ name: 'stock-history', query: { article: row.itemId } }"
                 class="text-link inline-flex min-h-11 items-center px-2 text-sm"
                 >Historique</RouterLink

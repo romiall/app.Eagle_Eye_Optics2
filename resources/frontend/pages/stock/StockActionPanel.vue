@@ -23,6 +23,7 @@ import PasswordConfirmDialog from '@/components/session/PasswordConfirmDialog.vu
 import AppButton from '@/components/ui/AppButton.vue'
 import type {
   CatalogItem,
+  CatalogItemResponse,
   GoodsReceiptResponse,
   StockAvailability,
   StockLocation,
@@ -42,9 +43,11 @@ import {
   DELIVERY_REFERENCE_MAX,
 } from '@/domain/inventory/purchasing'
 import {
+  buildEnableStockTrackingPayload,
   defaultSupplyReference,
   editableQuantity,
   formatSignedDelta,
+  matchesProductSearch,
   parsePositiveStockQuantity,
   parseTargetStockQuantity,
   planDirectStockUpdate,
@@ -59,17 +62,21 @@ import { newUlid } from '@/domain/values/ulid'
 
 import { useStockCommand } from './useStockCommand'
 
-const props = defineProps<{
-  mode: 'supply' | 'update'
-  initialItemId: string | null
-  items: readonly CatalogItem[]
-  positions: readonly StockAvailability[]
-  locations: readonly StockLocation[]
-  suppliers: readonly Supplier[]
-  canReceive: boolean
-  canAdjust: boolean
-  withCost: boolean
-}>()
+const props = withDefaults(
+  defineProps<{
+    mode: 'supply' | 'update'
+    initialItemId: string | null
+    items: readonly CatalogItem[]
+    positions: readonly StockAvailability[]
+    locations: readonly StockLocation[]
+    suppliers: readonly Supplier[]
+    canReceive: boolean
+    canAdjust: boolean
+    canManageCatalog?: boolean
+    withCost: boolean
+  }>(),
+  { canManageCatalog: false },
+)
 
 const emit = defineEmits<{ done: [message: string]; cancel: [] }>()
 
@@ -111,21 +118,24 @@ const fieldErrors = ref<{
 }>({})
 const infoNote = ref<string | null>(null)
 const pendingReceiptId = ref<string | null>(null)
+const upgradedItem = ref<CatalogItem | null>(null)
 const pendingSuccessText = ref<string>('')
 
 const itemMap = computed(() => new Map(props.items.map((item) => [item.id, item])))
-const selectedItem = computed(() =>
-  itemId.value === null ? null : (itemMap.value.get(itemId.value) ?? null),
-)
+const selectedItem = computed(() => {
+  if (itemId.value === null) return null
+  if (upgradedItem.value?.id === itemId.value) return upgradedItem.value
+  return itemMap.value.get(itemId.value) ?? null
+})
 
 const filteredItemOptions = computed(() => {
-  const needle = itemQuery.value.trim().toLowerCase()
+  const query = itemQuery.value.trim()
   return props.items
     .filter(
       (item) =>
         item.id === itemId.value ||
-        needle === '' ||
-        `${item.name} ${item.reference}`.toLowerCase().includes(needle),
+        query === '' ||
+        matchesProductSearch(`${item.name} ${item.reference}`, query),
     )
     .map((item) => ({ value: item.id, label: `${item.name} (${item.reference})` }))
 })
@@ -205,6 +215,7 @@ function syncDefaultsForItem(): void {
   fieldErrors.value = {}
   infoNote.value = null
   pendingReceiptId.value = null
+  upgradedItem.value = null
   // Choisit l'emplacement qui porte déjà la position si disponible, sinon le premier emplacement actif.
   if (itemId.value !== null) {
     const existing = props.positions.find((row) => row.item_id === itemId.value)
@@ -290,6 +301,7 @@ function finishOutcome(outcome: MutationOutcome): void {
     const doneMessage = pendingSuccessText.value || 'Stock mis à jour sur le serveur.'
     mutation.reset()
     pendingReceiptId.value = null
+    upgradedItem.value = null
     emit('done', doneMessage)
     return
   }
@@ -309,11 +321,48 @@ function finishOutcome(outcome: MutationOutcome): void {
   fieldErrors.value = next
 }
 
+/** Active automatiquement `stock_mode: 'STOCKED'` si le produit n'était pas encore suivi en stock. */
+async function ensureStockTracked(item: CatalogItem): Promise<CatalogItem | null> {
+  if (item.stock_mode === 'STOCKED') return item
+  if (upgradedItem.value?.id === item.id) return upgradedItem.value
+  if (!props.canManageCatalog) {
+    fieldErrors.value = {
+      item: 'Ce produit n’est pas encore suivi en stock : demandez à la gérante d’activer son suivi.',
+    }
+    return null
+  }
+  const payload = buildEnableStockTrackingPayload(item, props.withCost)
+  if (payload === null) {
+    fieldErrors.value = {
+      item: 'Ce type d’article ne peut pas être suivi en stock (prestation).',
+    }
+    return null
+  }
+  const outcome = await command.send({
+    name: 'UpdateCatalogItem',
+    route: {
+      method: 'PATCH',
+      path: `/catalog/items/${encodeURIComponent(item.id)}`,
+      expectedVersion: 'entity',
+    },
+    payload,
+    expectedVersion: item.version,
+  })
+  if (outcome.kind !== 'synced') {
+    finishOutcome(outcome)
+    return null
+  }
+  const updated = (outcome.result as CatalogItemResponse).data
+  upgradedItem.value = updated
+  mutation.reset()
+  return updated
+}
+
 async function submitSupply(): Promise<void> {
   fieldErrors.value = {}
   infoNote.value = null
-  const item = selectedItem.value
-  if (item === null) {
+  const current = selectedItem.value
+  if (current === null) {
     fieldErrors.value = { item: 'Choisissez le produit à approvisionner.' }
     return
   }
@@ -321,14 +370,14 @@ async function submitSupply(): Promise<void> {
     fieldErrors.value = { location: 'Aucun emplacement de stock actif.' }
     return
   }
-  const qty = parsePositiveStockQuantity(supplyQuantity.value, item.quantity_integer_only)
+  const qty = parsePositiveStockQuantity(supplyQuantity.value, current.quantity_integer_only)
   if (!qty.ok) {
     fieldErrors.value = { quantity: qty.message }
     return
   }
   const trimmedBatch = batchNumber.value.trim()
   const lotErrors: typeof fieldErrors.value = {}
-  if (item.requires_expiry) {
+  if (current.requires_expiry) {
     if (trimmedBatch === '')
       lotErrors.batchNumber = 'Numéro de lot obligatoire (article périssable).'
     if (expiresOn.value === null || expiresOn.value === '') {
@@ -343,6 +392,9 @@ async function submitSupply(): Promise<void> {
     fieldErrors.value = lotErrors
     return
   }
+
+  const item = await ensureStockTracked(current)
+  if (item === null) return
 
   const label = item.name
   pendingSuccessText.value = `Approvisionnement enregistré : +${quantityLabel(qty.value.canonical())} ajouté(s) au stock de ${label}.`
@@ -533,7 +585,9 @@ async function submitUpdate(): Promise<void> {
     return
   }
   if (plan.action === 'opening') {
-    pendingSuccessText.value = `Stock de ${item.name} défini à ${quantityLabel(plan.quantity)}.`
+    const trackedItem = await ensureStockTracked(item)
+    if (trackedItem === null) return
+    pendingSuccessText.value = `Stock de ${trackedItem.name} défini à ${quantityLabel(plan.quantity)}.`
     const outcome = await command.send({
       name: 'RegisterOpeningStock',
       route: { method: 'POST', path: '/stock/opening', expectedVersion: 'omitted' },
@@ -544,12 +598,12 @@ async function submitUpdate(): Promise<void> {
           {
             movementId: newUlid(),
             lotId: newUlid(),
-            itemId: item.id,
+            itemId: trackedItem.id,
             locationId: locationId.value,
             quantity: plan.quantity,
             batchNumber: plan.lot?.batchNumber ?? '',
             expiresOn: plan.lot?.expiresOn ?? null,
-            unitCost: item.purchase_cost ?? null,
+            unitCost: trackedItem.purchase_cost ?? null,
           },
         ],
       }),
@@ -636,7 +690,7 @@ async function onPasswordConfirmed(): Promise<void> {
       <div class="grid gap-3 sm:grid-cols-2">
         <div class="space-y-2 sm:col-span-2">
           <TextField
-            v-if="items.length > 8"
+            v-if="items.length > 5"
             v-model="itemQuery"
             label="Filtrer les produits"
             type="search"
@@ -679,6 +733,9 @@ async function onPasswordConfirmed(): Promise<void> {
           dont <strong class="tabular-nums">{{ quantityLabel(currentReserved) }}</strong> réservé(s)
           · disponible :
           <strong class="tabular-nums">{{ quantityLabel(currentAvailable) }}</strong>
+        </span>
+        <span v-else-if="selectedItem.stock_mode !== 'STOCKED'" class="text-muted">
+          (non encore suivi en stock — valider activera automatiquement le suivi de stock)
         </span>
         <span v-else-if="currentPosition === null" class="text-muted">
           (aucun stock enregistré pour le moment)
@@ -795,7 +852,7 @@ async function onPasswordConfirmed(): Promise<void> {
             :class="[
               'inline-flex min-h-11 items-center rounded-full border px-4 text-sm font-medium transition-colors',
               updateKind === 'target'
-                ? 'border-primary bg-primary text-primary-contrast'
+                ? 'border-primary bg-primary text-on-primary'
                 : 'border-line bg-canvas text-ink hover:bg-surface',
             ]"
             @click="switchUpdateKind('target')"

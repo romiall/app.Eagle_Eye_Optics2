@@ -4,6 +4,7 @@ import type { StockAvailability } from '@/domain/contracts/generated'
 import {
   defaultSupplyReference,
   editableQuantity,
+  matchesProductSearch,
   planDirectStockUpdate,
 } from '@/domain/inventory/quickStock'
 
@@ -120,11 +121,16 @@ describe('règles pures de mise à jour directe du stock', () => {
     }
   })
 
-  it('formate les quantités éditables et les références d’approvisionnement', () => {
+  it('formate les quantités éditables, les références et la recherche insensible aux accents', () => {
     expect(editableQuantity('10.000')).toBe('10')
     expect(editableQuantity('2.500')).toBe('2.5')
     expect(editableQuantity(null)).toBe('0')
     expect(defaultSupplyReference(new Date('2026-12-11T09:30:45.000Z'))).toBe('APP-20261211-093045')
+    expect(
+      matchesProductSearch('Ensemble de trois boîtes de sérum physiologique', 'serum boites'),
+    ).toBe(true)
+    expect(matchesProductSearch('Collyre Correctol (COLLYRE-CORRECTOL)', 'correctol')).toBe(true)
+    expect(matchesProductSearch('Monture', 'collyre')).toBe(false)
   })
 })
 
@@ -240,6 +246,87 @@ describe('page Stock simplifiée : lignes actives, approvisionnement rapide et m
       signed_quantity: '14.000',
     })
     expect(textOf(root)).toContain('Stock de Monture fictive mis à jour : 20 (+14).')
+    unmount()
+  })
+
+  it('affiche aussi les produits non encore suivis (NONE, MADE_TO_ORDER) et active leur suivi automatiquement au premier approvisionnement', async () => {
+    const api = stubSalesApi({ permissions: STOCK_MANAGER })
+    const collyreId = '01J9ZXK4M2Q8R7S6T5V4WF0077'
+    const lensId = '01J9ZXK4M2Q8R7S6T5V4WF0066'
+    const consultId = '01J9ZXK4M2Q8R7S6T5V4WF0055'
+    const collyre = catalogItem({
+      id: collyreId,
+      reference: 'COLLYRE-CORRECTOL',
+      name: 'Collyre Correctol',
+      category_code: 'OTHER',
+      stock_mode: 'NONE',
+      active: true,
+    })
+    const lens = catalogItem({
+      id: lensId,
+      reference: 'VERRE-SV-BLUE',
+      name: 'Verres Simple Vision avec blue',
+      category_code: 'LENS',
+      unit_code: 'PAIR',
+      stock_mode: 'MADE_TO_ORDER',
+      active: true,
+    })
+    const consultation = catalogItem({
+      id: consultId,
+      reference: 'SRV-CONSULT',
+      name: 'Consultation',
+      category_code: 'SERVICE',
+      unit_code: 'SERVICE',
+      stock_mode: 'NONE',
+      active: true,
+    })
+    api.on('GET', /^\/api\/v1\/catalog$/, () =>
+      json(200, {
+        data: [FRAME, collyre, lens, consultation],
+        meta: { ...PAGE_META, total: 4 },
+      }),
+    )
+    api.on('GET', /^\/api\/v1\/stock\/locations$/, () => json(200, { data: [LOCATION] }))
+    api.on('GET', /^\/api\/v1\/suppliers$/, () => json(200, { data: [SUPPLIER] }))
+    api.on('GET', /^\/api\/v1\/inventory-counts$/, () =>
+      json(200, { data: [], meta: { ...PAGE_META, total: 0 } }),
+    )
+    api.on('GET', /^\/api\/v1\/stock\/availability$/, () =>
+      json(200, { data: [positionRow()], meta: PAGE_META }),
+    )
+    api.on('PATCH', new RegExp(`^/api/v1/catalog/items/${collyreId}$`), () =>
+      json(200, { data: { ...collyre, stock_mode: 'STOCKED', version: 2 } }),
+    )
+    api.on('POST', /^\/api\/v1\/goods-receipts$/, () => json(201, { data: receiptDetail() }))
+    api.on('POST', new RegExp(`^/api/v1/goods-receipts/${RECEIPT_ID}/validate$`), () =>
+      json(200, { data: receiptDetail({ status: 'VALIDATED' }) }),
+    )
+
+    const { root, unmount } = await openApp('/stock')
+
+    // Tous les produits physiques actifs (STOCKED, NONE, MADE_TO_ORDER) apparaissent immédiatement.
+    expect(textOf(root)).toContain('Monture fictive')
+    expect(textOf(root)).toContain('Collyre Correctol')
+    expect(textOf(root)).toContain('Verres Simple Vision avec blue')
+
+    // Rechercher « consultation » permet même de retrouver la prestation si on la cherche explicitement.
+    await typeInto(root, 'stock-filtre-disponibilites', 'consultation')
+    expect(textOf(root)).toContain('Consultation')
+    await typeInto(root, 'stock-filtre-disponibilites', '')
+
+    // Approvisionner Collyre Correctol active automatiquement stock_mode: STOCKED puis crée/valide la réception.
+    await click(root.querySelector('button[aria-label="Approvisionner Collyre Correctol"]'))
+    await typeInto(root, 'action-stock-quantite-entree', '15')
+    await click(buttonByName(root, 'Ajouter au stock'))
+
+    const [patchItem] = callsTo(api, 'PATCH', new RegExp(`/catalog/items/${collyreId}$`))
+    expect(patchItem?.body).toMatchObject({ stock_mode: 'STOCKED', expected_version: 1 })
+    const [draftPost] = callsTo(api, 'POST', /^\/api\/v1\/goods-receipts$/)
+    expect(draftPost?.body).toMatchObject({
+      lines: [{ item_id: collyreId, quantity: '15.000' }],
+    })
+    expect(callsTo(api, 'POST', /\/validate$/)).toHaveLength(1)
+    expect(textOf(root)).toContain('Approvisionnement enregistré : +15')
     unmount()
   })
 })

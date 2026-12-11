@@ -186,19 +186,28 @@ const lotOptions = computed(() =>
   })),
 )
 
+const canHaveStock = computed(() => canEditStock.value && form.value.categoryCode !== 'SERVICE')
+
 const stockChanged = computed(() => {
-  if (!canEditStock.value || form.value.stockMode !== 'STOCKED') return false
+  if (!canHaveStock.value) return false
   const trimmed = stockQuantity.value.trim()
-  if (props.item === null) return trimmed !== '' && trimmed !== '0'
+  if (props.item === null || form.value.stockMode !== 'STOCKED') {
+    return trimmed !== '' && trimmed !== '0'
+  }
   return trimmed !== initialStockQuantity.value.trim()
 })
 
 const liveStockPreview = computed(() => {
-  if (!canEditStock.value || form.value.stockMode !== 'STOCKED') return null
+  if (!canHaveStock.value) return null
   const trimmed = stockQuantity.value.trim()
   if (trimmed === '') return null
   const parsed = parseTargetStockQuantity(trimmed, form.value.quantityIntegerOnly)
   if (!parsed.ok) return null
+  if (form.value.stockMode !== 'STOCKED') {
+    return parsed.value.isZero()
+      ? null
+      : `Enregistrer activera le suivi de stock et définira la quantité à ${quantityLabel(parsed.value.canonical())}.`
+  }
   if (props.item === null || currentPosition.value === null) {
     return parsed.value.isZero()
       ? null
@@ -210,7 +219,7 @@ const liveStockPreview = computed(() => {
 })
 
 const needsInitialLotFields = computed(() => {
-  if (!canEditStock.value || form.value.stockMode !== 'STOCKED' || !form.value.requiresExpiry) {
+  if (!canHaveStock.value || !form.value.requiresExpiry) {
     return false
   }
   if (currentPosition.value !== null) return false
@@ -492,7 +501,12 @@ async function submit(): Promise<void> {
     costField.value?.commit() ?? true,
     thresholdField.value?.commit() ?? true,
   ].every(Boolean)
-  const checked = validateCatalogForm(form.value)
+  // Si une quantité en stock est saisie sur un produit non encore suivi, active automatiquement `STOCKED`.
+  const effectiveForm: CatalogItemForm =
+    stockChanged.value && form.value.stockMode !== 'STOCKED'
+      ? { ...form.value, stockMode: 'STOCKED' }
+      : form.value
+  const checked = validateCatalogForm(effectiveForm)
   if (!committed || !checked.ok) {
     errors.value = checked.ok ? {} : checked.errors
     if (!committed && checked.ok)
@@ -505,8 +519,8 @@ async function submit(): Promise<void> {
   if (stockChanged.value) {
     const precheck = planDirectStockUpdate({
       item: {
-        quantity_integer_only: form.value.quantityIntegerOnly,
-        requires_expiry: form.value.requiresExpiry,
+        quantity_integer_only: effectiveForm.quantityIntegerOnly,
+        requires_expiry: effectiveForm.requiresExpiry,
       },
       position: props.item === null ? null : currentPosition.value,
       lotId: selectedLotId.value,
@@ -522,8 +536,10 @@ async function submit(): Promise<void> {
     }
   }
 
-  // Si seul le stock a été modifié sur un article existant (aucun champ catalogue changé), on met à jour directement le stock.
-  if (baseline.value !== null && !catalogChanged.value && stockChanged.value) {
+  // Si seul le stock a été modifié sur un article existant déjà suivi en stock, on met à jour directement le stock.
+  const needsCatalogSave =
+    catalogChanged.value || (stockChanged.value && form.value.stockMode !== 'STOCKED')
+  if (baseline.value !== null && !needsCatalogSave && stockChanged.value) {
     savedCatalogItem.value = baseline.value
     await applyStockChange(baseline.value)
     return
@@ -614,11 +630,8 @@ async function onStockPasswordConfirmed(): Promise<void> {
       </template>
     </StateMessage>
 
-    <!-- Bloc stock direct (visible dès que l'article est géré en stock) -->
-    <div
-      v-if="canEditStock && form.stockMode === 'STOCKED'"
-      class="space-y-3 rounded-xl border border-gold bg-canvas p-4"
-    >
+    <!-- Bloc stock direct (visible pour tout produit hors prestation) -->
+    <div v-if="canHaveStock" class="space-y-3 rounded-xl border border-gold bg-canvas p-4">
       <div class="flex flex-wrap items-baseline justify-between gap-2">
         <h3 class="text-base font-semibold text-ink">Quantité en stock</h3>
         <p v-if="props.item !== null" class="text-sm text-muted">

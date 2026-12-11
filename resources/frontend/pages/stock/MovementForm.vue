@@ -26,6 +26,7 @@ import { stockMovementSubject } from '@/domain/approvals/approvals'
 import type {
   Approval,
   CatalogItem,
+  CatalogItemResponse,
   StockAvailability,
   StockLocation,
   StockMovementResponse,
@@ -41,8 +42,11 @@ import {
 import { buildOpeningStockPayload } from '@/domain/inventory/opening'
 import { BATCH_NUMBER_MAX } from '@/domain/inventory/purchasing'
 import {
+  buildEnableStockTrackingPayload,
   editableQuantity,
   formatSignedDelta,
+  isStockableCatalogItem,
+  matchesProductSearch,
   parseTargetStockQuantity,
   planDirectStockUpdate,
   QUICK_ADJUSTMENT_REASONS,
@@ -65,9 +69,11 @@ const catalog = useServerRead<CatalogItem[]>(() => loadAllCatalogItems())
 const locationRead = useServerRead<StockLocation[]>(listStockLocations)
 
 const mode = ref<SimpleMode>('target')
+const itemQuery = ref('')
 const itemId = ref<string | null>(
   typeof route.query['article'] === 'string' ? route.query['article'] : null,
 )
+const upgradedItem = ref<CatalogItem | null>(null)
 const locationId = ref<string | null>(null)
 const positionId = ref<string | null>(null)
 const lotId = ref<string | null>(null)
@@ -99,6 +105,10 @@ const { mutation, message, notice, approvalNeeded } = command
 
 const saving = computed(() => mutation.state.value === 'saving')
 const allowed = computed(() => canOnScreen('stock.adjust'))
+const canManageCatalog = computed(
+  () => canOnScreen('catalog.manage') && moduleOpenOnScreen('sales'),
+)
+const withCost = computed(() => canOnScreen('catalog.purchase_cost.read'))
 const canRequest = computed(() => canOnScreen('approval.request') && moduleOpenOnScreen('settings'))
 const requestOnly = computed(
   () => !canOnScreen('approval.decide') && command.requestedApproval.value === null,
@@ -112,18 +122,30 @@ const dirty = computed(
 )
 useUnsavedChangesGuard(dirty)
 
-const stockedItems = computed(() =>
+const manageableItems = computed(() =>
   (catalog.data.value ?? [])
-    .filter((entry) => entry.stock_mode === 'STOCKED' && entry.active)
+    .filter((entry) => isStockableCatalogItem(entry))
     .sort((left, right) => left.name.localeCompare(right.name, 'fr')),
 )
-const itemOptions = computed(() =>
-  stockedItems.value.map((entry) => ({
-    value: entry.id,
-    label: `${entry.name} (${entry.reference})`,
-  })),
-)
-const item = computed(() => stockedItems.value.find((entry) => entry.id === itemId.value) ?? null)
+const itemOptions = computed(() => {
+  const query = itemQuery.value.trim()
+  return manageableItems.value
+    .filter(
+      (entry) =>
+        entry.id === itemId.value ||
+        query === '' ||
+        matchesProductSearch(`${entry.name} ${entry.reference}`, query),
+    )
+    .map((entry) => ({
+      value: entry.id,
+      label: `${entry.name} (${entry.reference})`,
+    }))
+})
+const item = computed(() => {
+  if (itemId.value === null) return null
+  if (upgradedItem.value?.id === itemId.value) return upgradedItem.value
+  return manageableItems.value.find((entry) => entry.id === itemId.value) ?? null
+})
 const activeLocations = computed(() => locationRead.data.value ?? [])
 const locationNames = computed(
   () => new Map(activeLocations.value.map((location) => [location.id, location.name])),
@@ -286,6 +308,7 @@ watch(
   (next) => {
     errors.value = {}
     infoNote.value = null
+    upgradedItem.value = null
     void loadPositions(next)
   },
   { immediate: true },
@@ -324,6 +347,41 @@ function stepTarget(delta: number): void {
   if (errors.value.quantity !== undefined) errors.value = { ...errors.value, quantity: undefined }
 }
 
+async function ensureStockTracked(current: CatalogItem): Promise<CatalogItem | null> {
+  if (current.stock_mode === 'STOCKED') return current
+  if (upgradedItem.value?.id === current.id) return upgradedItem.value
+  if (!canManageCatalog.value) {
+    errors.value = {
+      quantity:
+        'Ce produit n’est pas encore suivi en stock : demandez à la gérante d’activer son suivi.',
+    }
+    return null
+  }
+  const payload = buildEnableStockTrackingPayload(current, withCost.value)
+  if (payload === null) {
+    errors.value = { quantity: 'Ce type d’article ne peut pas être suivi en stock.' }
+    return null
+  }
+  const outcome = await command.send({
+    name: 'UpdateCatalogItem',
+    route: {
+      method: 'PATCH',
+      path: `/catalog/items/${encodeURIComponent(current.id)}`,
+      expectedVersion: 'entity',
+    },
+    payload,
+    expectedVersion: current.version,
+  })
+  if (outcome.kind !== 'synced') {
+    after(outcome)
+    return null
+  }
+  const updated = (outcome.result as CatalogItemResponse).data
+  upgradedItem.value = updated
+  mutation.reset()
+  return updated
+}
+
 async function submit(): Promise<void> {
   if (saving.value) return
   success.value = null
@@ -352,7 +410,9 @@ async function submit(): Promise<void> {
     }
     if (plan.action === 'opening') {
       if (locationId.value === null) return
-      pendingSuccessMessage = `Stock de ${item.value.name} défini à ${quantityLabel(plan.quantity)}.`
+      const tracked = await ensureStockTracked(item.value)
+      if (tracked === null) return
+      pendingSuccessMessage = `Stock de ${tracked.name} défini à ${quantityLabel(plan.quantity)}.`
       occurredAt ??= currentInstant()
       const outcome = await command.send({
         name: 'RegisterOpeningStock',
@@ -364,12 +424,12 @@ async function submit(): Promise<void> {
             {
               movementId: newUlid(),
               lotId: newUlid(),
-              itemId: item.value.id,
+              itemId: tracked.id,
               locationId: locationId.value,
               quantity: plan.quantity,
               batchNumber: plan.lot?.batchNumber ?? '',
               expiresOn: plan.lot?.expiresOn ?? null,
-              unitCost: item.value.purchase_cost ?? null,
+              unitCost: tracked.purchase_cost ?? null,
             },
           ],
         }),
@@ -446,6 +506,8 @@ function after(outcome: Awaited<ReturnType<typeof command.send>>): void {
     command.approvalId.value = newUlid()
     command.requestedApproval.value = null
     command.notice.value = null
+    upgradedItem.value = null
+    void catalog.reload()
     void loadPositions(itemId.value, { position: positionId.value, lot: lotId.value })
     return
   }
@@ -494,7 +556,7 @@ async function passwordConfirmed(): Promise<void> {
           :class="[
             'inline-flex min-h-11 items-center rounded-full border px-4 text-sm font-medium transition-colors',
             mode === 'target'
-              ? 'border-primary bg-primary text-primary-contrast'
+              ? 'border-primary bg-primary text-on-primary'
               : 'border-line bg-canvas text-ink hover:bg-surface',
           ]"
           @click="setMode('target')"
@@ -507,7 +569,7 @@ async function passwordConfirmed(): Promise<void> {
           :class="[
             'inline-flex min-h-11 items-center rounded-full border px-4 text-sm font-medium transition-colors',
             mode === 'relative'
-              ? 'border-primary bg-primary text-primary-contrast'
+              ? 'border-primary bg-primary text-on-primary'
               : 'border-line bg-canvas text-ink hover:bg-surface',
           ]"
           @click="setMode('relative')"
@@ -529,6 +591,14 @@ async function passwordConfirmed(): Promise<void> {
         </button>
       </div>
 
+      <TextField
+        v-if="manageableItems.length > 5"
+        v-model="itemQuery"
+        label="Rechercher un produit"
+        type="search"
+        control-id="mouvement-filtre-article"
+        placeholder="Nom ou référence…"
+      />
       <SelectField
         v-model="itemId"
         label="Produit"
@@ -554,6 +624,9 @@ async function passwordConfirmed(): Promise<void> {
         <span v-if="currentReserved !== '0.000'" class="text-muted">
           dont <strong class="tabular-nums">{{ quantityLabel(currentReserved) }}</strong> réservé(s)
           · disponible : <strong class="tabular-nums">{{ quantityLabel(available) }}</strong>
+        </span>
+        <span v-else-if="item.stock_mode !== 'STOCKED'" class="text-muted">
+          (non encore suivi en stock — enregistrer une quantité activera automatiquement le suivi)
         </span>
         <span v-else-if="positions.length === 0" class="text-muted">
           (aucun stock enregistré pour le moment)

@@ -1,3 +1,8 @@
+import {
+  catalogFormFromItem,
+  type CatalogRequestPayload,
+  validateCatalogForm,
+} from '../billing/catalog'
 import type { CatalogItem, StockAvailability } from '../contracts/generated'
 import { RuleViolation } from '../errors'
 import { FixedDecimal, Quantity } from '../values/decimal'
@@ -266,4 +271,51 @@ export function totalAvailableOf(positions: readonly StockAvailability[]): strin
     sum += stockUnits(row.central_available)
   }
   return FixedDecimal.fromUnits(sum, Quantity.SCALE).canonical()
+}
+
+/**
+ * Produits du catalogue affichés et gérables depuis l'écran Stock : tous les articles actifs hors
+ * prestations pures (`SERVICE`), quel que soit leur mode de stock actuel (`STOCKED`, `NONE`,
+ * `MADE_TO_ORDER`).
+ */
+export function isStockableCatalogItem(
+  item: Pick<CatalogItem, 'active' | 'category_code'>,
+): boolean {
+  return item.active && item.category_code !== 'SERVICE'
+}
+
+/** Normalise un texte pour une recherche insensible à la casse et aux accents. */
+function foldSearchText(value: string): string {
+  return value
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/gu, '')
+    .toLowerCase()
+}
+
+/** Recherche multi-mots insensible à la casse et aux accents (ex. « serum physio », « boitier »). */
+export function matchesProductSearch(haystack: string, query: string): boolean {
+  const words = foldSearchText(query)
+    .split(/\s+/u)
+    .filter((word) => word !== '')
+  if (words.length === 0) return true
+  const folded = foldSearchText(haystack)
+  return words.every((word) => folded.includes(word))
+}
+
+/**
+ * Construit la charge `UpdateCatalogItem` permettant d'activer automatiquement `stock_mode: 'STOCKED'`
+ * sur un produit actif sans modifier aucun autre champ (prix, règle fiscale, unité, visibilité…).
+ */
+export function buildEnableStockTrackingPayload(
+  item: CatalogItem,
+  withCost: boolean,
+): CatalogRequestPayload | null {
+  const checked = validateCatalogForm({
+    ...catalogFormFromItem(item),
+    stockMode: 'STOCKED',
+  })
+  if (!checked.ok) return null
+  return withCost
+    ? checked.payload
+    : { ...checked.payload, purchase_cost: item.purchase_cost ?? null }
 }
