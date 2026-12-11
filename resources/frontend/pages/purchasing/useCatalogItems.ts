@@ -1,25 +1,50 @@
 import { computed } from 'vue'
 
-import { searchCatalog } from '@/app/services/billing'
+import { getStockAvailability, searchCatalog } from '@/app/services/billing'
 import type { ReadOutcome } from '@/app/services/reads'
-import type { CatalogItem } from '@/domain/contracts/generated'
+import type { CatalogItem, StockAvailability } from '@/domain/contracts/generated'
 import { useServerRead } from '@/pages/today/useServerRead'
 
 /**
  * Charge l'ensemble des articles du catalogue en paginant (jusqu'à `maxPages` × 25 articles)
  * pour éviter la troncature des listes déroulantes et libellés en stock / showroom.
  */
-export async function loadAllCatalogItems(maxPages = 20): Promise<ReadOutcome<CatalogItem[]>> {
+export async function loadAllCatalogItems(
+  maxPages = 20,
+  options: { includeInactive?: boolean } = {},
+): Promise<ReadOutcome<CatalogItem[]>> {
   const items: CatalogItem[] = []
   let last = 1
   let freshness: ReadOutcome<CatalogItem[]>['freshness'] = { serverAsOf: null, complete: false }
   for (let current = 1; current <= Math.min(last, maxPages); current += 1) {
-    const result = await searchCatalog('', current)
+    const result = await searchCatalog('', current, options)
     items.push(...result.data.data)
     last = result.data.meta.last_page
     freshness = { serverAsOf: result.freshness.serverAsOf, complete: last <= maxPages }
   }
   return { data: items, freshness, live: true }
+}
+
+/**
+ * Charge l'ensemble des positions de stock disponibles (jusqu'à `maxPages` × 25 positions)
+ * afin d'afficher le stock complet dans les écrans Stock et Catalogue sans troncature.
+ */
+export async function loadAllStockAvailability(
+  maxPages = 20,
+): Promise<ReadOutcome<StockAvailability[]>> {
+  const rows: StockAvailability[] = []
+  let last = 1
+  let freshness: ReadOutcome<StockAvailability[]>['freshness'] = {
+    serverAsOf: null,
+    complete: false,
+  }
+  for (let current = 1; current <= Math.min(last, maxPages); current += 1) {
+    const result = await getStockAvailability({ page: current })
+    rows.push(...result.data.data)
+    last = result.data.meta.last_page
+    freshness = { serverAsOf: result.freshness.serverAsOf, complete: last <= maxPages }
+  }
+  return { data: rows, freshness, live: true }
 }
 
 /**

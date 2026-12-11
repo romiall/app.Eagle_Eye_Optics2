@@ -1,11 +1,12 @@
 <script setup lang="ts">
 /**
- * Inventaires (L1D02, EE026, EE030, AT30), module « stock », EN LIGNE, droit `stock.inventory` : liste et ouverture d'un
- * inventaire. Ouvrir fige UN emplacement et le théorique de chaque article et de chaque lot à cet instant ; rien n'est
- * écrit dans le stock. Un seul inventaire actif par emplacement. Le comptage se fait sur la page de l'inventaire ; les
- * écarts ne ajustent le stock qu'à la validation de la gérante, par des mouvements signés.
+ * Inventaires (L1D02, EE026, EE030, AT30), module « stock », EN LIGNE, droit `stock.inventory` :
+ *  - Si un inventaire est déjà en cours (ouvert ou en attente de validation), une carte mise en avant
+ *    permet de le reprendre immédiatement en 1 clic ;
+ *  - L'emplacement est pré-sélectionné automatiquement lorsqu'il est unique (comme « Emplacement principal »)
+ *    et la référence du jour est déjà prête : démarrer un inventaire prend 1 seul clic.
  */
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 
 import { clinicTimeZone, clinicToday, formatInstantFr } from '@/app/clinicTime'
@@ -18,6 +19,8 @@ import FreshnessNote from '@/components/feedback/FreshnessNote.vue'
 import StateMessage from '@/components/feedback/StateMessage.vue'
 import SelectField from '@/components/form/SelectField.vue'
 import TextField from '@/components/form/TextField.vue'
+import PageHeader from '@/components/layout/PageHeader.vue'
+import StatusChip from '@/components/layout/StatusChip.vue'
 import AppButton from '@/components/ui/AppButton.vue'
 import LinkButton from '@/components/ui/LinkButton.vue'
 import PaginationControls from '@/components/ui/PaginationControls.vue'
@@ -33,12 +36,11 @@ import {
   validateOpenInventory,
 } from '@/domain/inventory/counting'
 import { formatMoney } from '@/domain/values/money'
+import CommandFailure from '@/pages/purchasing/CommandFailure.vue'
 import { setSalesFlash, takeSalesFlash } from '@/pages/sales/flash'
 import SalesReadMessage from '@/pages/sales/SalesReadMessage.vue'
 import { useStockCommand } from '@/pages/stock/useStockCommand'
 import { useServerRead } from '@/pages/today/useServerRead'
-
-import CommandFailure from '@/pages/purchasing/CommandFailure.vue'
 
 const router = useRouter()
 const timeZone = clinicTimeZone()
@@ -56,6 +58,13 @@ const locationOptions = computed(() =>
     value: location.id,
     label: `${location.name} (${location.code})`,
   })),
+)
+
+const activeCount = computed(
+  () =>
+    (result.value?.data ?? []).find(
+      (entry) => entry.status === 'OPEN' || entry.status === 'COUNTED',
+    ) ?? null,
 )
 
 const statusOptions = [
@@ -86,6 +95,22 @@ const locationId = ref<string | null>(null)
 const reference = ref(defaultInventoryReference(clinicToday().toString()))
 const errors = ref<{ locationId?: string; reference?: string; general?: string }>({})
 const summaryBox = ref<{ focus: () => Promise<void> } | null>(null)
+
+// Pré-sélectionne automatiquement l'unique emplacement actif du cabinet (évite une sélection inutile).
+watch(
+  locationOptions,
+  (options) => {
+    if (locationId.value === null && options.length === 1) {
+      locationId.value = options[0]?.value ?? null
+      if (errors.value.locationId !== undefined) {
+        const rest = { ...errors.value }
+        delete rest.locationId
+        errors.value = rest
+      }
+    }
+  },
+  { immediate: true },
+)
 
 const summary = computed<FieldErrorItem[]>(() => {
   const items: FieldErrorItem[] = []
@@ -161,18 +186,55 @@ async function retry(): Promise<void> {
 
 <template>
   <section aria-labelledby="titre-inventaires" class="max-w-3xl space-y-6">
-    <h1 id="titre-inventaires" class="text-2xl font-semibold tracking-tight">Inventaires</h1>
-    <p class="max-w-prose text-base text-muted">
-      Un inventaire compte un emplacement à un instant donné. Ouvrir un inventaire ne change rien au
-      stock : les écarts ne sont ajustés qu’à la validation de la gérante, par des mouvements signés
-      et motivés.
-    </p>
-    <LinkButton :to="{ name: 'stock' }" variant="ghost">Retour au stock</LinkButton>
+    <PageHeader
+      title-id="titre-inventaires"
+      eyebrow="Stock et achats"
+      title="Inventaires"
+      subtitle="Ouvrir un inventaire ne change rien au stock : vous comptez chaque produit un à un, puis vous clôturez pour appliquer les écarts."
+      icon="clipboard"
+      :back="{ to: { name: 'stock' }, label: 'Retour au stock' }"
+    />
 
     <StateMessage v-if="notice" state="success" :title="notice" />
 
-    <section aria-labelledby="titre-ouvrir-inventaire" class="space-y-4">
-      <h2 id="titre-ouvrir-inventaire" class="text-lg font-semibold">Ouvrir un inventaire</h2>
+    <!-- Inventaire déjà en cours : accès direct immédiat -->
+    <section
+      v-if="activeCount"
+      aria-labelledby="titre-inventaire-en-cours"
+      class="space-y-3 rounded-xl border-2 border-primary bg-surface p-4 shadow-card sm:p-5"
+    >
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <h2 id="titre-inventaire-en-cours" class="text-lg font-semibold text-ink">
+          Inventaire en cours : {{ activeCount.reference }}
+        </h2>
+        <StatusChip :tone="activeCount.status === 'OPEN' ? 'info' : 'gold'">
+          {{ INVENTORY_STATUS_LABELS[activeCount.status] ?? activeCount.status }}
+        </StatusChip>
+      </div>
+      <p class="text-sm text-muted">
+        {{ activeCount.location_name }} · {{ activeCount.counted_lines }} produit{{
+          activeCount.counted_lines > 1 ? 's' : ''
+        }}
+        compté{{ activeCount.counted_lines > 1 ? 's' : '' }} sur {{ activeCount.line_count }}
+        <template v-if="activeCount.variance_lines > 0">
+          · {{ activeCount.variance_lines }} écart{{
+            activeCount.variance_lines > 1 ? 's' : ''
+          }}</template
+        >
+      </p>
+      <LinkButton :to="{ name: 'inventory', params: { id: activeCount.id } }" variant="primary">{{
+        activeCount.status === 'OPEN' ? 'Reprendre le comptage' : 'Valider l’inventaire'
+      }}</LinkButton>
+    </section>
+
+    <section aria-labelledby="titre-ouvrir-inventaire" class="card space-y-4 p-4 sm:p-5">
+      <div>
+        <h2 id="titre-ouvrir-inventaire" class="text-lg font-semibold">Ouvrir un inventaire</h2>
+        <p class="text-sm text-muted">
+          Le stock théorique actuel est figé au démarrage ; vous pourrez ensuite faire défiler
+          chaque produit pour le compter.
+        </p>
+      </div>
       <form
         novalidate
         class="space-y-4"
@@ -201,7 +263,7 @@ async function retry(): Promise<void> {
           <TextField
             v-model="reference"
             label="Référence de l’inventaire"
-            hint="Unique, par exemple INV-2026-11-10."
+            hint="Pré-remplie à la date du jour."
             :maxlength="INVENTORY_REFERENCE_MAX"
             control-id="inventaire-reference"
             :error="errors.reference ?? null"
@@ -209,14 +271,18 @@ async function retry(): Promise<void> {
             required
           />
         </div>
-        <AppButton type="submit" :pending="saving" pending-label="Ouverture en cours…"
+        <AppButton
+          type="submit"
+          :pending="saving"
+          pending-label="Ouverture en cours…"
+          :disabled="locationRead.state.value === 'loading'"
           >Ouvrir l’inventaire</AppButton
         >
       </form>
     </section>
 
     <section aria-labelledby="titre-liste-inventaires" class="space-y-3">
-      <h2 id="titre-liste-inventaires" class="text-lg font-semibold">Inventaires</h2>
+      <h2 id="titre-liste-inventaires" class="text-lg font-semibold">Historique des inventaires</h2>
       <SelectField
         :model-value="status ?? ''"
         label="Afficher"
@@ -239,19 +305,33 @@ async function retry(): Promise<void> {
           <li
             v-for="count in result.data"
             :key="count.id"
-            class="space-y-1 rounded-xl border border-line bg-surface shadow-card p-3"
+            class="space-y-1.5 rounded-xl border border-line bg-surface p-4 shadow-card"
           >
-            <p class="font-semibold break-words">
-              {{ count.reference }} · {{ count.location_name }}
-            </p>
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <p class="font-semibold break-words">
+                {{ count.reference }} · {{ count.location_name }}
+              </p>
+              <StatusChip
+                :tone="
+                  count.status === 'VALIDATED'
+                    ? 'success'
+                    : count.status === 'OPEN'
+                      ? 'info'
+                      : count.status === 'COUNTED'
+                        ? 'gold'
+                        : 'neutral'
+                "
+              >
+                {{ INVENTORY_STATUS_LABELS[count.status] ?? count.status }}
+              </StatusChip>
+            </div>
             <p class="text-sm text-muted break-words">
-              {{ INVENTORY_STATUS_LABELS[count.status] ?? count.status }} · figé le
-              {{ formatInstantFr(count.snapshot_at) }} · {{ count.counted_lines }} ligne{{
+              Figé le {{ formatInstantFr(count.snapshot_at) }} · {{ count.counted_lines }} produit{{
                 count.counted_lines > 1 ? 's' : ''
               }}
-              comptée{{ count.counted_lines > 1 ? 's' : '' }} sur {{ count.line_count }}
+              compté{{ count.counted_lines > 1 ? 's' : '' }} sur {{ count.line_count }}
             </p>
-            <p class="text-base">
+            <p class="text-sm">
               {{ count.variance_lines }} écart{{ count.variance_lines > 1 ? 's' : '' }}
               <template v-if="count.variance_value_known !== null">
                 · valeur au coût connu :

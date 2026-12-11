@@ -1,22 +1,20 @@
 <script setup lang="ts">
 /**
- * Stock (I00), module « stock », EN LIGNE : disponibilités par article et emplacement (physique,
- * réservé, quotas locaux, disponible central ; aucun coût ni valeur), puis saisie du stock initial par
- * la gérante. Un mouvement `OPENING` par ligne, lots créés au besoin, approbation directe de la gérante
- * (aucune approbation à distance avant B06) ; un article périssable exige un lot daté ; un coût d'achat
- * inconnu reste vide, jamais 0 ; le stock initial d'un article dans un emplacement ne s'enregistre
- * qu'une fois. Écriture sensible : mot de passe confirmé récemment (423), puis reprise sans doublon.
- *
- * Emplacements : liste des emplacements actifs du cabinet lue sur le serveur (`GET /stock/locations`,
- * `PRINCIPAL` créé par l'exploitant). Sans aucun emplacement lu, la saisie est indisponible et l'écran le
- * dit (jamais un emplacement deviné).
+ * Stock (I00), module « stock », EN LIGNE :
+ *  - Vue claire et interactive des produits actifs gérés en stock (les anciens articles désactivés sont
+ *    masqués par défaut, consultables sur demande avec leur vrai nom) ;
+ *  - Actions directes en haut ET sur chaque ligne produit : « + Approvisionner » (entrée rapide en stock),
+ *    « Mettre à jour le stock » (quantité cible directe ou casse), « Fiche produit » et « Historique » ;
+ *  - Accès direct à l'inventaire (avec reprise immédiate si un inventaire est en cours) et au catalogue ;
+ *  - Import groupé / stock initial CSV replié en bas dès qu'au moins un stock existe.
  */
-import { computed, ref } from 'vue'
+import { computed, nextTick, ref } from 'vue'
 import { RouterLink } from 'vue-router'
 
 import { clinicTimeZone } from '@/app/clinicTime'
-import { getStockAvailability, listStockLocations } from '@/app/services/billing'
+import { listStockLocations } from '@/app/services/billing'
 import type { MutationOutcome } from '@/app/services/mutations'
+import { listInventoryCounts, listSuppliers } from '@/app/services/purchasing'
 import { useMutation } from '@/app/services/useMutation'
 import { canOnScreen, moduleOpenOnScreen, revalidateSession } from '@/app/session'
 import { useUnsavedChangesGuard } from '@/app/unsavedChanges'
@@ -34,13 +32,16 @@ import PageHeader from '@/components/layout/PageHeader.vue'
 import StatusChip from '@/components/layout/StatusChip.vue'
 import PasswordConfirmDialog from '@/components/session/PasswordConfirmDialog.vue'
 import AppButton from '@/components/ui/AppButton.vue'
+import AppIcon from '@/components/ui/AppIcon.vue'
 import LinkButton from '@/components/ui/LinkButton.vue'
-import PaginationControls from '@/components/ui/PaginationControls.vue'
+import type { ImportProblem } from '@/domain/billing/catalogImport'
 import type {
   CatalogItem,
+  InventoryCountPage,
   OpeningStockResponse,
-  StockAvailabilityPage,
+  StockAvailability,
   StockLocation,
+  Supplier,
 } from '@/domain/contracts/generated'
 import {
   buildOpeningStockPayload,
@@ -50,106 +51,196 @@ import {
   REASON_MAX_LENGTH,
   validateOpeningStock,
 } from '@/domain/inventory/opening'
-import type { ImportProblem } from '@/domain/billing/catalogImport'
 import { openingTemplateCsv, readOpeningCsv } from '@/domain/inventory/openingImport'
+import { stockUnits } from '@/domain/inventory/quickStock'
 import { currentInstant } from '@/domain/patients/visits'
 import { newUlid } from '@/domain/values/ulid'
-import { quantityLabel } from '@/pages/sales/format'
+import { loadAllCatalogItems, loadAllStockAvailability } from '@/pages/purchasing/useCatalogItems'
 import { salesFailureView } from '@/pages/sales/failureView'
-import { loadAllCatalogItems } from '@/pages/purchasing/useCatalogItems'
+import { quantityLabel } from '@/pages/sales/format'
 import SalesReadMessage from '@/pages/sales/SalesReadMessage.vue'
 import { useServerRead } from '@/pages/today/useServerRead'
 
+import StockActionPanel from './StockActionPanel.vue'
+
+interface StockRowView {
+  key: string
+  itemId: string
+  item: CatalogItem | null
+  itemName: string
+  itemReference: string
+  locationId: string | null
+  locationName: string
+  position: StockAvailability | null
+  onHand: string
+  reserved: string
+  offlineAllocated: string
+  centralAvailable: string
+  lots: StockAvailability['lots']
+  inactive: boolean
+}
+
 const timeZone = clinicTimeZone()
-const page = ref(1)
-const read = useServerRead<StockAvailabilityPage>(
-  () => getStockAvailability({ page: page.value }),
-  {
-    isEmpty: (result) => result.data.length === 0,
-  },
-)
-
-const catalog = useServerRead<CatalogItem[]>(() => loadAllCatalogItems())
-
-const items = computed(() => new Map((catalog.data.value ?? []).map((item) => [item.id, item])))
-const stockedItems = computed(() =>
-  (catalog.data.value ?? []).filter((item) => item.stock_mode === 'STOCKED' && item.active),
-)
-const result = computed(() => read.data.value)
 const canOpen = computed(() => canOnScreen('stock.adjust'))
 const canReceive = computed(() => canOnScreen('stock.receive'))
 const canInventory = computed(() => canOnScreen('stock.inventory'))
 const canCatalog = computed(() => canOnScreen('catalog.manage') && moduleOpenOnScreen('sales'))
 const withCost = computed(() => canOnScreen('catalog.purchase_cost.read'))
+const canQuickSupply = computed(() => canReceive.value || canOpen.value)
 
-function itemName(id: string): string {
-  const item = items.value.get(id)
-  return item === undefined ? `Article …${id.slice(-6)}` : `${item.name} (${item.reference})`
-}
-
-/** Emplacements actifs du cabinet, lus sur le serveur. */
+const availabilityRead = useServerRead<StockAvailability[]>(() => loadAllStockAvailability(), {
+  isEmpty: (rows) => rows.length === 0,
+})
+const catalogRead = useServerRead<CatalogItem[]>(() =>
+  loadAllCatalogItems(20, { includeInactive: true }),
+)
 const locationRead = useServerRead<StockLocation[]>(listStockLocations, {
   isEmpty: (list) => list.length === 0,
 })
+const supplierRead = useServerRead<Supplier[]>(() => listSuppliers(true), {
+  lazy: !canReceive.value,
+})
+if (canReceive.value) void supplierRead.reload()
+
+const activeInventoryRead = useServerRead<InventoryCountPage>(
+  () => listInventoryCounts({ status: 'OPEN', page: 1 }),
+  { lazy: !canInventory.value },
+)
+if (canInventory.value) void activeInventoryRead.reload()
+
+const positions = computed(() => availabilityRead.data.value ?? [])
+const allItems = computed(() => catalogRead.data.value ?? [])
+const items = computed(() => new Map(allItems.value.map((item) => [item.id, item])))
+const stockedItems = computed(() =>
+  allItems.value
+    .filter((item) => item.stock_mode === 'STOCKED' && item.active)
+    .sort((left, right) => left.name.localeCompare(right.name, 'fr')),
+)
+const activeLocations = computed(() => locationRead.data.value ?? [])
+const activeSuppliers = computed(() => supplierRead.data.value ?? [])
 const locationNames = computed(
-  () => new Map((locationRead.data.value ?? []).map((location) => [location.id, location])),
+  () => new Map(activeLocations.value.map((location) => [location.id, location])),
 )
 const locations = computed(() =>
-  (locationRead.data.value ?? []).map((location) => ({
+  activeLocations.value.map((location) => ({
     value: location.id,
     label: `${location.name} (${location.code})`,
   })),
 )
+const openInventory = computed(() => activeInventoryRead.data.value?.data[0] ?? null)
 
-/** Nom d'un emplacement des disponibilités (identifiant court s'il n'est plus actif). */
-function locationName(id: string): string {
+function locationName(id: string | null): string {
+  if (id === null) return activeLocations.value[0]?.name ?? 'Emplacement principal'
   const location = locationNames.value.get(id)
   return location === undefined ? `Emplacement …${id.slice(-6)}` : location.name
 }
 
-function goToPage(next: number): void {
-  page.value = next
-  void read.reload()
-}
+// --- Construction de la liste unifiée des produits en stock ----------------------------------------
 
+const allRows = computed<StockRowView[]>(() => {
+  const byItem = new Map<string, StockAvailability[]>()
+  for (const pos of positions.value) {
+    const list = byItem.get(pos.item_id) ?? []
+    list.push(pos)
+    byItem.set(pos.item_id, list)
+  }
+
+  const rows: StockRowView[] = []
+  const seenPositions = new Set<string>()
+
+  // 1. Tous les produits actifs gérés en stock (même ceux encore à 0 sans position).
+  for (const item of stockedItems.value) {
+    const itemPositions = byItem.get(item.id) ?? []
+    if (itemPositions.length === 0) {
+      rows.push({
+        key: `empty-${item.id}`,
+        itemId: item.id,
+        item,
+        itemName: item.name,
+        itemReference: item.reference,
+        locationId: activeLocations.value[0]?.id ?? null,
+        locationName: locationName(activeLocations.value[0]?.id ?? null),
+        position: null,
+        onHand: '0.000',
+        reserved: '0.000',
+        offlineAllocated: '0.000',
+        centralAvailable: '0.000',
+        lots: [],
+        inactive: false,
+      })
+      continue
+    }
+    for (const pos of itemPositions) {
+      seenPositions.add(pos.stock_position_id)
+      rows.push({
+        key: pos.stock_position_id,
+        itemId: item.id,
+        item,
+        itemName: item.name,
+        itemReference: item.reference,
+        locationId: pos.location_id,
+        locationName: locationName(pos.location_id),
+        position: pos,
+        onHand: pos.on_hand,
+        reserved: pos.reserved,
+        offlineAllocated: pos.offline_allocated,
+        centralAvailable: pos.central_available,
+        lots: pos.lots,
+        inactive: false,
+      })
+    }
+  }
+
+  // 2. Positions d'articles désactivés ou hors catalogue actif (masquées par défaut).
+  for (const pos of positions.value) {
+    if (seenPositions.has(pos.stock_position_id)) continue
+    const item = items.value.get(pos.item_id) ?? null
+    rows.push({
+      key: pos.stock_position_id,
+      itemId: pos.item_id,
+      item,
+      itemName: item?.name ?? `Article …${pos.item_id.slice(-6)}`,
+      itemReference: item?.reference ?? '',
+      locationId: pos.location_id,
+      locationName: locationName(pos.location_id),
+      position: pos,
+      onHand: pos.on_hand,
+      reserved: pos.reserved,
+      offlineAllocated: pos.offline_allocated,
+      centralAvailable: pos.central_available,
+      lots: pos.lots,
+      inactive: true,
+    })
+  }
+
+  return rows
+})
+
+const inactiveCount = computed(() => allRows.value.filter((row) => row.inactive).length)
 const availabilityQuery = ref('')
 const lowOrZeroOnly = ref(false)
+const showInactive = ref(false)
 
-/** Convertit une quantité décimale canonique en millièmes entiers (sans flottant) pour l'affichage d'alerte. */
-function decimalUnits(value: string): bigint {
-  const trimmed = value.trim()
-  const negative = trimmed.startsWith('-')
-  const unsigned = negative ? trimmed.slice(1) : trimmed
-  const [whole = '0', frac = ''] = unsigned.split('.')
-  const padded = `${frac}000`.slice(0, 3)
-  try {
-    const units = BigInt(whole || '0') * 1000n + BigInt(padded)
-    return negative ? -units : units
-  } catch {
-    return 0n
-  }
-}
-
-function availabilityBadge(row: StockAvailabilityPage['data'][number]): {
+function availabilityBadge(row: StockRowView): {
   tone: 'danger' | 'warning' | 'success'
   label: string
 } {
-  const available = decimalUnits(row.central_available)
+  const available = stockUnits(row.centralAvailable)
   if (available <= 0n) return { tone: 'danger', label: 'Rupture' }
-  const threshold = items.value.get(row.item_id)?.low_stock_threshold ?? null
-  if (threshold !== null && available <= decimalUnits(threshold)) {
+  const threshold = row.item?.low_stock_threshold ?? null
+  if (threshold !== null && available <= stockUnits(threshold)) {
     return { tone: 'warning', label: 'Stock bas' }
   }
   return { tone: 'success', label: 'Disponible' }
 }
 
-const filteredAvailability = computed(() => {
-  const rows = result.value?.data ?? []
+const filteredRows = computed(() => {
   const needle = availabilityQuery.value.trim().toLowerCase()
-  return rows.filter((row) => {
+  return allRows.value.filter((row) => {
+    if (row.inactive && !showInactive.value) return false
     if (lowOrZeroOnly.value && availabilityBadge(row).tone === 'success') return false
     if (needle === '') return true
-    const haystack = `${itemName(row.item_id)} ${locationName(row.location_id)}`.toLowerCase()
+    const haystack = `${row.itemName} ${row.itemReference} ${row.locationName}`.toLowerCase()
     return haystack.includes(needle)
   })
 })
@@ -163,7 +254,26 @@ function resetAvailabilityFilter(): void {
   lowOrZeroOnly.value = false
 }
 
-// --- Stock initial --------------------------------------------------------------------------------
+// --- Panneau d'action rapide (Approvisionner / Mettre à jour le stock) -----------------------------
+
+const quickAction = ref<{ mode: 'supply' | 'update'; itemId: string | null } | null>(null)
+const actionAnchor = ref<HTMLElement | null>(null)
+const notice = ref<string | null>(null)
+
+async function openQuickAction(mode: 'supply' | 'update', itemId: string | null): Promise<void> {
+  notice.value = null
+  quickAction.value = { mode, itemId }
+  await nextTick()
+  actionAnchor.value?.scrollIntoView?.({ behavior: 'smooth', block: 'nearest' })
+}
+
+async function onQuickActionDone(message: string): Promise<void> {
+  quickAction.value = null
+  notice.value = message
+  await availabilityRead.reload()
+}
+
+// --- Stock initial groupé / import CSV (replié dès qu'il y a déjà du stock) ------------------------
 
 const mutation = useMutation()
 const reason = ref('')
@@ -172,7 +282,6 @@ const openingItemQuery = ref('')
 const lineErrors = ref<Record<string, Partial<Record<OpeningLineField, string>>>>({})
 const general = ref<string | null>(null)
 const summaryBox = ref<{ focus: () => Promise<void> } | null>(null)
-const notice = ref<string | null>(null)
 const askingPassword = ref(false)
 let countedAt: string | null = null
 const fieldRefs = new Map<string, { commit: () => boolean }>()
@@ -204,8 +313,6 @@ function setRef(key: string, element: unknown): void {
   else fieldRefs.set(key, element as { commit: () => boolean })
 }
 
-// --- Remplir le stock initial depuis un fichier CSV (X01) -------------------------------------------
-
 const csvProblems = ref<ImportProblem[]>([])
 const csvReading = ref(false)
 
@@ -219,7 +326,6 @@ function downloadOpeningTemplate(): void {
   URL.revokeObjectURL(url)
 }
 
-/** Le fichier remplit le formulaire (rien n'est envoyé) : la gérante relit puis enregistre comme d'habitude. */
 async function fillFromCsv(event: Event): Promise<void> {
   const input = event.target as HTMLInputElement
   const file = input.files?.[0] ?? null
@@ -230,7 +336,7 @@ async function fillFromCsv(event: Event): Promise<void> {
     const parsed = readOpeningCsv(
       await file.text(),
       (await loadAllCatalogItems(Number.POSITIVE_INFINITY)).data,
-      locationRead.data.value ?? [],
+      activeLocations.value,
     )
     csvProblems.value = parsed.problems
     if (parsed.problems.length === 0) {
@@ -290,18 +396,18 @@ function fieldId(line: OpeningLineForm, field: OpeningLineField): string {
 }
 
 const summary = computed<FieldErrorItem[]>(() => {
-  const items: FieldErrorItem[] = []
-  if (general.value !== null) items.push({ fieldId: 'stock-motif', message: general.value })
+  const list: FieldErrorItem[] = []
+  if (general.value !== null) list.push({ fieldId: 'stock-motif', message: general.value })
   lines.value.forEach((line, index) => {
     for (const [field, message] of Object.entries(lineErrors.value[line.movementId] ?? {})) {
       if (message === undefined) continue
-      items.push({
+      list.push({
         fieldId: fieldId(line, field as OpeningLineField),
         message: `Ligne ${index + 1} : ${message}`,
       })
     }
   })
-  return items
+  return list
 })
 
 function showErrors(
@@ -326,7 +432,7 @@ async function afterOutcome(result: MutationOutcome): Promise<void> {
       reason.value = ''
       countedAt = null
       mutation.reset()
-      await read.reload()
+      await availabilityRead.reload()
       return
     }
     case 'reauthentication-required':
@@ -403,117 +509,231 @@ async function onPasswordConfirmed(): Promise<void> {
 </script>
 
 <template>
-  <section aria-labelledby="titre-stock" class="max-w-3xl space-y-6">
+  <section aria-labelledby="titre-stock" class="max-w-4xl space-y-6">
     <PageHeader
       title-id="titre-stock"
       eyebrow="Stock et achats"
       title="Stock"
-      subtitle="Disponibilités par article et emplacement, accès aux réceptions, inventaires et saisie du stock initial."
+      subtitle="Approvisionnez vos produits, ajustez une quantité ou lancez un inventaire en quelques clics."
       icon="stock"
     />
-    <div class="flex flex-wrap gap-3">
-      <LinkButton v-if="canReceive" :to="{ name: 'goods-receipts' }" variant="secondary"
-        >Réceptions fournisseur</LinkButton
+
+    <!-- Actions principales bien visibles -->
+    <div class="grid gap-3 sm:grid-cols-3">
+      <button
+        v-if="canQuickSupply && activeLocations.length > 0"
+        type="button"
+        class="flex min-h-14 items-center gap-3 rounded-xl border-2 border-primary bg-primary px-4 py-3 text-left text-on-primary shadow-card transition hover:opacity-95"
+        @click="openQuickAction('supply', null)"
       >
-      <LinkButton v-if="canReceive" :to="{ name: 'suppliers' }" variant="secondary"
-        >Fournisseurs</LinkButton
+        <AppIcon name="plus" :size="20" class="shrink-0" />
+        <span>
+          <span class="block text-base font-semibold">Approvisionner le stock</span>
+          <span class="block text-xs opacity-90">Ajouter de la marchandise reçue</span>
+        </span>
+      </button>
+
+      <RouterLink
+        v-if="canInventory"
+        :to="
+          openInventory
+            ? { name: 'inventory', params: { id: openInventory.id } }
+            : { name: 'inventories' }
+        "
+        class="flex min-h-14 items-center gap-3 rounded-xl border-2 border-gold bg-surface px-4 py-3 text-left text-ink shadow-card transition hover:bg-canvas"
       >
+        <AppIcon name="clipboard" :size="20" class="shrink-0 text-gold-ink" />
+        <span>
+          <span class="block text-base font-semibold">{{
+            openInventory ? 'Reprendre l’inventaire' : 'Faire l’inventaire'
+          }}</span>
+          <span class="block text-xs text-muted">{{
+            openInventory
+              ? `${openInventory.reference} (${openInventory.counted_lines}/${openInventory.line_count} comptés)`
+              : 'Compter les produits un à un'
+          }}</span>
+        </span>
+      </RouterLink>
+
+      <button
+        v-if="canOpen && activeLocations.length > 0"
+        type="button"
+        class="flex min-h-14 items-center gap-3 rounded-xl border border-line bg-surface px-4 py-3 text-left text-ink shadow-card transition hover:border-primary hover:bg-canvas"
+        @click="openQuickAction('update', null)"
+      >
+        <AppIcon name="edit" :size="20" class="shrink-0 text-primary" />
+        <span>
+          <span class="block text-base font-semibold">Mettre à jour un stock</span>
+          <span class="block text-xs text-muted">Corriger une quantité ou une casse</span>
+        </span>
+      </button>
+    </div>
+
+    <!-- Accès secondaires regroupés -->
+    <div class="flex flex-wrap gap-2">
       <LinkButton v-if="canCatalog" :to="{ name: 'catalogue' }" variant="secondary"
         >Catalogue produits</LinkButton
       >
-      <LinkButton v-if="canInventory" :to="{ name: 'inventories' }" variant="secondary"
-        >Inventaires</LinkButton
+      <LinkButton v-if="canReceive" :to="{ name: 'goods-receipts' }" variant="ghost"
+        >Réceptions fournisseur</LinkButton
       >
-      <LinkButton :to="{ name: 'stock-alerts' }" variant="secondary">Alertes et seuils</LinkButton>
-      <LinkButton v-if="canOpen" :to="{ name: 'stock-movement' }" variant="secondary"
+      <LinkButton v-if="canReceive" :to="{ name: 'suppliers' }" variant="ghost"
+        >Fournisseurs</LinkButton
+      >
+      <LinkButton :to="{ name: 'stock-alerts' }" variant="ghost">Alertes et seuils</LinkButton>
+      <LinkButton v-if="canOpen" :to="{ name: 'stock-movement' }" variant="ghost"
         >Casse ou ajustement</LinkButton
       >
     </div>
 
     <StateMessage v-if="notice" state="success" :title="notice" />
 
+    <SalesReadMessage
+      v-if="
+        locationRead.state.value !== 'ready' &&
+        locationRead.state.value !== 'empty' &&
+        locationRead.state.value !== 'loading'
+      "
+      :state="locationRead.state.value"
+      subject="les emplacements de stock"
+      :error="locationRead.error.value"
+      @retry="locationRead.reload()"
+    />
+    <StateMessage
+      v-else-if="locations.length === 0 && locationRead.state.value !== 'loading'"
+      state="empty"
+      title="Aucun emplacement de stock"
+    >
+      Le cabinet n’a aucun emplacement de stock actif : demandez à l’administrateur système de
+      finaliser l’initialisation des emplacements avant toute saisie de stock.
+    </StateMessage>
+
+    <!-- Panneau d'action rapide (Approvisionner / Mettre à jour le stock) -->
+    <div ref="actionAnchor">
+      <StockActionPanel
+        v-if="quickAction !== null && activeLocations.length > 0"
+        :mode="quickAction.mode"
+        :initial-item-id="quickAction.itemId"
+        :items="stockedItems"
+        :positions="positions"
+        :locations="activeLocations"
+        :suppliers="activeSuppliers"
+        :can-receive="canReceive"
+        :can-adjust="canOpen"
+        :with-cost="withCost"
+        @done="onQuickActionDone"
+        @cancel="quickAction = null"
+      />
+    </div>
+
+    <!-- Liste des produits en stock -->
     <section aria-labelledby="titre-disponibilites" class="space-y-3">
-      <h2 id="titre-disponibilites" class="text-lg font-semibold">Disponibilités</h2>
-      <p class="max-w-prose text-sm text-muted">
-        Le disponible central est égal à Physique moins Réservé moins Quotas des postes.
-      </p>
+      <div class="flex flex-wrap items-baseline justify-between gap-2">
+        <h2 id="titre-disponibilites" class="text-lg font-semibold">Produits en stock</h2>
+        <p v-if="stockedItems.length > 0" class="text-sm text-muted">
+          {{ stockedItems.length }} produit{{ stockedItems.length > 1 ? 's' : '' }} actif{{
+            stockedItems.length > 1 ? 's' : ''
+          }}
+          suivi{{ stockedItems.length > 1 ? 's' : '' }} en stock
+        </p>
+      </div>
+
       <SalesReadMessage
-        v-if="read.state.value !== 'ready' && read.state.value !== 'empty'"
-        :state="read.state.value"
+        v-if="availabilityRead.state.value !== 'ready' && availabilityRead.state.value !== 'empty'"
+        :state="availabilityRead.state.value"
         subject="le stock"
-        :error="read.error.value"
-        @retry="read.reload()"
+        :error="availabilityRead.error.value"
+        @retry="availabilityRead.reload()"
       />
       <StateMessage
-        v-else-if="read.state.value === 'empty'"
+        v-else-if="allRows.length === 0 && catalogRead.state.value !== 'loading'"
         state="empty"
-        title="Aucun stock enregistré"
+        title="Aucun produit en stock"
       >
-        Le serveur n’a aucune position de stock : le stock initial n’a pas encore été saisi.
+        Aucun article géré en stock n’est encore configuré dans le catalogue.
       </StateMessage>
-      <template v-else-if="result !== null">
-        <div
-          v-if="result.data.length > 0"
-          class="card grid gap-3 p-4 sm:grid-cols-[1fr_auto] sm:items-end"
-        >
-          <TextField
-            v-model="availabilityQuery"
-            label="Filtrer les disponibilités affichées"
-            type="search"
-            control-id="stock-filtre-disponibilites"
-            placeholder="Nom, référence ou emplacement…"
-          />
+      <template v-else>
+        <div class="card space-y-3 p-4">
+          <div class="grid gap-3 sm:grid-cols-[1fr_auto] sm:items-end">
+            <TextField
+              v-model="availabilityQuery"
+              label="Rechercher un produit"
+              type="search"
+              control-id="stock-filtre-disponibilites"
+              placeholder="Nom ou référence…"
+            />
+            <CheckboxField
+              v-model="lowOrZeroOnly"
+              label="Stock bas ou rupture uniquement"
+              control-id="stock-filtre-bas"
+            />
+          </div>
           <CheckboxField
-            v-model="lowOrZeroOnly"
-            label="Stock bas ou nul uniquement"
-            control-id="stock-filtre-bas"
+            v-if="inactiveCount > 0"
+            v-model="showInactive"
+            :label="`Afficher aussi les anciens articles désactivés (${inactiveCount})`"
+            control-id="stock-filtre-desactives"
           />
         </div>
+
         <StateMessage
-          v-if="filteredAvailability.length === 0 && hasAvailabilityFilter"
+          v-if="filteredRows.length === 0 && hasAvailabilityFilter"
           state="empty"
-          title="Aucune position correspondante sur cette page"
+          title="Aucun produit correspondant"
         >
-          Aucune position affichée ne correspond à ce filtre.
+          Aucun produit ne correspond à ce filtre.
           <template #action>
             <AppButton variant="secondary" @click="resetAvailabilityFilter"
-              >Réinitialiser le filtre</AppButton
+              >Afficher tous les produits</AppButton
             >
           </template>
         </StateMessage>
+
         <ul v-else class="space-y-3">
           <li
-            v-for="row in filteredAvailability"
-            :key="row.stock_position_id"
-            class="space-y-1.5 rounded-xl border border-line bg-surface p-4 shadow-card"
+            v-for="row in filteredRows"
+            :key="row.key"
+            class="space-y-3 rounded-xl border border-line bg-surface p-4 shadow-card transition hover:border-primary/50"
           >
-            <div class="flex flex-wrap items-center justify-between gap-2">
-              <p class="font-semibold break-words">{{ itemName(row.item_id) }}</p>
-              <StatusChip :tone="availabilityBadge(row).tone">
-                {{ availabilityBadge(row).label }}
-              </StatusChip>
+            <div class="flex flex-wrap items-start justify-between gap-3">
+              <div class="min-w-0 flex-1 space-y-0.5">
+                <div class="flex flex-wrap items-center gap-2">
+                  <p class="text-base font-semibold break-words text-ink">{{ row.itemName }}</p>
+                  <StatusChip :tone="availabilityBadge(row).tone">
+                    {{ availabilityBadge(row).label }}
+                  </StatusChip>
+                  <StatusChip v-if="row.inactive" tone="neutral">Désactivé</StatusChip>
+                </div>
+                <p class="text-sm text-muted break-words">
+                  <template v-if="row.itemReference">{{ row.itemReference }} · </template>
+                  {{ row.locationName }}
+                </p>
+              </div>
+              <div class="text-right">
+                <p class="text-xs font-medium tracking-wide text-muted uppercase">Disponible</p>
+                <p class="text-2xl font-bold tabular-nums text-ink">
+                  {{ quantityLabel(row.centralAvailable) }}
+                </p>
+              </div>
             </div>
-            <p class="text-sm text-muted break-words">{{ locationName(row.location_id) }}</p>
-            <dl class="grid grid-cols-2 gap-x-4 gap-y-1 text-base sm:grid-cols-4">
-              <div>
-                <dt class="text-sm text-muted">Physique</dt>
-                <dd class="tabular-nums">{{ quantityLabel(row.on_hand) }}</dd>
-              </div>
-              <div>
-                <dt class="text-sm text-muted">Réservé</dt>
-                <dd class="tabular-nums">{{ quantityLabel(row.reserved) }}</dd>
-              </div>
-              <div>
-                <dt class="text-sm text-muted">Quotas des postes</dt>
-                <dd class="tabular-nums">{{ quantityLabel(row.offline_allocated) }}</dd>
-              </div>
-              <div>
-                <dt class="text-sm font-semibold">Disponible</dt>
-                <dd class="font-semibold tabular-nums">
-                  {{ quantityLabel(row.central_available) }}
-                </dd>
-              </div>
-            </dl>
+
+            <div class="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-muted">
+              <span>
+                En stock (physique) :
+                <strong class="tabular-nums text-ink">{{ quantityLabel(row.onHand) }}</strong>
+              </span>
+              <span v-if="stockUnits(row.reserved) > 0n">
+                Réservé (factures) :
+                <strong class="tabular-nums text-ink">{{ quantityLabel(row.reserved) }}</strong>
+              </span>
+              <span v-if="stockUnits(row.offlineAllocated) > 0n">
+                Quotas postes :
+                <strong class="tabular-nums text-ink">{{
+                  quantityLabel(row.offlineAllocated)
+                }}</strong>
+              </span>
+            </div>
+
             <ul v-if="row.lots.length > 0" class="space-y-0.5 text-sm text-muted">
               <li v-for="lot in row.lots" :key="lot.lot_id" class="break-words">
                 Lot {{ lot.batch_number }}
@@ -526,230 +746,231 @@ async function onPasswordConfirmed(): Promise<void> {
                 >
               </li>
             </ul>
-            <p>
-              <RouterLink
-                :to="{ name: 'stock-history', query: { article: row.item_id } }"
-                class="text-link inline-flex min-h-11 items-center"
-                >Historique des mouvements</RouterLink
+
+            <div class="flex flex-wrap items-center gap-2 border-t border-line pt-3">
+              <AppButton
+                v-if="!row.inactive && canQuickSupply && activeLocations.length > 0"
+                variant="primary"
+                :accessible-name="`Approvisionner ${row.itemName}`"
+                @click="openQuickAction('supply', row.itemId)"
+                >+ Approvisionner</AppButton
               >
-            </p>
+              <AppButton
+                v-if="!row.inactive && canOpen && activeLocations.length > 0"
+                variant="secondary"
+                :accessible-name="`Mettre à jour le stock de ${row.itemName}`"
+                @click="openQuickAction('update', row.itemId)"
+                >Mettre à jour le stock</AppButton
+              >
+              <LinkButton
+                v-if="canCatalog && row.item !== null"
+                :to="{ name: 'catalogue', query: { article: row.itemId } }"
+                variant="ghost"
+                >Fiche produit</LinkButton
+              >
+              <RouterLink
+                :to="{ name: 'stock-history', query: { article: row.itemId } }"
+                class="text-link inline-flex min-h-11 items-center px-2 text-sm"
+                >Historique</RouterLink
+              >
+            </div>
           </li>
         </ul>
-        <PaginationControls
-          :current-page="result.meta.current_page"
-          :last-page="result.meta.last_page"
-          :total="result.meta.total"
-          label="Pagination du stock"
-          unit="positions"
-          @page="goToPage"
-        />
+
         <FreshnessNote
-          v-if="read.freshness.value"
-          :freshness="read.freshness.value"
+          v-if="availabilityRead.freshness.value"
+          :freshness="availabilityRead.freshness.value"
           :time-zone="timeZone"
         />
       </template>
     </section>
 
-    <section v-if="canOpen" aria-labelledby="titre-stock-initial" class="space-y-4">
-      <h2 id="titre-stock-initial" class="text-lg font-semibold">Stock initial</h2>
-      <p class="text-base text-muted">
-        Comptage validé par la gérante : un mouvement d’ouverture par ligne. Le stock initial d’un
-        article dans un emplacement ne s’enregistre qu’une fois (ensuite : réception, inventaire ou
-        ajustement approuvé).
-      </p>
+    <!-- Import groupé / stock initial CSV (replié au quotidien) -->
+    <details
+      v-if="canOpen && activeLocations.length > 0"
+      :open="positions.length === 0 && lines.length > 0"
+      class="rounded-xl border border-line bg-surface p-4 shadow-card"
+    >
+      <summary class="cursor-pointer text-base font-semibold text-ink">
+        Stock initial groupé / import CSV (mise en route)
+      </summary>
 
-      <SalesReadMessage
-        v-if="
-          locationRead.state.value !== 'ready' &&
-          locationRead.state.value !== 'empty' &&
-          locationRead.state.value !== 'loading'
-        "
-        :state="locationRead.state.value"
-        subject="les emplacements de stock"
-        :error="locationRead.error.value"
-        @retry="locationRead.reload()"
-      />
-      <StateMessage
-        v-else-if="locations.length === 0 && locationRead.state.value !== 'loading'"
-        state="empty"
-        title="Aucun emplacement de stock"
-      >
-        Le cabinet n’a aucun emplacement de stock actif : demandez à l’administrateur système de
-        finaliser l’initialisation des emplacements avant le premier comptage.
-      </StateMessage>
-
-      <form
-        v-else
-        novalidate
-        aria-labelledby="titre-stock-initial"
-        class="space-y-4"
-        @submit.prevent="submit"
-      >
-        <ErrorSummary ref="summaryBox" :errors="summary" />
-        <StateMessage v-if="failure" :state="failure.state" :title="failure.title">
-          {{ mutation.failureMessage.value }}
-          <template v-if="failure.retry" #action>
-            <AppButton variant="secondary" :pending="saving" @click="retry"
-              >Réessayer l’enregistrement</AppButton
-            >
-          </template>
-        </StateMessage>
-        <StateMessage
-          v-if="mutation.state.value === 'reauthentication-required' && !askingPassword"
-          state="error"
-          title="Confirmation du mot de passe demandée"
-        >
-          Rien n’a été enregistré : confirmez votre mot de passe pour reprendre.
-          <template #action>
-            <AppButton variant="secondary" @click="askingPassword = true"
-              >Confirmer mon mot de passe</AppButton
-            >
-          </template>
-        </StateMessage>
-
-        <div v-if="lines.length > 0 && stockedItems.length > 1" class="card p-4">
-          <TextField
-            v-model="openingItemQuery"
-            label="Filtrer les articles du catalogue"
-            hint="Réduit les choix dans les listes « Article géré en stock » ci-dessous."
-            type="search"
-            control-id="stock-initial-filtre-articles"
-          />
-        </div>
-
-        <ul v-if="lines.length > 0" class="space-y-3">
-          <li
-            v-for="(line, index) in lines"
-            :key="line.movementId"
-            class="space-y-3 rounded-xl border border-line bg-surface shadow-card p-3"
-          >
-            <div class="flex flex-wrap items-start justify-between gap-2">
-              <h3 class="text-base font-semibold">Ligne {{ index + 1 }}</h3>
-              <AppButton
-                variant="ghost"
-                :disabled="saving"
-                :accessible-name="`Retirer la ligne ${index + 1}`"
-                @click="removeLine(index)"
-                >Retirer la ligne</AppButton
-              >
-            </div>
-            <div class="grid gap-3 sm:grid-cols-2">
-              <SelectField
-                :model-value="line.itemId"
-                label="Article géré en stock"
-                :options="itemOptions"
-                :control-id="fieldId(line, 'itemId')"
-                :error="lineErrors[line.movementId]?.itemId ?? null"
-                required
-                @update:model-value="updateLine(index, { itemId: $event })"
-              />
-              <SelectField
-                :model-value="line.locationId"
-                label="Emplacement"
-                :options="locations"
-                :control-id="fieldId(line, 'locationId')"
-                :error="lineErrors[line.movementId]?.locationId ?? null"
-                required
-                @update:model-value="updateLine(index, { locationId: $event })"
-              />
-              <DecimalField
-                :ref="(element) => setRef(`${line.movementId}-q`, element)"
-                :model-value="line.quantity"
-                kind="quantity"
-                field="quantity"
-                label="Quantité comptée"
-                :control-id="fieldId(line, 'quantity')"
-                :error="lineErrors[line.movementId]?.quantity ?? null"
-                required
-                @update:model-value="updateLine(index, { quantity: $event })"
-              />
-              <MoneyField
-                v-if="withCost"
-                :ref="(element) => setRef(`${line.movementId}-c`, element)"
-                :model-value="line.unitCost"
-                label="Coût d’achat unitaire (facultatif)"
-                field="unit_cost"
-                hint="Inconnu : laisser vide (jamais 0)."
-                @update:model-value="updateLine(index, { unitCost: $event })"
-              />
-              <TextField
-                :model-value="line.batchNumber"
-                label="Numéro de lot"
-                :hint="
-                  line.itemId && items.get(line.itemId)?.requires_expiry
-                    ? 'Obligatoire pour un article périssable.'
-                    : 'Facultatif.'
-                "
-                :maxlength="64"
-                :control-id="fieldId(line, 'batchNumber')"
-                :error="lineErrors[line.movementId]?.batchNumber ?? null"
-                @update:model-value="updateLine(index, { batchNumber: $event })"
-              />
-              <DateField
-                :ref="(element) => setRef(`${line.movementId}-d`, element)"
-                :model-value="line.expiresOn"
-                label="Date d’expiration"
-                :control-id="fieldId(line, 'expiresOn')"
-                :error="lineErrors[line.movementId]?.expiresOn ?? null"
-                @update:model-value="updateLine(index, { expiresOn: $event })"
-              />
-            </div>
-          </li>
-        </ul>
-        <AppButton variant="secondary" :disabled="saving" @click="addLine"
-          >Ajouter une ligne</AppButton
-        >
-
-        <div class="space-y-2 rounded-lg border-2 border-line bg-surface p-3">
-          <label for="stock-fichier-csv" class="field-label block"
-            >Remplir depuis un fichier CSV (facultatif)</label
-          >
-          <p class="text-sm text-muted">
-            Colonnes : reference, quantite, emplacement, lot, peremption, cout_unitaire. Les lignes
-            remplacent celles du formulaire ; rien n’est enregistré avant « Enregistrer ».
-          </p>
-          <input
-            id="stock-fichier-csv"
-            type="file"
-            accept=".csv,text/csv"
-            class="block min-h-11 w-full max-w-full text-base"
-            :disabled="saving || csvReading"
-            @change="fillFromCsv"
-          />
-          <AppButton variant="ghost" @click="downloadOpeningTemplate"
-            >Télécharger le modèle de stock initial</AppButton
-          >
-          <StateMessage
-            v-if="csvProblems.length > 0"
-            state="error"
-            title="Le fichier est à corriger : le formulaire n’a pas été modifié"
-          >
-            <ul class="mt-2 list-disc space-y-1 pl-5">
-              <li v-for="(item, index) in csvProblems" :key="index">
-                Ligne {{ item.line }}<template v-if="item.column"> ({{ item.column }})</template> :
-                {{ item.message }}
-              </li>
-            </ul>
-          </StateMessage>
-        </div>
-
-        <TextAreaField
-          v-model="reason"
-          label="Motif du comptage"
-          hint="Par exemple : comptage d’ouverture du cabinet (données de démonstration)."
-          :maxlength="REASON_MAX_LENGTH"
-          control-id="stock-motif"
-          required
-        />
+      <section aria-labelledby="titre-stock-initial" class="mt-4 space-y-4">
+        <h2 id="titre-stock-initial" class="sr-only">Stock initial</h2>
         <p class="text-sm text-muted">
-          Opération sensible : votre mot de passe peut vous être demandé avant l’enregistrement.
+          Utile pour saisir en une seule fois le stock de départ de nouveaux produits ou importer un
+          fichier CSV. Pour un produit déjà en stock, utilisez plutôt « + Approvisionner » ou «
+          Mettre à jour le stock ».
         </p>
-        <AppButton type="submit" :pending="saving" pending-label="Enregistrement en cours…"
-          >Enregistrer le stock initial</AppButton
+
+        <form
+          novalidate
+          aria-labelledby="titre-stock-initial"
+          class="space-y-4"
+          @submit.prevent="submit"
         >
-      </form>
-    </section>
+          <ErrorSummary ref="summaryBox" :errors="summary" />
+          <StateMessage v-if="failure" :state="failure.state" :title="failure.title">
+            {{ mutation.failureMessage.value }}
+            <template v-if="failure.retry" #action>
+              <AppButton variant="secondary" :pending="saving" @click="retry"
+                >Réessayer l’enregistrement</AppButton
+              >
+            </template>
+          </StateMessage>
+          <StateMessage
+            v-if="mutation.state.value === 'reauthentication-required' && !askingPassword"
+            state="error"
+            title="Confirmation du mot de passe demandée"
+          >
+            Rien n’a été enregistré : confirmez votre mot de passe pour reprendre.
+            <template #action>
+              <AppButton variant="secondary" @click="askingPassword = true"
+                >Confirmer mon mot de passe</AppButton
+              >
+            </template>
+          </StateMessage>
+
+          <div v-if="lines.length > 0 && stockedItems.length > 1" class="card p-4">
+            <TextField
+              v-model="openingItemQuery"
+              label="Filtrer les articles du catalogue"
+              hint="Réduit les choix dans les listes « Article géré en stock » ci-dessous."
+              type="search"
+              control-id="stock-initial-filtre-articles"
+            />
+          </div>
+
+          <ul v-if="lines.length > 0" class="space-y-3">
+            <li
+              v-for="(line, index) in lines"
+              :key="line.movementId"
+              class="space-y-3 rounded-xl border border-line bg-canvas p-3"
+            >
+              <div class="flex flex-wrap items-start justify-between gap-2">
+                <h3 class="text-base font-semibold">Ligne {{ index + 1 }}</h3>
+                <AppButton
+                  variant="ghost"
+                  :disabled="saving"
+                  :accessible-name="`Retirer la ligne ${index + 1}`"
+                  @click="removeLine(index)"
+                  >Retirer la ligne</AppButton
+                >
+              </div>
+              <div class="grid gap-3 sm:grid-cols-2">
+                <SelectField
+                  :model-value="line.itemId"
+                  label="Article géré en stock"
+                  :options="itemOptions"
+                  :control-id="fieldId(line, 'itemId')"
+                  :error="lineErrors[line.movementId]?.itemId ?? null"
+                  required
+                  @update:model-value="updateLine(index, { itemId: $event })"
+                />
+                <SelectField
+                  :model-value="line.locationId"
+                  label="Emplacement"
+                  :options="locations"
+                  :control-id="fieldId(line, 'locationId')"
+                  :error="lineErrors[line.movementId]?.locationId ?? null"
+                  required
+                  @update:model-value="updateLine(index, { locationId: $event })"
+                />
+                <DecimalField
+                  :ref="(element) => setRef(`${line.movementId}-q`, element)"
+                  :model-value="line.quantity"
+                  kind="quantity"
+                  field="quantity"
+                  label="Quantité comptée"
+                  :control-id="fieldId(line, 'quantity')"
+                  :error="lineErrors[line.movementId]?.quantity ?? null"
+                  required
+                  @update:model-value="updateLine(index, { quantity: $event })"
+                />
+                <MoneyField
+                  v-if="withCost"
+                  :ref="(element) => setRef(`${line.movementId}-c`, element)"
+                  :model-value="line.unitCost"
+                  label="Coût d’achat unitaire (facultatif)"
+                  field="unit_cost"
+                  hint="Inconnu : laisser vide (jamais 0)."
+                  @update:model-value="updateLine(index, { unitCost: $event })"
+                />
+                <TextField
+                  :model-value="line.batchNumber"
+                  label="Numéro de lot"
+                  :hint="
+                    line.itemId && items.get(line.itemId)?.requires_expiry
+                      ? 'Obligatoire pour un article périssable.'
+                      : 'Facultatif.'
+                  "
+                  :maxlength="64"
+                  :control-id="fieldId(line, 'batchNumber')"
+                  :error="lineErrors[line.movementId]?.batchNumber ?? null"
+                  @update:model-value="updateLine(index, { batchNumber: $event })"
+                />
+                <DateField
+                  :ref="(element) => setRef(`${line.movementId}-d`, element)"
+                  :model-value="line.expiresOn"
+                  label="Date d’expiration"
+                  :control-id="fieldId(line, 'expiresOn')"
+                  :error="lineErrors[line.movementId]?.expiresOn ?? null"
+                  @update:model-value="updateLine(index, { expiresOn: $event })"
+                />
+              </div>
+            </li>
+          </ul>
+          <AppButton variant="secondary" :disabled="saving" @click="addLine"
+            >Ajouter une ligne</AppButton
+          >
+
+          <div class="space-y-2 rounded-lg border border-line bg-canvas p-3">
+            <label for="stock-fichier-csv" class="field-label block"
+              >Remplir depuis un fichier CSV (facultatif)</label
+            >
+            <p class="text-sm text-muted">
+              Colonnes : reference, quantite, emplacement, lot, peremption, cout_unitaire.
+            </p>
+            <input
+              id="stock-fichier-csv"
+              type="file"
+              accept=".csv,text/csv"
+              class="block min-h-11 w-full max-w-full text-base"
+              :disabled="saving || csvReading"
+              @change="fillFromCsv"
+            />
+            <AppButton variant="ghost" @click="downloadOpeningTemplate"
+              >Télécharger le modèle de stock initial</AppButton
+            >
+            <StateMessage
+              v-if="csvProblems.length > 0"
+              state="error"
+              title="Le fichier est à corriger : le formulaire n’a pas été modifié"
+            >
+              <ul class="mt-2 list-disc space-y-1 pl-5">
+                <li v-for="(item, index) in csvProblems" :key="index">
+                  Ligne {{ item.line
+                  }}<template v-if="item.column"> ({{ item.column }})</template> :
+                  {{ item.message }}
+                </li>
+              </ul>
+            </StateMessage>
+          </div>
+
+          <TextAreaField
+            v-model="reason"
+            label="Motif du comptage"
+            hint="Par exemple : comptage d’ouverture du cabinet."
+            :maxlength="REASON_MAX_LENGTH"
+            control-id="stock-motif"
+            required
+          />
+          <AppButton type="submit" :pending="saving" pending-label="Enregistrement en cours…"
+            >Enregistrer le stock initial</AppButton
+          >
+        </form>
+      </section>
+    </details>
 
     <PasswordConfirmDialog
       :open="askingPassword"

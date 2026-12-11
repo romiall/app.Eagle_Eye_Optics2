@@ -19,14 +19,16 @@ import {
   inventoryLine,
   LINE_DROPS,
   LINE_FRAME,
+  LOCATION,
   LOCATION_ID,
   PAGE_META,
   STOCK_MANAGER,
   stubStockReads,
 } from './support'
 
-// Inventaires (L1D02, AT30), EN LIGNE : ouverture d'un périmètre figé, saisie des comptages sans effet sur le stock,
-// terminer, validation par la gérante avec refus du serveur par ligne. Données FICTIVES.
+// Inventaires dynamiques (L1D02, AT30), EN LIGNE : ouverture avec pré-sélection si emplacement unique,
+// comptage guidé produit par produit + vue liste complète, clôture en 1 clic et validation par la gérante.
+// Données FICTIVES.
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ['Date'] })
   vi.setSystemTime(new Date('2026-10-15T09:00:00.000Z'))
@@ -40,7 +42,7 @@ afterEach(() => {
 const DETAIL_PATH = new RegExp(`^/api/v1/inventory-counts/${INVENTORY_ID}$`)
 
 describe('ouverture d’un inventaire', () => {
-  it('ouvre l’inventaire d’un emplacement (référence du jour, version nulle) puis affiche ses lignes à compter', async () => {
+  it('pré-sélectionne l’unique emplacement et ouvre directement le mode produit par produit', async () => {
     const api = stubSalesApi({ permissions: STOCK_MANAGER })
     stubStockReads(api)
     api.on('GET', /^\/api\/v1\/inventory-counts$/, () =>
@@ -53,7 +55,7 @@ describe('ouverture d’un inventaire', () => {
     expect(root.querySelector('h1')?.textContent).toBe('Inventaires')
     expect(textOf(root)).toContain('Ouvrir un inventaire ne change rien au')
 
-    await selectInto(root, 'inventaire-emplacement', LOCATION_ID)
+    // Emplacement unique pré-sélectionné automatiquement : 1 seul clic suffit.
     await click(buttonByName(root, 'Ouvrir l’inventaire'))
 
     const [post] = callsTo(api, 'POST', /^\/api\/v1\/inventory-counts$/)
@@ -65,14 +67,28 @@ describe('ouverture d’un inventaire', () => {
     expect(post?.headers['Idempotency-Key']).toMatch(/^[0-9A-HJKMNP-TV-Z]{26}$/)
     expect(root.querySelector('h1')?.textContent).toBe('Inventaire INV-2026-10-15')
     expect(textOf(root)).toContain('Inventaire ouvert : 2 lignes à compter, théorique figé.')
-    expect(textOf(root)).toContain('Monture fictive (FR-001)')
+    expect(textOf(root)).toContain('Produit 1 sur 2')
     expect(textOf(root)).toContain('Lot LOT-A')
+    expect(textOf(root)).toContain('Monture fictive')
     unmount()
   })
 
-  it('refuse sans emplacement, sans rien envoyer', async () => {
+  it('refuse sans emplacement quand plusieurs emplacements existent, sans rien envoyer', async () => {
     const api = stubSalesApi({ permissions: STOCK_MANAGER })
     stubStockReads(api)
+    api.on('GET', /^\/api\/v1\/stock\/locations$/, () =>
+      json(200, {
+        data: [
+          LOCATION,
+          {
+            id: '01J9ZXK4M2Q8R7S6T5V4WM0002',
+            code: 'RESERVE',
+            name: 'Réserve arrière',
+            active: true,
+          },
+        ],
+      }),
+    )
     api.on('GET', /^\/api\/v1\/inventory-counts$/, () =>
       json(200, { data: [], meta: { ...PAGE_META, total: 0 } }),
     )
@@ -82,12 +98,17 @@ describe('ouverture d’un inventaire', () => {
 
     expect(textOf(root)).toContain('Choisissez l’emplacement à inventorier.')
     expect(callsTo(api, 'POST', /inventory-counts/)).toHaveLength(0)
+
+    await selectInto(root, 'inventaire-emplacement', LOCATION_ID)
+    expect(root.querySelector<HTMLSelectElement>('#inventaire-emplacement')?.value).toBe(
+      LOCATION_ID,
+    )
     unmount()
   })
 })
 
-describe('comptage', () => {
-  it('montre l’écart saisi, n’envoie que les lignes modifiées et ne touche pas au stock', async () => {
+describe('comptage dynamique produit par produit et vue liste', () => {
+  it('défile produit par produit, saisit un écart, n’envoie que les lignes modifiées et ne touche pas au stock', async () => {
     const api = stubSalesApi({ permissions: STOCK_MANAGER })
     stubStockReads(api)
     api.on('GET', DETAIL_PATH, () => json(200, { data: inventoryDetail() }))
@@ -109,9 +130,13 @@ describe('comptage', () => {
     )
 
     const { root, unmount } = await openApp(`/stock/inventaires/${INVENTORY_ID}`)
-    await typeInto(root, `inventaire-${LINE_FRAME}-comptage`, '5')
+    // Passe directement au 2e produit (Monture fictive) via le bouton suivant.
+    await click(buttonByName(root, 'Produit suivant →'))
+    expect(textOf(root)).toContain('Produit 2 sur 2')
 
+    await typeInto(root, `inventaire-${LINE_FRAME}-comptage`, '5')
     expect(textOf(root)).toContain('Écart : -2')
+
     await typeInto(root, `inventaire-${LINE_FRAME}-motif`, ' Casse constatée ')
     await click(buttonByName(root, 'Enregistrer les comptages'))
 
@@ -128,12 +153,77 @@ describe('comptage', () => {
     unmount()
   })
 
-  it('refuse une fraction pour un article à l’unité avant tout envoi', async () => {
+  it('permet de compter chaque produit puis clôturer et valider en 1 clic à la fin', async () => {
+    const api = stubSalesApi({ permissions: STOCK_MANAGER })
+    stubStockReads(api)
+    const countedLines = [
+      inventoryLine(LINE_DROPS, {
+        theoretical_quantity: '8.000',
+        counted_quantity: '8.000',
+        variance_quantity: '0.000',
+      }),
+      inventoryLine(LINE_FRAME, {
+        theoretical_quantity: '7.000',
+        counted_quantity: '9.000',
+        variance_quantity: '2.000',
+        variance_reason: 'Écart de comptage',
+      }),
+    ]
+    api.on('GET', DETAIL_PATH, () => json(200, { data: inventoryDetail() }))
+    api.on('PATCH', new RegExp(`^/api/v1/inventory-counts/${INVENTORY_ID}/lines$`), () =>
+      json(200, {
+        data: inventoryDetail({ counted_lines: 2, variance_lines: 1, lines: countedLines }),
+      }),
+    )
+    api.on('POST', new RegExp(`^/api/v1/inventory-counts/${INVENTORY_ID}/complete$`), () =>
+      json(200, {
+        data: inventoryDetail({
+          status: 'COUNTED',
+          counted_lines: 2,
+          variance_lines: 1,
+          lines: countedLines,
+        }),
+      }),
+    )
+    api.on('POST', new RegExp(`^/api/v1/inventory-counts/${INVENTORY_ID}/validate$`), () =>
+      json(200, {
+        data: inventoryDetail({
+          status: 'VALIDATED',
+          counted_lines: 2,
+          variance_lines: 1,
+          lines: countedLines.map((line) =>
+            line.line_id === LINE_FRAME ? { ...line, adjustment_quantity: '2.000' } : line,
+          ),
+        }),
+      }),
+    )
+
+    const { root, unmount } = await openApp(`/stock/inventaires/${INVENTORY_ID}`)
+    // Produit 1 (Collyre) : 1 clic « Conforme (8) » passe automatiquement au produit 2.
+    await click(buttonByName(root, 'Conforme (8)'))
+    expect(textOf(root)).toContain('Produit 2 sur 2')
+
+    // Produit 2 (Monture) : saisie 9 (+2).
+    await typeInto(root, `inventaire-${LINE_FRAME}-comptage`, '9')
+    expect(textOf(root)).toContain('Tous les produits sont comptés (2 / 2)')
+
+    // Clôture en 1 clic : remplit automatiquement le motif manquant, sauvegarde, termine et valide.
+    await click(buttonByName(root, 'Clôturer et valider l’inventaire'))
+
+    expect(callsTo(api, 'PATCH', /\/lines$/)).toHaveLength(1)
+    expect(callsTo(api, 'POST', /\/complete$/)).toHaveLength(1)
+    expect(callsTo(api, 'POST', /\/validate$/)).toHaveLength(1)
+    expect(textOf(root)).toContain('Inventaire validé : les écarts sont ajustés dans le stock.')
+    unmount()
+  })
+
+  it('refuse une fraction pour un article à l’unité avant tout envoi (vue liste)', async () => {
     const api = stubSalesApi({ permissions: STOCK_MANAGER })
     stubStockReads(api)
     api.on('GET', DETAIL_PATH, () => json(200, { data: inventoryDetail() }))
 
     const { root, unmount } = await openApp(`/stock/inventaires/${INVENTORY_ID}`)
+    await click(buttonByName(root, 'Liste complète (2)'))
     await typeInto(root, `inventaire-${LINE_FRAME}-comptage`, '2.5')
     await click(buttonByName(root, 'Enregistrer les comptages'))
 
@@ -155,6 +245,7 @@ describe('comptage', () => {
     )
 
     const { root, unmount } = await openApp(`/stock/inventaires/${INVENTORY_ID}`)
+    await click(buttonByName(root, 'Liste complète (2)'))
     await click(buttonByName(root, 'Terminer le comptage'))
 
     expect(callsTo(api, 'POST', /complete$/)[0]?.body).toEqual({ expected_version: null })

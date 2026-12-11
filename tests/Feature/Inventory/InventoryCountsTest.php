@@ -462,4 +462,16 @@ final class InventoryCountsTest extends TestCase
         $this->validation($id, 'Inventaire de novembre', true, null, $stranger)->assertNotFound();
         $this->assertSame('OPEN', DB::table('inventory_counts')->where('id', $id)->value('status'));
     }
+
+    public function test_les_articles_desactives_ne_figurent_pas_dans_un_nouvel_inventaire(): void
+    {
+        $this->seedPosition($this->item['frame'], '7');
+        $this->seedPosition($this->item['drops'], '5');
+        DB::table('catalog_items')->where('id', $this->item['drops'])->update(['active' => false]);
+
+        $response = $this->open('INV-ACTIFS');
+        $response->assertCreated();
+        $references = array_column((array) $response->json('data.lines'), 'item_reference');
+        $this->assertSame(['FR-001'], $references);
+    }
 }

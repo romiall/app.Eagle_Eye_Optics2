@@ -129,7 +129,7 @@ test.describe('achats fournisseur, inventaires et alertes de stock (L1D01, L1D02
     await alertCard.getByRole('button', { name: 'Prendre en compte' }).click()
     await expect(main).toContainText('Alerte marquée comme prise en compte.')
 
-    // 5. Inventaire sur l'emplacement : seuls nos +4 s'ajustent sur l'article test (les DEMO-* restent au théorique exact).
+    // 5. Inventaire sur l'emplacement : passage en vue « Liste complète » puis seuls nos +4 s'ajustent sur l'article test.
     await page.goto('/stock/inventaires')
     await expect(main.getByRole('heading', { level: 1, name: 'Inventaires' })).toBeVisible()
     await main
@@ -139,6 +139,7 @@ test.describe('achats fournisseur, inventaires et alertes de stock (L1D01, L1D02
     await main.getByLabel('Référence de l’inventaire').fill(invRef)
     await main.getByRole('button', { name: 'Ouvrir l’inventaire' }).click()
     await expect(page).toHaveURL(/\/stock\/inventaires\/[0-9A-HJKMNP-TV-Z]{26}$/)
+    await main.getByRole('button', { name: /^Liste complète/ }).click()
 
     const lineCards = main.locator('li', { hasText: 'théorique ' })
     await expect(lineCards.first()).toBeVisible()
@@ -180,6 +181,73 @@ test.describe('achats fournisseur, inventaires et alertes de stock (L1D01, L1D02
 
     const text = (await main.innerText()).toLowerCase()
     for (const word of FORBIDDEN) expect(text, word).not.toContain(word)
+    await context.close()
+  })
+
+  test('gestion simplifiée : catalogue cliquable avec stock modifiable, approvisionnement rapide et inventaire produit par produit', async ({
+    browser,
+  }) => {
+    test.setTimeout(150_000)
+    const context = await browser.newContext()
+    const page = await context.newPage()
+    const main = page.getByRole('main')
+    await signIn(page, 'MANAGER')
+
+    // 1. Créer un produit stocké avec quantité initiale directement depuis le catalogue.
+    const itemRef = `E2E-SIMPLE-${Date.now().toString().slice(-5)}`
+    const itemName = `Produit simplifié ${itemRef}`
+    await page.goto('/ventes/catalogue')
+    await main.getByRole('button', { name: 'Nouvel article' }).click()
+    const createForm = main.locator('form', {
+      has: page.getByRole('heading', { level: 2, name: 'Nouvel article' }),
+    })
+    await createForm.getByLabel('Référence').fill(itemRef)
+    await createForm.getByLabel('Nom').fill(itemName)
+    await createForm.getByLabel('Catégorie').selectOption('OTHER')
+    await createForm.getByLabel('Mode de stock').selectOption('STOCKED')
+    await createForm.getByLabel('Unité').selectOption('UNIT')
+    await createForm.getByLabel('Prix de vente TTC').fill('2000')
+    await createForm.getByLabel('Quantité disponible initiale (facultatif)').fill('4')
+    await createForm.getByRole('button', { name: 'Créer l’article' }).click()
+    await confirmPasswordIfAsked(page, main.getByText(/enregistré et stock mis à jour/))
+
+    // 2. Cliquer directement sur la ligne du catalogue ouvre la fiche et permet de modifier le stock (4 -> 6).
+    await main.getByRole('button', { name: `Modifier ${itemName}` }).click()
+    await main.getByLabel('Quantité disponible / en stock').fill('6')
+    await main.getByRole('button', { name: 'Enregistrer l’article' }).click()
+    await confirmPasswordIfAsked(page, main.getByText(/enregistré et stock mis à jour/))
+    await expect(main.locator('li', { hasText: itemName })).toContainText('En stock : 6')
+
+    // 3. Sur /stock : approvisionnement rapide (+5 -> 11) directement depuis la ligne produit.
+    await page.goto('/stock')
+    await expect(main.getByText(itemName)).toBeVisible()
+    await main.getByRole('button', { name: `Approvisionner ${itemName}` }).click()
+    await main.getByLabel('Quantité entrée en stock').fill('5')
+    await main.getByRole('button', { name: 'Ajouter au stock' }).click()
+    await confirmPasswordIfAsked(page, main.getByText(/Approvisionnement enregistré : \+5/))
+    await expect(main.locator('li', { hasText: itemName })).toContainText('11')
+
+    // 4. Inventaire dynamique produit par produit : démarrer, compter avec « Conforme », puis clôturer en 1 clic.
+    await page.goto('/stock/inventaires')
+    await expect(main.getByLabel('Emplacement à inventorier')).not.toHaveValue('')
+    const invRef = `INV-STEP-${Date.now().toString().slice(-5)}`
+    await main.getByLabel('Référence de l’inventaire').fill(invRef)
+    await main.getByRole('button', { name: 'Ouvrir l’inventaire' }).click()
+    await expect(page).toHaveURL(/\/stock\/inventaires\/[0-9A-HJKMNP-TV-Z]{26}$/)
+    await expect(main).toContainText('Produit 1 sur')
+
+    // Parcourt chaque produit avec « Conforme » jusqu'à l'apparition du panneau de clôture.
+    const closeBtn = main.getByRole('button', { name: 'Clôturer et valider l’inventaire' })
+    for (let step = 0; step < 30; step += 1) {
+      if (await closeBtn.isVisible()) break
+      await main.getByRole('button', { name: /^Reprendre le théorique pour / }).click()
+    }
+    await expect(closeBtn).toBeVisible()
+    await closeBtn.click()
+    await confirmPasswordIfAsked(
+      page,
+      main.getByText(/Inventaire validé : les écarts sont ajustés dans le stock/),
+    )
     await context.close()
   })
 })

@@ -66,7 +66,7 @@ final class OpenInventoryCountHandler implements CommandHandler
             ->join('catalog_items as i', static function ($join): void {
                 $join->on('i.clinic_id', '=', 'p.clinic_id')->on('i.id', '=', 'p.item_id');
             })
-            ->where('p.clinic_id', $context->clinicId)->where('p.location_id', $locationId)->where('i.stock_mode', 'STOCKED')
+            ->where('p.clinic_id', $context->clinicId)->where('p.location_id', $locationId)->where('i.stock_mode', 'STOCKED')->where('i.active', true)
             ->where(static function ($query): void {
                 $query->where('p.on_hand', '>', 0)->orWhere('p.reserved', '>', 0)->orWhere('p.offline_allocated', '>', 0);
             })
