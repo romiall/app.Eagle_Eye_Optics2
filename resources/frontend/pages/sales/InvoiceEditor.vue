@@ -1432,7 +1432,7 @@ const saveStatus = computed(() => {
             class="min-h-11 rounded-lg border px-3 py-2 text-left text-sm font-semibold transition"
             :class="
               issuePaymentMode === 'full'
-                ? 'border-primary bg-primary text-on-primary shadow-sm'
+                ? 'border-primary bg-primary text-primary-contrast shadow-sm'
                 : 'border-line bg-surface text-ink hover:border-gold'
             "
             @click="selectIssuePaymentMode('full')"
@@ -1446,7 +1446,7 @@ const saveStatus = computed(() => {
             class="min-h-11 rounded-lg border px-3 py-2 text-left text-sm font-semibold transition"
             :class="
               issuePaymentMode === 'partial'
-                ? 'border-primary bg-primary text-on-primary shadow-sm'
+                ? 'border-primary bg-primary text-primary-contrast shadow-sm'
                 : 'border-line bg-surface text-ink hover:border-gold'
             "
             @click="selectIssuePaymentMode('partial')"
@@ -1460,7 +1460,7 @@ const saveStatus = computed(() => {
             class="min-h-11 rounded-lg border px-3 py-2 text-left text-sm font-semibold transition"
             :class="
               issuePaymentMode === 'later'
-                ? 'border-primary bg-primary text-on-primary shadow-sm'
+                ? 'border-primary bg-primary text-primary-contrast shadow-sm'
                 : 'border-line bg-surface text-ink hover:border-gold'
             "
             @click="selectIssuePaymentMode('later')"

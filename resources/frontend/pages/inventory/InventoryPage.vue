@@ -545,7 +545,7 @@ async function retry(): Promise<void> {
             :class="[
               'inline-flex min-h-11 items-center gap-2 rounded-full border px-4 text-sm font-medium transition-colors',
               viewMode === 'step'
-                ? 'border-primary bg-primary text-on-primary'
+                ? 'border-primary bg-primary text-primary-contrast'
                 : 'border-line bg-canvas text-ink hover:bg-surface',
             ]"
             @click="viewMode = 'step'"
@@ -558,7 +558,7 @@ async function retry(): Promise<void> {
             :class="[
               'inline-flex min-h-11 items-center gap-2 rounded-full border px-4 text-sm font-medium transition-colors',
               viewMode === 'list'
-                ? 'border-primary bg-primary text-on-primary'
+                ? 'border-primary bg-primary text-primary-contrast'
                 : 'border-line bg-canvas text-ink hover:bg-surface',
             ]"
             @click="viewMode = 'list'"
@@ -934,7 +934,7 @@ async function retry(): Promise<void> {
               :class="[
                 'inline-flex min-h-11 items-center rounded-full border px-3.5 text-sm font-medium transition-colors',
                 lineFilter === 'ALL'
-                  ? 'border-primary bg-primary text-on-primary'
+                  ? 'border-primary bg-primary text-primary-contrast'
                   : 'border-line bg-canvas text-ink hover:bg-surface',
               ]"
               @click="lineFilter = 'ALL'"
@@ -947,7 +947,7 @@ async function retry(): Promise<void> {
               :class="[
                 'inline-flex min-h-11 items-center rounded-full border px-3.5 text-sm font-medium transition-colors',
                 lineFilter === 'UNCOUNTED'
-                  ? 'border-primary bg-primary text-on-primary'
+                  ? 'border-primary bg-primary text-primary-contrast'
                   : 'border-line bg-canvas text-ink hover:bg-surface',
               ]"
               @click="lineFilter = 'UNCOUNTED'"
@@ -960,7 +960,7 @@ async function retry(): Promise<void> {
               :class="[
                 'inline-flex min-h-11 items-center rounded-full border px-3.5 text-sm font-medium transition-colors',
                 lineFilter === 'VARIANCE'
-                  ? 'border-primary bg-primary text-on-primary'
+                  ? 'border-primary bg-primary text-primary-contrast'
                   : 'border-line bg-canvas text-ink hover:bg-surface',
               ]"
               @click="lineFilter = 'VARIANCE'"

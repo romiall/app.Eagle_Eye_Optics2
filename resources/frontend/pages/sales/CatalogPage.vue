@@ -257,7 +257,7 @@ async function onReload(): Promise<void> {
           :class="[
             'inline-flex min-h-11 items-center rounded-full border px-3.5 text-sm font-medium transition-colors',
             statusFilter === option.value
-              ? 'border-primary bg-primary text-on-primary'
+              ? 'border-primary bg-primary text-primary-contrast'
               : 'border-line bg-canvas text-ink hover:bg-surface',
           ]"
           @click="statusFilter = option.value"
